@@ -5,7 +5,8 @@ data class CaseUiState(
     val canClaim: Boolean = false,
     val millisUntilNextClaim: Long = 0L,
     val pendingReveal: ItemInstance? = null,
-    val isClaiming: Boolean = false
+    val isClaiming: Boolean = false,
+    val debugUnlimitedMode: Boolean = false
 )
 
 /**

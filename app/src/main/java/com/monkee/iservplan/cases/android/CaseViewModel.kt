@@ -26,6 +26,7 @@ class CaseViewModel(
 
     private val claiming = AtomicBoolean(false)
     private val secureRandom = SecureRandom()
+    private var debugUnlimitedEnabled = false
 
     init {
         refresh()
@@ -64,6 +65,12 @@ class CaseViewModel(
             val updated = repository.clearPendingReveal()
             publish(updated, nowEpochMs, isClaiming = false)
         }
+    }
+
+    fun setDebugUnlimitedMode(enabled: Boolean, nowEpochMs: Long = System.currentTimeMillis()) {
+        if (!repository.isDebuggable) return
+        debugUnlimitedEnabled = enabled
+        publish(_uiState.value.data, nowEpochMs, isClaiming = _uiState.value.isClaiming)
     }
 
     suspend fun debugClaimUnlimited(nowEpochMs: Long = System.currentTimeMillis()): DailyClaimResult? {
@@ -112,7 +119,8 @@ class CaseViewModel(
             canClaim = remaining == 0L,
             millisUntilNextClaim = remaining,
             pendingReveal = pending,
-            isClaiming = isClaiming
+            isClaiming = isClaiming,
+            debugUnlimitedMode = repository.isDebuggable && debugUnlimitedEnabled
         )
     }
 }

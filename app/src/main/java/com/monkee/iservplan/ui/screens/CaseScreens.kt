@@ -235,7 +235,7 @@ fun InventoryScreen(
     val remainingMs = remember(nowMs, uiState.data) {
         DailyClaim.remainingCooldownMs(nowMs, uiState.data)
     }
-    val canClaimNow = remainingMs == 0L && !uiState.isClaiming
+    val canClaimNow = (remainingMs == 0L || uiState.debugUnlimitedMode) && !uiState.isClaiming
 
     var typeFilter by remember { mutableStateOf(InventoryTypeFilter.ALL) }
     var sortOrder by remember { mutableStateOf(InventorySortOrder.RARITY) }
@@ -276,9 +276,14 @@ fun InventoryScreen(
                     canClaim = canClaimNow,
                     remainingMs = remainingMs,
                     isClaiming = uiState.isClaiming,
+                    debugUnlimitedMode = uiState.debugUnlimitedMode,
                     onClaim = {
                         scope.launch {
-                            caseViewModel.claimDaily(System.currentTimeMillis())
+                            if (uiState.debugUnlimitedMode) {
+                                caseViewModel.debugClaimUnlimited(System.currentTimeMillis())
+                            } else {
+                                caseViewModel.claimDaily(System.currentTimeMillis())
+                            }
                         }
                     },
                     onShowChances = { showChancesSheet = true }
@@ -568,6 +573,7 @@ private fun DailyCaseCard(
     canClaim: Boolean,
     remainingMs: Long,
     isClaiming: Boolean,
+    debugUnlimitedMode: Boolean,
     onClaim: () -> Unit,
     onShowChances: () -> Unit
 ) {
@@ -601,10 +607,10 @@ private fun DailyCaseCard(
                         style = MaterialTheme.typography.titleMedium
                     )
                     Text(
-                        text = if (canClaim) {
-                            "Kostenlose Ziehung bereit!"
-                        } else {
-                            "Nächste Truhe in ${formatCountdown(remainingMs)}"
+                        text = when {
+                            debugUnlimitedMode -> "Debug ohne Limit aktiv (echter Timer unberührt)"
+                            canClaim -> "Kostenlose Ziehung bereit!"
+                            else -> "Nächste Truhe in ${formatCountdown(remainingMs)}"
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant

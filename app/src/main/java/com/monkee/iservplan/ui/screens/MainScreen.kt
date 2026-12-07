@@ -965,8 +965,11 @@ fun MainScreen(
             )
         }
 
+        val caseUiState by caseViewModel.uiState.collectAsState()
+
         SettingsSheet(
             isDebuggable = isDebuggable,
+            debugUnlimitedMode = caseUiState.debugUnlimitedMode,
             darkMode = darkMode,
             hideNav = hideNav,
             autoNav = autoNav,
@@ -1182,12 +1185,8 @@ fun MainScreen(
                     snackbarHostState.showSnackbar("Test-Pausen-Info gesendet")
                 }
             },
-            onDebugClaimCase = {
-                scope.launch {
-                    caseViewModel.debugClaimUnlimited()
-                    showSettingsSheet = false
-                    viewMode = VIEW_MODE_INVENTORY
-                }
+            onDebugUnlimitedModeChange = { enabled ->
+                caseViewModel.setDebugUnlimitedMode(enabled)
             },
             onDebugResetTimer = {
                 caseViewModel.resetDailyTimer()
@@ -1798,6 +1797,7 @@ private fun NativeLessonCard(lesson: Lesson) {
 @Composable
 private fun SettingsSheet(
     isDebuggable: Boolean,
+    debugUnlimitedMode: Boolean,
     darkMode: Boolean,
     hideNav: Boolean,
     autoNav: Boolean,
@@ -1844,7 +1844,7 @@ private fun SettingsSheet(
     onTestRingAlarm: () -> Unit,
     onSendStatusNotificationNow: () -> Unit,
     onTestBreakNotification: () -> Unit,
-    onDebugClaimCase: () -> Unit,
+    onDebugUnlimitedModeChange: (Boolean) -> Unit,
     onDebugResetTimer: () -> Unit,
     onDebugDeleteItems: () -> Unit,
     onDismiss: () -> Unit,
@@ -2852,21 +2852,13 @@ private fun SettingsSheet(
                         )
                         Spacer(modifier = Modifier.height(AppSpacing.sm))
 
-                        Button(
-                            onClick = onDebugClaimCase,
-                            shape = RoundedCornerShape(AppRadius.md),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(AppSizes.buttonHeight)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.CardGiftcard,
-                                contentDescription = null,
-                                modifier = Modifier.size(AppSizes.iconMedium)
-                            )
-                            Spacer(modifier = Modifier.width(AppSpacing.sm))
-                            Text("Truhe öffnen (Debug, ohne Limit)", style = MaterialTheme.typography.titleSmall)
-                        }
+                        AppSettingsToggleRow(
+                            icon = Icons.Rounded.CardGiftcard,
+                            title = "Truhen ohne Limit (Debug)",
+                            subtitle = "Hebt die 24h-Sperre im Inventar-Tab auf (echter Timer bleibt unberührt)",
+                            checked = debugUnlimitedMode,
+                            onCheckedChange = onDebugUnlimitedModeChange
+                        )
 
                         Spacer(modifier = Modifier.height(AppSpacing.sm))
 
