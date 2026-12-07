@@ -3,6 +3,7 @@ package com.monkee.iservplan.data
 import android.content.Context
 import android.content.SharedPreferences
 import android.provider.Settings
+import com.monkee.iservplan.cases.CaseSoundLogic
 import com.monkee.iservplan.model.CourseSuggestion
 import com.monkee.iservplan.model.Lesson
 import com.monkee.iservplan.model.WednesdayAbConfig
@@ -123,6 +124,14 @@ class PrefsManager(context: Context) {
             }
         }
         set(value) = prefs.edit().putBoolean(KEY_CASE_REDUCED_MOTION, value).apply()
+
+    var caseSoundEnabled: Boolean
+        get() = prefs.getBoolean(KEY_CASE_SOUND_ENABLED, true)
+        set(value) = prefs.edit().putBoolean(KEY_CASE_SOUND_ENABLED, value).apply()
+
+    var caseSoundVolume: Float
+        get() = CaseSoundLogic.clampVolume(prefs.getFloat(KEY_CASE_SOUND_VOLUME, DEFAULT_CASE_SOUND_VOLUME))
+        set(value) = prefs.edit().putFloat(KEY_CASE_SOUND_VOLUME, CaseSoundLogic.clampVolume(value)).apply()
 
     var memeSubreddits: List<String>
         get() {
@@ -262,6 +271,9 @@ class PrefsManager(context: Context) {
         private const val KEY_REDDIT_WORD_FILTER_ENABLED = "reddit_word_filter_enabled"
         private const val KEY_ORIGINAL_ISERV_MODE = "original_iserv_mode"
         private const val KEY_CASE_REDUCED_MOTION = "case_reduced_motion"
+        private const val KEY_CASE_SOUND_ENABLED = "case_sound_enabled"
+        private const val KEY_CASE_SOUND_VOLUME = "case_sound_volume"
+        const val DEFAULT_CASE_SOUND_VOLUME = 0.8f
         private const val KEY_MEME_SUBREDDITS = "meme_subreddits"
         private const val KEY_WED_AB_ENABLED = "wednesday_ab_enabled"
         private const val KEY_WED_AB_WEEK_A = "wednesday_ab_week_a"

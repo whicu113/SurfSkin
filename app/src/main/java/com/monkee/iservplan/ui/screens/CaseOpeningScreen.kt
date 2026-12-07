@@ -148,6 +148,7 @@ fun CaseOpeningScreen(
 
     val skipToReveal = {
         if (phase != OpeningPhase.REVEAL) {
+            soundEvents.stopAll()
             soundEvents.onButtonClick()
             skipped = true
             phase = OpeningPhase.REVEAL
@@ -177,6 +178,7 @@ fun CaseOpeningScreen(
 
         // Phase 1: Chest anticipation + open
         phase = OpeningPhase.CHEST_INTRO
+        soundEvents.onChestMechanical()
         repeat(3) { step ->
             val amp = 3.5f + step * 1.5f
             chestShake.animateTo(amp, tween(75))

@@ -4,25 +4,31 @@ import java.util.Random
 import kotlin.math.floor
 
 /**
- * Sound event hook interface for Case Opening.
- * Audio playback will be wired in a later task; pass [NoOpCaseSoundEvents] for now.
+ * Sound event hook interface for Case Opening and Inventory interactions.
+ * [NoOpCaseSoundEvents] is kept for unit tests and Compose previews.
  */
 interface CaseSoundEvents {
     fun onButtonClick()
     fun onChestOpen()
+    fun onChestMechanical()
     fun onRouletteStart()
     fun onTick(speedNormalized: Float)
     fun onStop()
     fun onReveal(rarity: Rarity)
+    fun onItemHover()
+    fun stopAll()
 }
 
 object NoOpCaseSoundEvents : CaseSoundEvents {
     override fun onButtonClick() {}
     override fun onChestOpen() {}
+    override fun onChestMechanical() {}
     override fun onRouletteStart() {}
     override fun onTick(speedNormalized: Float) {}
     override fun onStop() {}
     override fun onReveal(rarity: Rarity) {}
+    override fun onItemHover() {}
+    override fun stopAll() {}
 }
 
 data class RoulettePlan(

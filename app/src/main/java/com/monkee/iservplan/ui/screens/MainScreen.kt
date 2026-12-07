@@ -65,6 +65,7 @@ import com.monkee.iservplan.alarm.SchoolAlarmScheduler
 import com.monkee.iservplan.cases.ItemCatalog
 import com.monkee.iservplan.cases.Rarity
 import com.monkee.iservplan.cases.android.CaseViewModel
+import com.monkee.iservplan.cases.android.SoundPoolCaseSounds
 import com.monkee.iservplan.data.AbWeekCalendar
 import com.monkee.iservplan.data.DayWeekStatus
 import com.monkee.iservplan.data.HolidayKind
@@ -127,6 +128,12 @@ fun MainScreen(
     var redditWordFilterEnabled by remember { mutableStateOf(prefsManager.redditWordFilterEnabled) }
     var originalIservMode by remember { mutableStateOf(prefsManager.originalIservMode) }
     var caseReducedMotion by remember { mutableStateOf(prefsManager.caseReducedMotion) }
+    var caseSoundEnabled by remember { mutableStateOf(prefsManager.caseSoundEnabled) }
+    var caseSoundVolume by remember { mutableFloatStateOf(prefsManager.caseSoundVolume) }
+    val caseSoundEvents = remember(prefsManager) { SoundPoolCaseSounds(context, prefsManager) }
+    DisposableEffect(caseSoundEvents) {
+        onDispose { caseSoundEvents.release() }
+    }
     val currentOriginalIservMode by rememberUpdatedState(originalIservMode)
     val caseUiState by caseViewModel.uiState.collectAsState()
     var memeSubreddits by remember { mutableStateOf(prefsManager.memeSubreddits) }
@@ -819,6 +826,7 @@ fun MainScreen(
                 } else if (!originalIservMode && viewMode == VIEW_MODE_INVENTORY && !isAuthPage) {
                     InventoryScreen(
                         caseViewModel = caseViewModel,
+                        soundEvents = caseSoundEvents,
                         modifier = Modifier.fillMaxSize()
                     )
                 } else if (!originalIservMode && viewMode == VIEW_MODE_COLLECTION && !isAuthPage) {
@@ -934,6 +942,7 @@ fun MainScreen(
                 awardedInstance = pendingRevealInstance,
                 awardedItem = pendingDef,
                 reducedMotion = caseReducedMotion,
+                soundEvents = caseSoundEvents,
                 onAcknowledge = { caseViewModel.acknowledgeReveal() }
             )
         } else {
@@ -993,6 +1002,8 @@ fun MainScreen(
             debugUnlimitedMode = caseUiState.debugUnlimitedMode,
             debugForcedRarity = caseUiState.debugForcedRarity,
             caseReducedMotion = caseReducedMotion,
+            caseSoundEnabled = caseSoundEnabled,
+            caseSoundVolume = caseSoundVolume,
             darkMode = darkMode,
             hideNav = hideNav,
             autoNav = autoNav,
@@ -1217,6 +1228,15 @@ fun MainScreen(
             onCaseReducedMotionChange = { reduced ->
                 caseReducedMotion = reduced
                 prefsManager.caseReducedMotion = reduced
+            },
+            onCaseSoundEnabledChange = { enabled ->
+                caseSoundEnabled = enabled
+                prefsManager.caseSoundEnabled = enabled
+                if (!enabled) caseSoundEvents.stopAll()
+            },
+            onCaseSoundVolumeChange = { vol ->
+                caseSoundVolume = vol
+                prefsManager.caseSoundVolume = vol
             },
             onDebugResetTimer = {
                 caseViewModel.resetDailyTimer()
@@ -1830,6 +1850,8 @@ private fun SettingsSheet(
     debugUnlimitedMode: Boolean,
     debugForcedRarity: Rarity?,
     caseReducedMotion: Boolean,
+    caseSoundEnabled: Boolean,
+    caseSoundVolume: Float,
     darkMode: Boolean,
     hideNav: Boolean,
     autoNav: Boolean,
@@ -1879,6 +1901,8 @@ private fun SettingsSheet(
     onDebugUnlimitedModeChange: (Boolean) -> Unit,
     onDebugForcedRarityChange: (Rarity?) -> Unit,
     onCaseReducedMotionChange: (Boolean) -> Unit,
+    onCaseSoundEnabledChange: (Boolean) -> Unit,
+    onCaseSoundVolumeChange: (Float) -> Unit,
     onDebugResetTimer: () -> Unit,
     onDebugDeleteItems: () -> Unit,
     onDismiss: () -> Unit,
@@ -2269,6 +2293,40 @@ private fun SettingsSheet(
                         checked = caseReducedMotion,
                         onCheckedChange = onCaseReducedMotionChange
                     )
+
+                    AppSettingsToggleRow(
+                        icon = Icons.Rounded.VolumeUp,
+                        title = "Truhen-Sounds",
+                        subtitle = "Spielt Soundeffekte beim Öffnen, Roulette und Inventar",
+                        checked = caseSoundEnabled,
+                        onCheckedChange = onCaseSoundEnabledChange
+                    )
+
+                    AnimatedVisibility(visible = caseSoundEnabled) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = AppSpacing.sm, vertical = AppSpacing.xs)
+                        ) {
+                            Row(modifier = Modifier.fillMaxWidth()) {
+                                Text(
+                                    text = "Sound-Lautstärke",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Text(
+                                    text = "${(caseSoundVolume * 100).toInt()} %",
+                                    style = MaterialTheme.typography.labelMedium
+                                )
+                            }
+                            Slider(
+                                value = caseSoundVolume,
+                                onValueChange = onCaseSoundVolumeChange,
+                                valueRange = 0f..1f
+                            )
+                        }
+                    }
 
                     AnimatedVisibility(
                         visible = wednesdayAbConfig.enabled,

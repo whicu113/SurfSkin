@@ -4,6 +4,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -69,9 +71,11 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.monkee.iservplan.cases.CaseSoundEvents
 import com.monkee.iservplan.cases.DailyClaim
 import com.monkee.iservplan.cases.DropTable
 import com.monkee.iservplan.cases.InventorySortOrder
@@ -79,6 +83,7 @@ import com.monkee.iservplan.cases.InventoryTypeFilter
 import com.monkee.iservplan.cases.ItemCatalog
 import com.monkee.iservplan.cases.ItemDef
 import com.monkee.iservplan.cases.ItemType
+import com.monkee.iservplan.cases.NoOpCaseSoundEvents
 import com.monkee.iservplan.cases.OwnedItemGroup
 import com.monkee.iservplan.cases.Rarity
 import com.monkee.iservplan.cases.android.CaseViewModel
@@ -219,6 +224,7 @@ internal fun ItemSilhouetteArt(
 @Composable
 fun InventoryScreen(
     caseViewModel: CaseViewModel,
+    soundEvents: CaseSoundEvents = NoOpCaseSoundEvents,
     modifier: Modifier = Modifier
 ) {
     val uiState by caseViewModel.uiState.collectAsState()
@@ -274,6 +280,7 @@ fun InventoryScreen(
                     isClaiming = uiState.isClaiming,
                     debugUnlimitedMode = uiState.debugUnlimitedMode,
                     onClaim = {
+                        soundEvents.onButtonClick()
                         scope.launch {
                             if (uiState.debugUnlimitedMode) {
                                 caseViewModel.debugClaimUnlimited(System.currentTimeMillis())
@@ -347,6 +354,7 @@ fun InventoryScreen(
                 items(groupedItems, key = { it.item.id }) { group ->
                     InventoryItemCard(
                         group = group,
+                        onTouchDown = { soundEvents.onItemHover() },
                         onClick = { selectedGroup = group }
                     )
                 }
@@ -596,6 +604,7 @@ private fun DailyCaseCard(
 @Composable
 private fun InventoryItemCard(
     group: OwnedItemGroup,
+    onTouchDown: () -> Unit,
     onClick: () -> Unit
 ) {
     val accent = rarityAccentColor(group.item.rarity)
@@ -606,6 +615,12 @@ private fun InventoryItemCard(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(AppRadius.lg))
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    onTouchDown()
+                }
+            }
             .clickable(onClick = onClick)
     ) {
         Column(modifier = Modifier.padding(AppSpacing.sm)) {
