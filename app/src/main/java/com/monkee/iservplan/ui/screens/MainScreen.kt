@@ -62,6 +62,8 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.monkee.iservplan.alarm.BackgroundSyncManager
 import com.monkee.iservplan.alarm.SchoolAlarmScheduler
+import com.monkee.iservplan.cases.ItemCatalog
+import com.monkee.iservplan.cases.Rarity
 import com.monkee.iservplan.cases.android.CaseViewModel
 import com.monkee.iservplan.data.AbWeekCalendar
 import com.monkee.iservplan.data.DayWeekStatus
@@ -124,7 +126,9 @@ fun MainScreen(
     var redditMemesEnabled by remember { mutableStateOf(prefsManager.redditMemesEnabled) }
     var redditWordFilterEnabled by remember { mutableStateOf(prefsManager.redditWordFilterEnabled) }
     var originalIservMode by remember { mutableStateOf(prefsManager.originalIservMode) }
+    var caseReducedMotion by remember { mutableStateOf(prefsManager.caseReducedMotion) }
     val currentOriginalIservMode by rememberUpdatedState(originalIservMode)
+    val caseUiState by caseViewModel.uiState.collectAsState()
     var memeSubreddits by remember { mutableStateOf(prefsManager.memeSubreddits) }
     var wednesdayAbConfig by remember { mutableStateOf(prefsManager.wednesdayAbConfig) }
     var holidays by remember { mutableStateOf(prefsManager.holidays) }
@@ -920,6 +924,25 @@ fun MainScreen(
         }
     }
 
+    val pendingRevealInstance = caseUiState.pendingReveal
+    if (!originalIservMode && pendingRevealInstance != null) {
+        val pendingDef = remember(pendingRevealInstance.itemId) {
+            ItemCatalog.findById(pendingRevealInstance.itemId)
+        }
+        if (pendingDef != null) {
+            CaseOpeningScreen(
+                awardedInstance = pendingRevealInstance,
+                awardedItem = pendingDef,
+                reducedMotion = caseReducedMotion,
+                onAcknowledge = { caseViewModel.acknowledgeReveal() }
+            )
+        } else {
+            LaunchedEffect(pendingRevealInstance.instanceId) {
+                caseViewModel.acknowledgeReveal()
+            }
+        }
+    }
+
     if (showSettingsSheet) {
         val effectiveLessons = remember(weeklyLessons) {
             weeklyLessons.ifEmpty { prefsManager.getCachedWeeklyLessons() }
@@ -965,11 +988,11 @@ fun MainScreen(
             )
         }
 
-        val caseUiState by caseViewModel.uiState.collectAsState()
-
         SettingsSheet(
             isDebuggable = isDebuggable,
             debugUnlimitedMode = caseUiState.debugUnlimitedMode,
+            debugForcedRarity = caseUiState.debugForcedRarity,
+            caseReducedMotion = caseReducedMotion,
             darkMode = darkMode,
             hideNav = hideNav,
             autoNav = autoNav,
@@ -1187,6 +1210,13 @@ fun MainScreen(
             },
             onDebugUnlimitedModeChange = { enabled ->
                 caseViewModel.setDebugUnlimitedMode(enabled)
+            },
+            onDebugForcedRarityChange = { rarity ->
+                caseViewModel.setDebugForcedRarity(rarity)
+            },
+            onCaseReducedMotionChange = { reduced ->
+                caseReducedMotion = reduced
+                prefsManager.caseReducedMotion = reduced
             },
             onDebugResetTimer = {
                 caseViewModel.resetDailyTimer()
@@ -1798,6 +1828,8 @@ private fun NativeLessonCard(lesson: Lesson) {
 private fun SettingsSheet(
     isDebuggable: Boolean,
     debugUnlimitedMode: Boolean,
+    debugForcedRarity: Rarity?,
+    caseReducedMotion: Boolean,
     darkMode: Boolean,
     hideNav: Boolean,
     autoNav: Boolean,
@@ -1845,6 +1877,8 @@ private fun SettingsSheet(
     onSendStatusNotificationNow: () -> Unit,
     onTestBreakNotification: () -> Unit,
     onDebugUnlimitedModeChange: (Boolean) -> Unit,
+    onDebugForcedRarityChange: (Rarity?) -> Unit,
+    onCaseReducedMotionChange: (Boolean) -> Unit,
     onDebugResetTimer: () -> Unit,
     onDebugDeleteItems: () -> Unit,
     onDismiss: () -> Unit,
@@ -2226,6 +2260,14 @@ private fun SettingsSheet(
                         onCheckedChange = { enabled ->
                             onWednesdayAbConfigChange(wednesdayAbConfig.copy(enabled = enabled))
                         }
+                    )
+
+                    AppSettingsToggleRow(
+                        icon = Icons.Rounded.Animation,
+                        title = "Reduzierte Truhen-Animation",
+                        subtitle = "Zeigt beim Öffnen einer Truhe eine kurze Ansicht ohne Roulette/Partikel",
+                        checked = caseReducedMotion,
+                        onCheckedChange = onCaseReducedMotionChange
                     )
 
                     AnimatedVisibility(
@@ -2859,6 +2901,34 @@ private fun SettingsSheet(
                             checked = debugUnlimitedMode,
                             onCheckedChange = onDebugUnlimitedModeChange
                         )
+
+                        AppSettingsToggleRow(
+                            icon = Icons.Rounded.AutoAwesome,
+                            title = "Seltenheit erzwingen",
+                            subtitle = "Zieht im Debug-Claim-Pfad gezielt eine bestimmte Seltenheit",
+                            checked = debugForcedRarity != null,
+                            onCheckedChange = { enabled ->
+                                onDebugForcedRarityChange(if (enabled) Rarity.SPECIAL else null)
+                            }
+                        )
+
+                        AnimatedVisibility(visible = debugForcedRarity != null) {
+                            FlowRow(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = AppSpacing.xs),
+                                horizontalArrangement = Arrangement.spacedBy(AppSpacing.xs),
+                                verticalArrangement = Arrangement.spacedBy(AppSpacing.xs)
+                            ) {
+                                Rarity.entries.forEach { rarity ->
+                                    FilterChip(
+                                        selected = debugForcedRarity == rarity,
+                                        onClick = { onDebugForcedRarityChange(rarity) },
+                                        label = { Text(rarity.defaultDisplayName) }
+                                    )
+                                }
+                            }
+                        }
 
                         Spacer(modifier = Modifier.height(AppSpacing.sm))
 

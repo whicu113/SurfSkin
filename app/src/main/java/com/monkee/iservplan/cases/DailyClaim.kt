@@ -49,7 +49,8 @@ object DailyClaim {
         random: Random,
         dropTable: DropTable = DropTable(),
         catalog: List<ItemDef> = ItemCatalog.ITEMS,
-        ignoreCooldown: Boolean = false
+        ignoreCooldown: Boolean = false,
+        forcedRarity: Rarity? = null
     ): DailyClaimResult {
         val last = data.lastDailyClaimEpochMs
         if (!ignoreCooldown && last != null) {
@@ -73,7 +74,13 @@ object DailyClaim {
         }
 
         val itemSource = if (ignoreCooldown) ItemSource.DEBUG else ItemSource.DAILY_CASE
-        val awardedItem = dropTable.pickItem(random, catalog)
+        val effectiveForcedRarity = if (ignoreCooldown) forcedRarity else null
+        val awardedItem = if (effectiveForcedRarity != null) {
+            val pool = catalog.filter { it.rarity == effectiveForcedRarity }.ifEmpty { catalog }
+            pool[random.nextInt(pool.size)]
+        } else {
+            dropTable.pickItem(random, catalog)
+        }
         val instance = ItemInstance.create(
             itemId = awardedItem.id,
             acquiredAtEpochMs = nowEpochMs,

@@ -13,6 +13,7 @@ import com.monkee.iservplan.cases.LockerBackup
 import com.monkee.iservplan.cases.LockerParseResult
 import com.monkee.iservplan.cases.PlayerData
 import com.monkee.iservplan.cases.PlayerDataSerializer
+import com.monkee.iservplan.cases.Rarity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -76,7 +77,8 @@ class CaseRepository(context: Context) {
         nowEpochMs: Long = System.currentTimeMillis(),
         random: Random = SecureRandom(),
         dropTable: DropTable = DropTable(),
-        catalog: List<ItemDef> = ItemCatalog.ITEMS
+        catalog: List<ItemDef> = ItemCatalog.ITEMS,
+        forcedRarity: Rarity? = null
     ): DailyClaimResult? = writeMutex.withLock {
         if (!isDebuggable) return@withLock null
         withContext(Dispatchers.IO) {
@@ -87,7 +89,8 @@ class CaseRepository(context: Context) {
                 random = random,
                 dropTable = dropTable,
                 catalog = catalog,
-                ignoreCooldown = true
+                ignoreCooldown = true,
+                forcedRarity = forcedRarity
             )
             if (result is DailyClaimResult.Success) {
                 saveUnlocked(result.updatedData)

@@ -4,6 +4,7 @@ import com.monkee.iservplan.cases.CaseUiState
 import com.monkee.iservplan.cases.DailyClaim
 import com.monkee.iservplan.cases.DailyClaimResult
 import com.monkee.iservplan.cases.PlayerData
+import com.monkee.iservplan.cases.Rarity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -27,6 +28,7 @@ class CaseViewModel(
     private val claiming = AtomicBoolean(false)
     private val secureRandom = SecureRandom()
     private var debugUnlimitedEnabled = false
+    private var debugForcedRarity: Rarity? = null
 
     init {
         refresh()
@@ -73,6 +75,12 @@ class CaseViewModel(
         publish(_uiState.value.data, nowEpochMs, isClaiming = _uiState.value.isClaiming)
     }
 
+    fun setDebugForcedRarity(rarity: Rarity?, nowEpochMs: Long = System.currentTimeMillis()) {
+        if (!repository.isDebuggable) return
+        debugForcedRarity = rarity
+        publish(_uiState.value.data, nowEpochMs, isClaiming = _uiState.value.isClaiming)
+    }
+
     suspend fun debugClaimUnlimited(nowEpochMs: Long = System.currentTimeMillis()): DailyClaimResult? {
         if (!repository.isDebuggable) return null
         if (!claiming.compareAndSet(false, true)) return null
@@ -80,7 +88,8 @@ class CaseViewModel(
         return try {
             val result = repository.debugClaimUnlimited(
                 nowEpochMs = nowEpochMs,
-                random = secureRandom
+                random = secureRandom,
+                forcedRarity = debugForcedRarity
             )
             if (result is DailyClaimResult.Success) {
                 publish(result.updatedData, nowEpochMs, isClaiming = false)
@@ -120,7 +129,8 @@ class CaseViewModel(
             millisUntilNextClaim = remaining,
             pendingReveal = pending,
             isClaiming = isClaiming,
-            debugUnlimitedMode = repository.isDebuggable && debugUnlimitedEnabled
+            debugUnlimitedMode = repository.isDebuggable && debugUnlimitedEnabled,
+            debugForcedRarity = if (repository.isDebuggable) debugForcedRarity else null
         )
     }
 }

@@ -109,7 +109,7 @@ fun rarityAccentColor(rarity: Rarity): Color = when (rarity) {
 }
 
 @Composable
-private fun ItemSilhouetteArt(
+internal fun ItemSilhouetteArt(
     type: ItemType,
     accent: Color,
     dimmed: Boolean = false,
@@ -252,10 +252,6 @@ fun InventoryScreen(
         )
     }
 
-    val pendingItemDef = remember(uiState.pendingReveal) {
-        uiState.pendingReveal?.let { ItemCatalog.findById(it.itemId) }
-    }
-
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -356,59 +352,6 @@ fun InventoryScreen(
                 }
             }
         }
-    }
-
-    if (pendingItemDef != null) {
-        val accent = rarityAccentColor(pendingItemDef.rarity)
-        AlertDialog(
-            onDismissRequest = { caseViewModel.acknowledgeReveal() },
-            title = {
-                Text(
-                    text = "Neue Belohnung erhalten!",
-                    style = MaterialTheme.typography.titleLarge
-                )
-            },
-            text = {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(AppSpacing.sm)
-                ) {
-                    ItemSilhouetteArt(
-                        type = pendingItemDef.type,
-                        accent = accent,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(140.dp)
-                    )
-                    Text(
-                        text = pendingItemDef.weaponName,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Text(
-                        text = pendingItemDef.skinName,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    AppStatusPill(
-                        label = pendingItemDef.rarity.defaultDisplayName,
-                        color = accent,
-                        filled = true
-                    )
-                    Text(
-                        text = pendingItemDef.description,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            },
-            confirmButton = {
-                Button(onClick = { caseViewModel.acknowledgeReveal() }) {
-                    Text("OK")
-                }
-            }
-        )
     }
 
     selectedGroup?.let { group ->
