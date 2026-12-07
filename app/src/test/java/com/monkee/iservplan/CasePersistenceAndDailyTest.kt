@@ -7,8 +7,13 @@ import com.monkee.iservplan.cases.ItemInstance
 import com.monkee.iservplan.cases.ItemSource
 import com.monkee.iservplan.cases.LockerBackup
 import com.monkee.iservplan.cases.LockerParseResult
+import com.monkee.iservplan.cases.OpenTrade
+import com.monkee.iservplan.cases.OpenTradeStatus
 import com.monkee.iservplan.cases.PlayerData
 import com.monkee.iservplan.cases.PlayerDataSerializer
+import com.monkee.iservplan.cases.TradeHistoryRecord
+import com.monkee.iservplan.cases.TradeItemRef
+import com.monkee.iservplan.cases.TradeRole
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -90,12 +95,64 @@ class CasePersistenceAndDailyTest {
         val parsed = PlayerDataSerializer.fromJson(v0Json)
         assertTrue(parsed is LockerParseResult.Success)
         val data = (parsed as LockerParseResult.Success).data
-        assertEquals(1, data.schemaVersion)
+        assertEquals(PlayerData.CURRENT_SCHEMA_VERSION, data.schemaVersion)
         assertEquals("legacy-player", data.playerId)
         assertEquals(1796500000000L, data.lastDailyClaimEpochMs)
         assertEquals(1, data.instances.size)
         assertEquals("inst-legacy-1", data.instances[0].instanceId)
         assertEquals("wk_slate_01", data.instances[0].itemId)
+        assertNull(data.instances[0].reservedByTradeId)
+    }
+
+    @Test
+    fun `v1 payload migrates cleanly to v2 preserving existing locker data`() {
+        val v1Json = """
+            {
+              "schemaVersion": 1,
+              "playerId": "v1-player",
+              "lastDailyClaimEpochMs": 1796550000000,
+              "pendingReveal": "inst-1",
+              "instances": [
+                {
+                  "instanceId": "inst-1",
+                  "itemId": "wk_cobalt_09",
+                  "acquiredAtEpochMs": 1796550000000,
+                  "source": "DAILY_CASE"
+                },
+                {
+                  "instanceId": "inst-2",
+                  "itemId": "kn_glacier_23",
+                  "acquiredAtEpochMs": 1796560000000,
+                  "source": "TRADE"
+                }
+              ],
+              "openingHistory": [
+                {
+                  "instanceId": "inst-1",
+                  "itemId": "wk_cobalt_09",
+                  "rarity": "MIL_SPEC",
+                  "openedAtEpochMs": 1796550000000,
+                  "source": "DAILY_CASE"
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val parsed = PlayerDataSerializer.fromJson(v1Json)
+        assertTrue(parsed is LockerParseResult.Success)
+        val data = (parsed as LockerParseResult.Success).data
+        assertEquals(2, data.schemaVersion)
+        assertEquals("v1-player", data.playerId)
+        assertEquals(1796550000000L, data.lastDailyClaimEpochMs)
+        assertEquals("inst-1", data.pendingReveal)
+        assertEquals(2, data.instances.size)
+        assertNull(data.instances[0].reservedByTradeId)
+        assertNull(data.instances[1].reservedByTradeId)
+        assertEquals(ItemSource.TRADE, data.instances[1].source)
+        assertEquals(1, data.openingHistory.size)
+        assertTrue(data.openTrades.isEmpty())
+        assertTrue(data.processedTradeIds.isEmpty())
+        assertTrue(data.tradeHistory.isEmpty())
     }
 
     @Test
@@ -157,5 +214,52 @@ class CasePersistenceAndDailyTest {
         val restored = (imported as LockerParseResult.Success).data
         assertNotNull(restored)
         assertEquals(original, restored)
+    }
+
+    @Test
+    fun `schema v2 round-trip preserves trade reservations, openTrades, processedTradeIds, and tradeHistory`() {
+        val t0 = 1_796_600_000_000L
+        val tooManyIds = (1..(PlayerData.MAX_PROCESSED_TRADE_IDS + 25)).map { "done-$it" }.toSet()
+        val data = PlayerData(
+            playerId = "trader-v2",
+            instances = listOf(
+                ItemInstance("inst-a", "wk_slate_01", t0, ItemSource.DAILY_CASE, reservedByTradeId = "open-1")
+            ),
+            openTrades = listOf(
+                OpenTrade(
+                    tradeId = "open-1",
+                    role = TradeRole.INITIATOR,
+                    status = OpenTradeStatus.OFFER_SENT,
+                    partnerId = null,
+                    initiatorItems = listOf(TradeItemRef("inst-a", "wk_slate_01")),
+                    responderItems = emptyList(),
+                    createdAtEpochMs = t0,
+                    expiresAtEpochMs = t0 + 900_000L,
+                    lastMessageHash = "hash-123"
+                )
+            ),
+            processedTradeIds = tooManyIds,
+            tradeHistory = listOf(
+                TradeHistoryRecord(
+                    tradeId = "done-525",
+                    partnerId = "partner-b",
+                    role = TradeRole.RESPONDER,
+                    givenItems = listOf(TradeItemRef("old-1", "wk_drift_02")),
+                    receivedItems = listOf(TradeItemRef("new-1", "wk_cobalt_09")),
+                    completedAtEpochMs = t0 - 5000L
+                )
+            )
+        )
+
+        val json = PlayerDataSerializer.toJson(data)
+        val parsed = PlayerDataSerializer.fromJson(json)
+        assertTrue(parsed is LockerParseResult.Success)
+        val restored = (parsed as LockerParseResult.Success).data
+        assertEquals("open-1", restored.instances[0].reservedByTradeId)
+        assertEquals(data.openTrades, restored.openTrades)
+        assertEquals(PlayerData.MAX_PROCESSED_TRADE_IDS, restored.processedTradeIds.size)
+        assertTrue("done-525" in restored.processedTradeIds)
+        assertTrue("done-1" !in restored.processedTradeIds)
+        assertEquals(data.tradeHistory, restored.tradeHistory)
     }
 }

@@ -124,34 +124,35 @@
 
 ## g) QR Trading Protocol & Honest Security Limits
 
-### Compact Versioned Payload (`version = 1`)
+### Compact Versioned Payload (`v = 1`, Deflate + Base64url + 8-Byte SHA-256)
 ```json
 {
   "v": 1,
-  "t": "offer",
+  "t": "OFFER",
   "tid": "uuid-v4",
   "sid": "player-uuid",
-  "it": [{"iid": "inst-uuid", "id": "ak_pulse_01", "q": 1}],
-  "cit": [],
-  "ts": 1796600000,
-  "exp": 1796603600,
-  "sig": "sha256-prefix"
+  "it": [{"i": "inst-uuid", "d": "wk_slate_01"}],
+  "cit": [{"i": "inst-uuid-2", "d": "wk_cobalt_09"}],
+  "ca": 1796600000000,
+  "ea": 1796600900000,
+  "ph": "sha256-base64url-of-prev-msg"
 }
 ```
-- `t`: `"offer"` (Step 1) → `"counter"` (Step 3) → `"confirm"` (Step 4) → `"receipt"` (Step 5 completion receipt QR so both sides can record finalization).
-- Max scanned payload size guard (e.g. `4096` bytes); malformed/expired/unknown-item payloads route cleanly to `Invalid Trade` / `Expired Trade` views.
-- **File Fallback:** Exact same JSON schema exported/shared via Android Share Sheet & `OpenDocument` file picker if an offer has many items.
+- **Wire encoding:** Compact UTF-8 JSON compressed with `Deflate`, suffixed with the first **8 bytes of SHA-256** of the compressed payload, and encoded as **Base64url** (no padding). Target size is well under ~1500 bytes even for 5-vs-5 trades.
+- **Message types (`t`):** `OFFER` (Step 1, A→B) → `COUNTER` (Step 2, B→A) → `ACCEPT` (Step 3, A→B) → `RECEIPT` (Step 4→5, B→A).
+- **Limits & expiry:** Max **5 items per side**, default **15-minute** expiry (`ea = ca + 900_000 ms`), `ph` links each reply via SHA-256 hash to the immediately preceding message, and `decode` enforces a hard payload size cap (`4096` encoded bytes / `16_384` decompressed bytes).
+- **File Fallback:** Exact same JSON/payload schema can be exported/shared via Android Share Sheet & `OpenDocument` file picker if needed.
 
-### Local Trade State Machine
-- **Reserved Items:** Items in an outgoing or accepted pending trade carry `reservedByTradeId = tid` so they are reserved and cannot be offered in two trades at once.
-- **Receipt QR & Replay Prevention:** Finalizing a trade generates a compact `"receipt"` QR for confirmation and records `tid` in `processedTradeIds` so the same `tid` can never be credited twice on the same device.
-- **Cancelation:** Either player can cancel before finalization, releasing `reservedByTradeId`.
+### Local Trade State Machine (`PlayerData` Schema 2)
+- **Reserved Items (`reservedByTradeId`):** Items offered in `OFFER` or `COUNTER` are locked (`reservedByTradeId = tid`) so a single instance can only be reserved in one open trade at a time. `ItemSource.DEBUG` items are never tradeable.
+- **Receipt & Replay Prevention:** Step 4 (`ACCEPT` → `RECEIPT` on B) and Step 5 (`RECEIPT` on A) record `tid` in `processedTradeIds` (bounded set) and append a `TradeHistoryRecord` so the same `tid` can never be applied twice on the same device.
+- **Cancelation & Expiry Cleanup:** Canceling an open trade before finalization or running `cleanupExpired(now)` releases `reservedByTradeId` locks back to `null`.
 
 ### Honest Security Limitations (To Document in UI & Docs)
-- Because SurfSkin has **no central server**, there is **no atomic distributed swap** and **no cryptographic proof of possession**:
-  - Each device holds an independent local inventory.
-  - A modified client, backup restore, or parallel trade on a second device could duplicate an item.
-  - The `sig` checksum detects accidental corruption/typos, **not** malicious client forgery.
+- Because SurfSkin has **no central server** and **no backend**, **the protocol is NOT atomic** and **is NOT as secure as server-authoritative trading**:
+  - **Non-atomic Step 4 / Step 5 split:** In Step 4, Responder B applies the swap locally and generates a `RECEIPT` QR. If that `RECEIPT` never reaches Initiator A (e.g., B walks away or aborts), B already possesses A's items, while A's items unlock again after expiry — creating a **duplicate of A's items** across the two devices.
+  - **Checksum limits:** The appended 8-byte SHA-256 checksum detects transmission errors and naive payload corruption/tampering, **but does NOT prove that offered items actually exist on the sender's device or that the sender is honest**.
+  - **Backup/client tampering:** A modified client, restored `.json` backup, or parallel trade on a cloned device can also duplicate items locally.
 
 ---
 

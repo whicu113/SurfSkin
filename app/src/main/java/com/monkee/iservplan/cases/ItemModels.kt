@@ -62,7 +62,8 @@ data class ItemInstance(
     val instanceId: String,
     val itemId: String,
     val acquiredAtEpochMs: Long,
-    val source: ItemSource = ItemSource.DAILY_CASE
+    val source: ItemSource = ItemSource.DAILY_CASE,
+    val reservedByTradeId: String? = null
 ) {
     companion object {
         fun create(
