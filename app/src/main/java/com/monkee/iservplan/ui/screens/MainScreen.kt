@@ -62,6 +62,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.monkee.iservplan.alarm.BackgroundSyncManager
 import com.monkee.iservplan.alarm.SchoolAlarmScheduler
+import com.monkee.iservplan.cases.android.CaseViewModel
 import com.monkee.iservplan.data.AbWeekCalendar
 import com.monkee.iservplan.data.DayWeekStatus
 import com.monkee.iservplan.data.HolidayKind
@@ -85,6 +86,8 @@ private const val TAG = "IServPlan"
 private const val VIEW_MODE_NATIVE = 0
 private const val VIEW_MODE_WEB = 1
 private const val VIEW_MODE_FEED = 2
+private const val VIEW_MODE_INVENTORY = 3
+private const val VIEW_MODE_COLLECTION = 4
 
 /**
  * Main screen:
@@ -96,6 +99,7 @@ private const val VIEW_MODE_FEED = 2
 @Composable
 fun MainScreen(
     prefsManager: PrefsManager,
+    caseViewModel: CaseViewModel,
     onNavigateToSetup: () -> Unit
 ) {
     val context = LocalContext.current
@@ -279,7 +283,14 @@ fun MainScreen(
         webView?.goBack()
     }
 
-    BackHandler(enabled = !originalIservMode && (viewMode == VIEW_MODE_WEB || viewMode == VIEW_MODE_FEED)) {
+    BackHandler(
+        enabled = !originalIservMode && (
+            viewMode == VIEW_MODE_WEB ||
+                viewMode == VIEW_MODE_FEED ||
+                viewMode == VIEW_MODE_INVENTORY ||
+                viewMode == VIEW_MODE_COLLECTION
+            )
+    ) {
         if (viewMode == VIEW_MODE_WEB && canGoBack) {
             webView?.goBack()
         } else {
@@ -418,7 +429,7 @@ fun MainScreen(
                 .let { if (originalIservMode) it.statusBarsPadding().navigationBarsPadding() else it }
         ) {
             // ── Active Courses Strip ──
-            if (!originalIservMode && viewMode != VIEW_MODE_FEED) {
+            if (!originalIservMode && (viewMode == VIEW_MODE_NATIVE || viewMode == VIEW_MODE_WEB)) {
                 Surface(
                     color = MaterialTheme.colorScheme.surface,
                     modifier = Modifier.fillMaxWidth()
@@ -520,7 +531,9 @@ fun MainScreen(
                                 options = listOf(
                                     planLabel to Icons.Rounded.CalendarMonth,
                                     "IServ" to Icons.Rounded.Language,
-                                    "Feed" to Icons.Rounded.DynamicFeed
+                                    "Feed" to Icons.Rounded.DynamicFeed,
+                                    "Inventar" to Icons.Rounded.Inventory2,
+                                    "Sammlung" to Icons.Rounded.CollectionsBookmark
                                 ),
                                 onSelect = { idx ->
                                     if (idx == VIEW_MODE_NATIVE && weeklyLessons.isEmpty()) {
@@ -563,7 +576,7 @@ fun MainScreen(
 
             // ── Loading Indicator ──
             AnimatedVisibility(
-                visible = isLoading && viewMode != VIEW_MODE_FEED,
+                visible = isLoading && (viewMode == VIEW_MODE_NATIVE || viewMode == VIEW_MODE_WEB),
                 enter = fadeIn(tween(AppAnim.fastMs)),
                 exit = fadeOut(tween(AppAnim.fastMs))
             ) {
@@ -798,6 +811,16 @@ fun MainScreen(
                         modifier = Modifier
                             .fillMaxSize()
                             .background(MaterialTheme.colorScheme.background)
+                    )
+                } else if (!originalIservMode && viewMode == VIEW_MODE_INVENTORY && !isAuthPage) {
+                    InventoryScreen(
+                        caseViewModel = caseViewModel,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else if (!originalIservMode && viewMode == VIEW_MODE_COLLECTION && !isAuthPage) {
+                    CollectionScreen(
+                        caseViewModel = caseViewModel,
+                        modifier = Modifier.fillMaxSize()
                     )
                 } else if (loadErrorMessage != null && (!showingNativePlan || weeklyLessons.isEmpty())) {
                     Box(

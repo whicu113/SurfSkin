@@ -6,12 +6,22 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.*
+import androidx.lifecycle.lifecycleScope
+import com.monkee.iservplan.cases.android.CaseRepository
+import com.monkee.iservplan.cases.android.CaseViewModel
 import com.monkee.iservplan.data.PrefsManager
 import com.monkee.iservplan.ui.screens.MainScreen
 import com.monkee.iservplan.ui.screens.SetupScreen
 import com.monkee.iservplan.ui.theme.IServPlanTheme
 
 class MainActivity : ComponentActivity() {
+    private val caseViewModel by lazy {
+        CaseViewModel(
+            repository = CaseRepository(applicationContext),
+            scope = lifecycleScope
+        )
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -20,7 +30,7 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             IServPlanTheme(darkTheme = isSystemInDarkTheme()) {
-                AppNavigation(prefsManager)
+                AppNavigation(prefsManager, caseViewModel)
             }
         }
     }
@@ -32,7 +42,10 @@ class MainActivity : ComponentActivity() {
  *   - MainScreen (WebView with IServ) → main view after setup
  */
 @Composable
-private fun AppNavigation(prefsManager: PrefsManager) {
+private fun AppNavigation(
+    prefsManager: PrefsManager,
+    caseViewModel: CaseViewModel
+) {
     var currentScreen by remember {
         mutableStateOf(
             if (prefsManager.isSetupComplete && prefsManager.courses.isNotEmpty())
@@ -59,6 +72,7 @@ private fun AppNavigation(prefsManager: PrefsManager) {
         Screen.Main -> {
             MainScreen(
                 prefsManager = prefsManager,
+                caseViewModel = caseViewModel,
                 onNavigateToSetup = {
                     currentScreen = Screen.Setup
                 }
