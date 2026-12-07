@@ -48,10 +48,11 @@ object DailyClaim {
         data: PlayerData,
         random: Random,
         dropTable: DropTable = DropTable(),
-        catalog: List<ItemDef> = ItemCatalog.ITEMS
+        catalog: List<ItemDef> = ItemCatalog.ITEMS,
+        ignoreCooldown: Boolean = false
     ): DailyClaimResult {
         val last = data.lastDailyClaimEpochMs
-        if (last != null) {
+        if (!ignoreCooldown && last != null) {
             if (nowEpochMs < last) {
                 val lockedUntil = last + COOLDOWN_MS
                 return DailyClaimResult.Locked(
@@ -71,23 +72,24 @@ object DailyClaim {
             }
         }
 
+        val itemSource = if (ignoreCooldown) ItemSource.DEBUG else ItemSource.DAILY_CASE
         val awardedItem = dropTable.pickItem(random, catalog)
         val instance = ItemInstance.create(
             itemId = awardedItem.id,
             acquiredAtEpochMs = nowEpochMs,
-            source = ItemSource.DAILY_CASE
+            source = itemSource
         )
         val record = OpeningRecord(
             instanceId = instance.instanceId,
             itemId = awardedItem.id,
             rarity = awardedItem.rarity,
             openedAtEpochMs = nowEpochMs,
-            source = ItemSource.DAILY_CASE
+            source = itemSource
         )
 
         val updated = data.copy(
             instances = data.instances + instance,
-            lastDailyClaimEpochMs = nowEpochMs,
+            lastDailyClaimEpochMs = if (ignoreCooldown) data.lastDailyClaimEpochMs else nowEpochMs,
             pendingReveal = instance.instanceId,
             openingHistory = data.openingHistory + record
         )
@@ -100,6 +102,22 @@ object DailyClaim {
 
     fun clearPendingReveal(data: PlayerData): PlayerData {
         return if (data.pendingReveal == null) data else data.copy(pendingReveal = null)
+    }
+
+    fun resetDailyTimer(data: PlayerData): PlayerData {
+        return data.copy(lastDailyClaimEpochMs = 0L)
+    }
+
+    fun deleteDebugItems(data: PlayerData): PlayerData {
+        val keptInstances = data.instances.filter { it.source != ItemSource.DEBUG }
+        val keptIds = keptInstances.map { it.instanceId }.toSet()
+        val keptHistory = data.openingHistory.filter { it.source != ItemSource.DEBUG }
+        val nextPending = data.pendingReveal?.takeIf { it in keptIds }
+        return data.copy(
+            instances = keptInstances,
+            openingHistory = keptHistory,
+            pendingReveal = nextPending
+        )
     }
 }
 

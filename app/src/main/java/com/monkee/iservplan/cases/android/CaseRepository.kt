@@ -1,6 +1,7 @@
 package com.monkee.iservplan.cases.android
 
 import android.content.Context
+import android.content.pm.ApplicationInfo
 import android.util.Log
 import androidx.core.util.AtomicFile
 import com.monkee.iservplan.cases.DailyClaim
@@ -27,6 +28,9 @@ import java.util.Random
  * a .bak copy on every successful write, and preserves corrupt files before falling back.
  */
 class CaseRepository(context: Context) {
+
+    val isDebuggable: Boolean =
+        (context.applicationContext.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
 
     private val filesDir: File = context.applicationContext.filesDir
     private val mainFile = File(filesDir, MAIN_FILE_NAME)
@@ -64,6 +68,48 @@ class CaseRepository(context: Context) {
             if (updated !== current) {
                 saveUnlocked(updated)
             }
+            updated
+        }
+    }
+
+    suspend fun debugClaimUnlimited(
+        nowEpochMs: Long = System.currentTimeMillis(),
+        random: Random = SecureRandom(),
+        dropTable: DropTable = DropTable(),
+        catalog: List<ItemDef> = ItemCatalog.ITEMS
+    ): DailyClaimResult? = writeMutex.withLock {
+        if (!isDebuggable) return@withLock null
+        withContext(Dispatchers.IO) {
+            val current = loadUnlocked()
+            val result = DailyClaim.claim(
+                nowEpochMs = nowEpochMs,
+                data = current,
+                random = random,
+                dropTable = dropTable,
+                catalog = catalog,
+                ignoreCooldown = true
+            )
+            if (result is DailyClaimResult.Success) {
+                saveUnlocked(result.updatedData)
+            }
+            result
+        }
+    }
+
+    suspend fun resetDailyTimer(): PlayerData? = writeMutex.withLock {
+        if (!isDebuggable) return@withLock null
+        withContext(Dispatchers.IO) {
+            val updated = DailyClaim.resetDailyTimer(loadUnlocked())
+            saveUnlocked(updated)
+            updated
+        }
+    }
+
+    suspend fun deleteDebugItems(): PlayerData? = writeMutex.withLock {
+        if (!isDebuggable) return@withLock null
+        withContext(Dispatchers.IO) {
+            val updated = DailyClaim.deleteDebugItems(loadUnlocked())
+            saveUnlocked(updated)
             updated
         }
     }

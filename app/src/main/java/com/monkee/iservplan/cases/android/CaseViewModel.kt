@@ -66,6 +66,42 @@ class CaseViewModel(
         }
     }
 
+    suspend fun debugClaimUnlimited(nowEpochMs: Long = System.currentTimeMillis()): DailyClaimResult? {
+        if (!repository.isDebuggable) return null
+        if (!claiming.compareAndSet(false, true)) return null
+        _uiState.value = _uiState.value.copy(isClaiming = true)
+        return try {
+            val result = repository.debugClaimUnlimited(
+                nowEpochMs = nowEpochMs,
+                random = secureRandom
+            )
+            if (result is DailyClaimResult.Success) {
+                publish(result.updatedData, nowEpochMs, isClaiming = false)
+            } else {
+                publish(repository.load(), nowEpochMs, isClaiming = false)
+            }
+            result
+        } finally {
+            claiming.set(false)
+        }
+    }
+
+    fun resetDailyTimer(nowEpochMs: Long = System.currentTimeMillis()) {
+        if (!repository.isDebuggable) return
+        scope.launch {
+            val updated = repository.resetDailyTimer() ?: return@launch
+            publish(updated, nowEpochMs, isClaiming = false)
+        }
+    }
+
+    fun deleteDebugItems(nowEpochMs: Long = System.currentTimeMillis()) {
+        if (!repository.isDebuggable) return
+        scope.launch {
+            val updated = repository.deleteDebugItems() ?: return@launch
+            publish(updated, nowEpochMs, isClaiming = false)
+        }
+    }
+
     private fun publish(data: PlayerData, nowEpochMs: Long, isClaiming: Boolean) {
         val remaining = DailyClaim.remainingCooldownMs(nowEpochMs, data)
         val pending = data.pendingReveal?.let { id ->

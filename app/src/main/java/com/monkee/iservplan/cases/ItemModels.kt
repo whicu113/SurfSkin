@@ -53,7 +53,9 @@ data class ItemDef(
 enum class ItemSource {
     DAILY_CASE,
     TRADE,
-    IMPORT
+    IMPORT,
+    // Hinweis für spätere Trade-Prüfung: Items mit ItemSource.DEBUG sind nicht handelbar.
+    DEBUG
 }
 
 data class ItemInstance(

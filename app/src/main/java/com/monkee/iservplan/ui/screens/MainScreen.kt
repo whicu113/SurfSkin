@@ -966,6 +966,7 @@ fun MainScreen(
         }
 
         SettingsSheet(
+            isDebuggable = isDebuggable,
             darkMode = darkMode,
             hideNav = hideNav,
             autoNav = autoNav,
@@ -1179,6 +1180,27 @@ fun MainScreen(
                 scope.launch {
                     snackbarHostState.currentSnackbarData?.dismiss()
                     snackbarHostState.showSnackbar("Test-Pausen-Info gesendet")
+                }
+            },
+            onDebugClaimCase = {
+                scope.launch {
+                    caseViewModel.debugClaimUnlimited()
+                    showSettingsSheet = false
+                    viewMode = VIEW_MODE_INVENTORY
+                }
+            },
+            onDebugResetTimer = {
+                caseViewModel.resetDailyTimer()
+                scope.launch {
+                    snackbarHostState.currentSnackbarData?.dismiss()
+                    snackbarHostState.showSnackbar("Täglicher Truhen-Timer zurückgesetzt")
+                }
+            },
+            onDebugDeleteItems = {
+                caseViewModel.deleteDebugItems()
+                scope.launch {
+                    snackbarHostState.currentSnackbarData?.dismiss()
+                    snackbarHostState.showSnackbar("Debug-Items gelöscht")
                 }
             },
             onDismiss = { showSettingsSheet = false },
@@ -1775,6 +1797,7 @@ private fun NativeLessonCard(lesson: Lesson) {
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun SettingsSheet(
+    isDebuggable: Boolean,
     darkMode: Boolean,
     hideNav: Boolean,
     autoNav: Boolean,
@@ -1821,6 +1844,9 @@ private fun SettingsSheet(
     onTestRingAlarm: () -> Unit,
     onSendStatusNotificationNow: () -> Unit,
     onTestBreakNotification: () -> Unit,
+    onDebugClaimCase: () -> Unit,
+    onDebugResetTimer: () -> Unit,
+    onDebugDeleteItems: () -> Unit,
     onDismiss: () -> Unit,
     onReload: () -> Unit,
     onEditCourses: () -> Unit
@@ -2815,6 +2841,96 @@ private fun SettingsSheet(
                     }
 
                     Spacer(modifier = Modifier.height(AppSpacing.lg))
+
+                    if (isDebuggable) {
+                        var showDeleteDebugDialog by remember { mutableStateOf(false) }
+
+                        Text(
+                            text = "TRUHE-DEBUG (NUR DEBUG-BUILD)",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(AppSpacing.sm))
+
+                        Button(
+                            onClick = onDebugClaimCase,
+                            shape = RoundedCornerShape(AppRadius.md),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(AppSizes.buttonHeight)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.CardGiftcard,
+                                contentDescription = null,
+                                modifier = Modifier.size(AppSizes.iconMedium)
+                            )
+                            Spacer(modifier = Modifier.width(AppSpacing.sm))
+                            Text("Truhe öffnen (Debug, ohne Limit)", style = MaterialTheme.typography.titleSmall)
+                        }
+
+                        Spacer(modifier = Modifier.height(AppSpacing.sm))
+
+                        OutlinedButton(
+                            onClick = onDebugResetTimer,
+                            shape = RoundedCornerShape(AppRadius.md),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(AppSizes.buttonHeight)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.RestartAlt,
+                                contentDescription = null,
+                                modifier = Modifier.size(AppSizes.iconMedium)
+                            )
+                            Spacer(modifier = Modifier.width(AppSpacing.sm))
+                            Text("Täglichen Timer zurücksetzen", style = MaterialTheme.typography.titleSmall)
+                        }
+
+                        Spacer(modifier = Modifier.height(AppSpacing.sm))
+
+                        OutlinedButton(
+                            onClick = { showDeleteDebugDialog = true },
+                            shape = RoundedCornerShape(AppRadius.md),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(AppSizes.buttonHeight)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.DeleteOutline,
+                                contentDescription = null,
+                                modifier = Modifier.size(AppSizes.iconMedium)
+                            )
+                            Spacer(modifier = Modifier.width(AppSpacing.sm))
+                            Text("Debug-Items löschen", style = MaterialTheme.typography.titleSmall)
+                        }
+
+                        if (showDeleteDebugDialog) {
+                            AlertDialog(
+                                onDismissRequest = { showDeleteDebugDialog = false },
+                                title = { Text("Debug-Items löschen?") },
+                                text = {
+                                    Text("Alle im Debug-Modus gezogenen Items werden entfernt. Normale Items bleiben erhalten.")
+                                },
+                                confirmButton = {
+                                    Button(
+                                        onClick = {
+                                            showDeleteDebugDialog = false
+                                            onDebugDeleteItems()
+                                        }
+                                    ) {
+                                        Text("Löschen")
+                                    }
+                                },
+                                dismissButton = {
+                                    TextButton(onClick = { showDeleteDebugDialog = false }) {
+                                        Text("Abbrechen")
+                                    }
+                                }
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(AppSpacing.lg))
+                    }
 
                     Text(
                         text = "TEST-AUSLÖSER",
