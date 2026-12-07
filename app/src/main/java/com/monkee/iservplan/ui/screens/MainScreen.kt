@@ -82,6 +82,7 @@ import com.monkee.iservplan.ui.components.AppSettingsToggleRow
 import com.monkee.iservplan.ui.components.AppSkeletonSchedule
 import com.monkee.iservplan.ui.components.AppStateCard
 import com.monkee.iservplan.ui.components.AppStatusPill
+import com.monkee.iservplan.ui.components.DebugQrTestSection
 import com.monkee.iservplan.ui.theme.*
 import kotlinx.coroutines.launch
 
@@ -3048,6 +3049,10 @@ private fun SettingsSheet(
                                 }
                             )
                         }
+
+                        Spacer(modifier = Modifier.height(AppSpacing.lg))
+
+                        DebugQrTestSection()
 
                         Spacer(modifier = Modifier.height(AppSpacing.lg))
                     }
