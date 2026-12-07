@@ -126,4 +126,9 @@ app/src/main/
 ```
 
 - Always keep `usesCleartextTraffic="false"` and CSP-safe `adoptedStyleSheets` in `JsInjector.kt`.
-- When editing `MainScreen.kt` or `PlanParser.kt`, re-run `.\gradlew.bat testDebugUnitTest` to keep all 11 parser/alarm/break tests green.
+- When editing `MainScreen.kt` or `PlanParser.kt`, re-run `.\gradlew.bat testDebugUnitTest` to keep all parser/alarm/break tests green.
+
+---
+
+## 6. Planned Feature Expansion: Case Opening, Inventory, Collection & QR Trading
+- See [docs/CASE_SYSTEM_PLAN.md](docs/CASE_SYSTEM_PLAN.md) for the Session 1 architecture analysis, storage recommendation (`AtomicFile` JSON), native Android adaptations, ZXing + CameraX dependency plan, animation/sound architecture, RETROFLESHED license check, QR trading protocol, and the 11-step phased implementation plan (target branch: `feat/case-system` from `main`).
