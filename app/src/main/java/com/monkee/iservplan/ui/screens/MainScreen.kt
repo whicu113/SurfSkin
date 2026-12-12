@@ -2120,14 +2120,6 @@ private fun SettingsSheet(
                     )
 
                     AppSettingsToggleRow(
-                        icon = Icons.Rounded.VisibilityOff,
-                        title = "IServ-Sidebar ausblenden",
-                        subtitle = "Mehr Platz für den Plan auf kleineren Bildschirmen",
-                        checked = hideNav,
-                        onCheckedChange = onHideNavChange
-                    )
-
-                    AppSettingsToggleRow(
                         icon = Icons.AutoMirrored.Rounded.DirectionsRun,
                         title = "Automatisch zum Stundenplan",
                         subtitle = "Nach dem Login direkt zum Plan springen",
