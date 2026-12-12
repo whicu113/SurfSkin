@@ -836,6 +836,19 @@ object JsInjector {
                 return false;
             }
 
+            function isPureRaumvertretung(el) {
+                try {
+                    if (!el || !el.querySelector) return false;
+                    var ctEl = el.querySelector('.changetype');
+                    if (!ctEl) return false;
+                    var ct = getCleanText(ctEl).toLowerCase().trim();
+                    if (!/\braumvertretung\b/.test(ct)) return false;
+                    var rest = ct.replace(/\braumvertretung\b/g, '').replace(/[,;\s]+/g, '');
+                    return rest === '';
+                } catch (e) {}
+                return false;
+            }
+
             function getStatus(el, cleanText, replacement) {
                 var ignoreEl = replacement ? replacement.legacyWrap : null;
                 var text = (ignoreEl ? getCleanTextExcluding(el, ignoreEl) : (cleanText || getCleanText(el))).toLowerCase();
@@ -848,9 +861,17 @@ object JsInjector {
                 for (var i = 0; i < CANCEL_KW.length; i++) {
                     if (text.indexOf(CANCEL_KW[i]) !== -1) return 'cancelled';
                 }
-                var substText = replacement ? text.replace(/\braumvertretung\b/g, ' ') : text;
+                if (replacement && isPureRaumvertretung(el)) {
+                    for (var e0 = 0; e0 < EVA_KW.length; e0++) {
+                        if (text.indexOf(EVA_KW[e0]) !== -1) return 'eva';
+                    }
+                    for (var v0 = 0; v0 < SHIFT_KW.length; v0++) {
+                        if (text.indexOf(SHIFT_KW[v0]) !== -1) return 'shifted';
+                    }
+                    return 'normal';
+                }
                 for (var s = 0; s < SUBST_KW.length; s++) {
-                    if (substText.indexOf(SUBST_KW[s]) !== -1) return 'substitution';
+                    if (text.indexOf(SUBST_KW[s]) !== -1) return 'substitution';
                 }
                 for (var e = 0; e < EVA_KW.length; e++) {
                     if (text.indexOf(EVA_KW[e]) !== -1) return 'eva';
@@ -860,6 +881,9 @@ object JsInjector {
                 }
                 for (var v = 0; v < SHIFT_KW.length; v++) {
                     if (text.indexOf(SHIFT_KW[v]) !== -1) return 'shifted';
+                }
+                if (replacement) {
+                    return 'substitution';
                 }
                 return 'normal';
             }
@@ -1441,9 +1465,11 @@ object JsInjector {
                                                 tblMatchedHere++;
                                                 var repl = getSameCourseReplacement(item);
                                                 var st = getStatus(item, itemText, repl);
-                                                var displayText = repl ? getCleanText(repl.changeWrap) : itemText;
+                                                var displayText = repl
+                                                    ? (st === 'normal' ? getCleanText(repl.changeWrap) : getCleanTextExcluding(item, repl.legacyWrap))
+                                                    : itemText;
                                                 var displayRoom = repl
-                                                    ? extractRoomFromElement(repl.changeWrap, displayText)
+                                                    ? extractRoomFromElement(repl.changeWrap, getCleanText(repl.changeWrap))
                                                     : extractRoomFromElement(item, itemText);
                                                 markVisibleMatch(item, st);
                                                 addStatusBadge(item, st);
@@ -1485,9 +1511,11 @@ object JsInjector {
                                             tblMatchedHere++;
                                             var repl2 = getSameCourseReplacement(td);
                                             var st2 = getStatus(td, tdText, repl2);
-                                            var displayText2 = repl2 ? getCleanText(repl2.changeWrap) : tdText;
+                                            var displayText2 = repl2
+                                                ? (st2 === 'normal' ? getCleanText(repl2.changeWrap) : getCleanTextExcluding(td, repl2.legacyWrap))
+                                                : tdText;
                                             var displayRoom2 = repl2
-                                                ? extractRoomFromElement(repl2.changeWrap, displayText2)
+                                                ? extractRoomFromElement(repl2.changeWrap, getCleanText(repl2.changeWrap))
                                                 : extractRoomFromElement(td, tdText);
                                             markVisibleMatch(td, st2);
                                             addStatusBadge(td, st2);
