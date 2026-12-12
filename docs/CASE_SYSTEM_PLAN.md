@@ -139,18 +139,20 @@
 }
 ```
 - **Wire encoding:** Compact UTF-8 JSON compressed with `Deflate`, suffixed with the first **8 bytes of SHA-256** of the compressed payload, and encoded as **Base64url** (no padding). Target size is well under ~1500 bytes even for 5-vs-5 trades.
-- **Message types (`t`):** `OFFER` (Step 1, A→B) → `COUNTER` (Step 2, B→A) → `ACCEPT` (Step 3, A→B) → `RECEIPT` (Step 4→5, B→A).
+- **Message types (`t`) & Modes (`m`):**
+  - `SECURE` (4 Scans, default when `m` is omitted): `OFFER` (Step 1, A→B) → `COUNTER` (Step 2, B→A) → `ACCEPT` (Step 3, A→B) → `RECEIPT` (Step 4→5, B→A).
+  - `QUICK` (Schnelltausch, 2 Scans, `m = "QUICK"`): `OFFER` with `w` (`wants`: `[{"d": itemId, "q": quantity}]`, max 5 items total) (Scan 1, A→B) → `RECEIPT` with B's delivered `cit` instances (Scan 2, B→A). B must fulfill `wants` using unreserved, non-`ItemSource.DEBUG` instances (oldest first) and applies the swap immediately at Scan 1; A verifies `prevHash` + exact `wants` match at Scan 2.
 - **Limits & expiry:** Max **5 items per side**, default **15-minute** expiry (`ea = ca + 900_000 ms`), `ph` links each reply via SHA-256 hash to the immediately preceding message, and `decode` enforces a hard payload size cap (`4096` encoded bytes / `16_384` decompressed bytes).
 - **File Fallback:** Exact same JSON/payload schema can be exported/shared via Android Share Sheet & `OpenDocument` file picker if needed.
 
-### Local Trade State Machine (`PlayerData` Schema 2)
-- **Reserved Items (`reservedByTradeId`):** Items offered in `OFFER` or `COUNTER` are locked (`reservedByTradeId = tid`) so a single instance can only be reserved in one open trade at a time. `ItemSource.DEBUG` items are never tradeable.
-- **Receipt & Replay Prevention:** Step 4 (`ACCEPT` → `RECEIPT` on B) and Step 5 (`RECEIPT` on A) record `tid` in `processedTradeIds` (bounded set) and append a `TradeHistoryRecord` so the same `tid` can never be applied twice on the same device.
+### Local Trade State Machine (`PlayerData` Schema 4)
+- **Reserved Items (`reservedByTradeId`):** Items offered in `OFFER` or `COUNTER` are locked (`reservedByTradeId = tid`) so a single instance can only be reserved in one open trade at a time.
+- **Receipt & Replay Prevention:** Finalization on B (`ACCEPT`→`RECEIPT` in `SECURE`, or `OFFER`→`RECEIPT` in `QUICK`) and on A (`RECEIPT`) records `tid` in `processedTradeIds` (bounded set) and appends a `TradeHistoryRecord` (storing `mode`, `wants`, and `receiptPayload` so `RECEIPT` can be re-displayed).
 - **Cancelation & Expiry Cleanup:** Canceling an open trade before finalization or running `cleanupExpired(now)` releases `reservedByTradeId` locks back to `null`.
 
 ### Honest Security Limitations (To Document in UI & Docs)
 - Because SurfSkin has **no central server** and **no backend**, **the protocol is NOT atomic** and **is NOT as secure as server-authoritative trading**:
-  - **Non-atomic Step 4 / Step 5 split:** In Step 4, Responder B applies the swap locally and generates a `RECEIPT` QR. If that `RECEIPT` never reaches Initiator A (e.g., B walks away or aborts), B already possesses A's items, while A's items unlock again after expiry — creating a **duplicate of A's items** across the two devices.
+  - **Non-atomic finalization (`SECURE` Step 4/5 & `QUICK` Scan 1/2):** In both modes, Responder B applies the swap locally and generates a `RECEIPT` QR before Initiator A scans it. In `QUICK` mode, B swaps immediately at Scan 1; if that `RECEIPT` never reaches A, B already possesses A's items while A's items unlock again after expiry — creating a **duplicate of A's items** across the two devices. Only trade with trusted friends.
   - **Checksum limits:** The appended 8-byte SHA-256 checksum detects transmission errors and naive payload corruption/tampering, **but does NOT prove that offered items actually exist on the sender's device or that the sender is honest**.
   - **Backup/client tampering:** A modified client, restored `.json` backup, or parallel trade on a cloned device can also duplicate items locally.
 

@@ -27,7 +27,7 @@ data class PlayerData(
     val tradeHistory: List<TradeHistoryRecord> = emptyList()
 ) {
     companion object {
-        const val CURRENT_SCHEMA_VERSION = 3
+        const val CURRENT_SCHEMA_VERSION = 4
         const val MAX_PROCESSED_TRADE_IDS = 500
     }
 }
@@ -91,6 +91,7 @@ object PlayerDataSerializer {
                         put("tradeId", trade.tradeId)
                         put("role", trade.role.name)
                         put("status", trade.status.name)
+                        put("mode", trade.mode.name)
                         if (trade.partnerId != null) {
                             put("partnerId", trade.partnerId)
                         } else {
@@ -98,6 +99,7 @@ object PlayerDataSerializer {
                         }
                         put("initiatorItems", encodeTradeItems(trade.initiatorItems))
                         put("responderItems", encodeTradeItems(trade.responderItems))
+                        put("wants", encodeTradeWants(trade.wants))
                         put("createdAtEpochMs", trade.createdAtEpochMs)
                         put("expiresAtEpochMs", trade.expiresAtEpochMs)
                         put("lastMessageHash", trade.lastMessageHash)
@@ -119,8 +121,10 @@ object PlayerDataSerializer {
                         put("tradeId", rec.tradeId)
                         put("partnerId", rec.partnerId)
                         put("role", rec.role.name)
+                        put("mode", rec.mode.name)
                         put("givenItems", encodeTradeItems(rec.givenItems))
                         put("receivedItems", encodeTradeItems(rec.receivedItems))
+                        put("wants", encodeTradeWants(rec.wants))
                         put("completedAtEpochMs", rec.completedAtEpochMs)
                         if (rec.receiptPayload != null) {
                             put("receiptPayload", rec.receiptPayload)
@@ -236,6 +240,8 @@ object PlayerDataSerializer {
             val tradeId = obj.optString("tradeId", "").trim()
             val role = TradeRole.entries.firstOrNull { it.name == obj.optString("role", "") }
             val status = OpenTradeStatus.entries.firstOrNull { it.name == obj.optString("status", "") }
+            val mode = TradeMode.entries.firstOrNull { it.name == obj.optString("mode", TradeMode.SECURE.name) }
+                ?: TradeMode.SECURE
             val lastMessageHash = obj.optString("lastMessageHash", "").trim()
             if (tradeId.isEmpty() || role == null || status == null || lastMessageHash.isEmpty()) continue
             val partnerId = if (obj.isNull("partnerId")) {
@@ -245,6 +251,7 @@ object PlayerDataSerializer {
             }
             val initiatorItems = parseTradeItems(obj.optJSONArray("initiatorItems"))
             val responderItems = parseTradeItems(obj.optJSONArray("responderItems"))
+            val wants = parseTradeWants(obj.optJSONArray("wants"))
             val createdAt = obj.optLong("createdAtEpochMs", 0L)
             val expiresAt = obj.optLong("expiresAtEpochMs", 0L)
             val lastOutgoingPayload = if (obj.isNull("lastOutgoingPayload")) {
@@ -257,9 +264,11 @@ object PlayerDataSerializer {
                     tradeId = tradeId,
                     role = role,
                     status = status,
+                    mode = mode,
                     partnerId = partnerId,
                     initiatorItems = initiatorItems,
                     responderItems = responderItems,
+                    wants = wants,
                     createdAtEpochMs = createdAt,
                     expiresAtEpochMs = expiresAt,
                     lastMessageHash = lastMessageHash,
@@ -285,6 +294,8 @@ object PlayerDataSerializer {
             val tradeId = obj.optString("tradeId", "").trim()
             val partnerId = obj.optString("partnerId", "").trim()
             val role = TradeRole.entries.firstOrNull { it.name == obj.optString("role", "") }
+            val mode = TradeMode.entries.firstOrNull { it.name == obj.optString("mode", TradeMode.SECURE.name) }
+                ?: TradeMode.SECURE
             if (tradeId.isEmpty() || partnerId.isEmpty() || role == null) continue
             val receiptPayload = if (obj.isNull("receiptPayload")) {
                 null
@@ -296,8 +307,10 @@ object PlayerDataSerializer {
                     tradeId = tradeId,
                     partnerId = partnerId,
                     role = role,
+                    mode = mode,
                     givenItems = parseTradeItems(obj.optJSONArray("givenItems")),
                     receivedItems = parseTradeItems(obj.optJSONArray("receivedItems")),
+                    wants = parseTradeWants(obj.optJSONArray("wants")),
                     completedAtEpochMs = obj.optLong("completedAtEpochMs", 0L),
                     receiptPayload = receiptPayload
                 )
@@ -330,6 +343,7 @@ object PlayerDataSerializer {
                 0 -> migrateV0ToV1(current)
                 1 -> migrateV1ToV2(current)
                 2 -> migrateV2ToV3(current)
+                3 -> migrateV3ToV4(current)
                 else -> throw IllegalStateException("No migration path from v$version")
             }
             version++
@@ -419,6 +433,57 @@ object PlayerDataSerializer {
             }
         }
         return out
+    }
+
+    /**
+     * Migrates a v3 locker payload to v4 by adding `mode` (`SECURE`) and `wants` (`[]`)
+     * to openTrades and tradeHistory without losing any existing data.
+     */
+    private fun migrateV3ToV4(v3: JSONObject): JSONObject {
+        val out = JSONObject(v3.toString())
+        out.put("schemaVersion", 4)
+        val openTrades = out.optJSONArray("openTrades")
+        if (openTrades != null) {
+            for (i in 0 until openTrades.length()) {
+                val obj = openTrades.optJSONObject(i) ?: continue
+                if (!obj.has("mode")) obj.put("mode", TradeMode.SECURE.name)
+                if (!obj.has("wants")) obj.put("wants", JSONArray())
+            }
+        }
+        val tradeHistory = out.optJSONArray("tradeHistory")
+        if (tradeHistory != null) {
+            for (i in 0 until tradeHistory.length()) {
+                val obj = tradeHistory.optJSONObject(i) ?: continue
+                if (!obj.has("mode")) obj.put("mode", TradeMode.SECURE.name)
+                if (!obj.has("wants")) obj.put("wants", JSONArray())
+            }
+        }
+        return out
+    }
+
+    private fun encodeTradeWants(wants: List<TradeWant>): JSONArray {
+        return JSONArray().apply {
+            wants.forEach { w ->
+                put(JSONObject().apply {
+                    put("itemId", w.itemId)
+                    put("quantity", w.quantity)
+                })
+            }
+        }
+    }
+
+    private fun parseTradeWants(arr: JSONArray?): List<TradeWant> {
+        if (arr == null) return emptyList()
+        val result = ArrayList<TradeWant>(arr.length())
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i) ?: continue
+            val itemId = obj.optString("itemId", "").trim()
+            val qty = obj.optInt("quantity", 1)
+            if (itemId.isNotEmpty() && qty >= 1) {
+                result.add(TradeWant(itemId = itemId, quantity = qty))
+            }
+        }
+        return result
     }
 
     private fun encodeTradeItems(items: List<TradeItemRef>): JSONArray {

@@ -25,15 +25,25 @@ data class TradeableItemGroup(
 
 sealed class TradeScreenRoute {
     object Hub : TradeScreenRoute()
-    data class CreateOffer(val selectedInstanceIds: List<String> = emptyList()) : TradeScreenRoute()
+    data class CreateOffer(
+        val selectedInstanceIds: List<String> = emptyList(),
+        val mode: TradeMode? = null,
+        val wants: List<TradeWant> = emptyList()
+    ) : TradeScreenRoute()
     data class ScanQr(val hint: String? = null) : TradeScreenRoute()
     data class IncomingOffer(
         val offer: TradeMessage,
         val selectedCounterIds: List<String> = emptyList()
     ) : TradeScreenRoute()
+    data class IncomingQuickOffer(
+        val offer: TradeMessage,
+        val selectedInstanceIds: List<String> = emptyList(),
+        val errorMessage: String? = null
+    ) : TradeScreenRoute()
     data class ReviewCounter(val counter: TradeMessage) : TradeScreenRoute()
     data class ReviewAccept(val accept: TradeMessage) : TradeScreenRoute()
     data class ReviewReceipt(val receipt: TradeMessage) : TradeScreenRoute()
+    data class ReviewQuickReceipt(val receipt: TradeMessage) : TradeScreenRoute()
     data class OutgoingQr(
         val title: String,
         val subtitle: String,
@@ -147,6 +157,41 @@ object TradeUiLogic {
         }?.instanceId
     }
 
+    fun addWantItem(
+        wants: List<TradeWant>,
+        itemId: String,
+        maxTotal: Int = TradeProtocol.MAX_ITEMS_PER_SIDE
+    ): List<TradeWant> {
+        val currentTotal = wants.sumOf { it.quantity }
+        if (currentTotal >= maxTotal) return wants
+        val existing = wants.indexOfFirst { it.itemId == itemId }
+        return if (existing >= 0) {
+            wants.toMutableList().apply {
+                val prev = this[existing]
+                this[existing] = prev.copy(quantity = prev.quantity + 1)
+            }
+        } else {
+            if (wants.size >= maxTotal) return wants
+            wants + TradeWant(itemId = itemId, quantity = 1)
+        }
+    }
+
+    fun removeWantItem(
+        wants: List<TradeWant>,
+        itemId: String
+    ): List<TradeWant> {
+        val existing = wants.indexOfFirst { it.itemId == itemId }
+        if (existing < 0) return wants
+        val prev = wants[existing]
+        return if (prev.quantity <= 1) {
+            wants.toMutableList().apply { removeAt(existing) }
+        } else {
+            wants.toMutableList().apply {
+                this[existing] = prev.copy(quantity = prev.quantity - 1)
+            }
+        }
+    }
+
     fun decodeErrorMessage(error: TradeDecodeError): String = when (error) {
         TradeDecodeError.TOO_LARGE ->
             "Das Trade-Paket ist zu groß. Bitte nutze die Datei- oder Text-Alternative."
@@ -258,15 +303,31 @@ object TradeUiLogic {
                     } else {
                         TradeScreenRoute.InvalidTrade("Ungültiges Angebot", tradeErrorMessage(err.error))
                     }
+                } else if (msg.mode == TradeMode.QUICK) {
+                    when (val fulfillment = TradeEngine.resolveQuickFulfillment(data, msg.wants, catalog = catalog)) {
+                        is TradeResult.Success -> TradeScreenRoute.IncomingQuickOffer(
+                            offer = msg,
+                            selectedInstanceIds = fulfillment.value.map { it.instanceId },
+                            errorMessage = null
+                        )
+                        is TradeResult.Error -> TradeScreenRoute.IncomingQuickOffer(
+                            offer = msg,
+                            selectedInstanceIds = emptyList(),
+                            errorMessage = fulfillment.message
+                        )
+                    }
                 } else {
                     TradeScreenRoute.IncomingOffer(offer = msg, selectedCounterIds = emptyList())
                 }
             }
 
             TradeMessageType.COUNTER -> {
+                if (msg.mode != TradeMode.SECURE) {
+                    return TradeScreenRoute.InvalidTrade("Ungültiger Schritt", "Gegenangebot ist im Schnelltausch nicht vorgesehen.")
+                }
                 val open = data.openTrades.firstOrNull { it.tradeId == msg.tradeId }
                     ?: return TradeScreenRoute.InvalidTrade("Ungültiges Gegenangebot", tradeErrorMessage(TradeError.TRADE_NOT_FOUND))
-                if (open.role != TradeRole.INITIATOR || open.status != OpenTradeStatus.OFFER_SENT) {
+                if (open.role != TradeRole.INITIATOR || open.status != OpenTradeStatus.OFFER_SENT || open.mode != TradeMode.SECURE) {
                     return TradeScreenRoute.InvalidTrade("Ungültiges Gegenangebot", tradeErrorMessage(TradeError.INVALID_STATE))
                 }
                 if (nowEpochMs >= open.expiresAtEpochMs) {
@@ -282,9 +343,12 @@ object TradeUiLogic {
             }
 
             TradeMessageType.ACCEPT -> {
+                if (msg.mode != TradeMode.SECURE) {
+                    return TradeScreenRoute.InvalidTrade("Ungültiger Schritt", "ACCEPT ist im Schnelltausch nicht vorgesehen.")
+                }
                 val open = data.openTrades.firstOrNull { it.tradeId == msg.tradeId }
                     ?: return TradeScreenRoute.InvalidTrade("Ungültige Bestätigung", tradeErrorMessage(TradeError.TRADE_NOT_FOUND))
-                if (open.role != TradeRole.RESPONDER || open.status != OpenTradeStatus.COUNTER_SENT) {
+                if (open.role != TradeRole.RESPONDER || open.status != OpenTradeStatus.COUNTER_SENT || open.mode != TradeMode.SECURE) {
                     return TradeScreenRoute.InvalidTrade("Ungültige Bestätigung", tradeErrorMessage(TradeError.INVALID_STATE))
                 }
                 if (nowEpochMs >= open.expiresAtEpochMs) {
@@ -302,8 +366,8 @@ object TradeUiLogic {
             TradeMessageType.RECEIPT -> {
                 val open = data.openTrades.firstOrNull { it.tradeId == msg.tradeId }
                     ?: return TradeScreenRoute.InvalidTrade("Ungültige Quittung", tradeErrorMessage(TradeError.TRADE_NOT_FOUND))
-                if (open.role != TradeRole.INITIATOR || open.status != OpenTradeStatus.ACCEPT_SENT) {
-                    return TradeScreenRoute.InvalidTrade("Ungültige Quittung", tradeErrorMessage(TradeError.INVALID_STATE))
+                if (open.mode != msg.mode) {
+                    return TradeScreenRoute.InvalidTrade("Ungültige Quittung", "Modus der Quittung passt nicht zum offenen Tausch.")
                 }
                 if (nowEpochMs >= open.expiresAtEpochMs) {
                     return TradeScreenRoute.ExpiredTrade(tradeErrorMessage(TradeError.EXPIRED))
@@ -311,10 +375,31 @@ object TradeUiLogic {
                 if (msg.prevHash != open.lastMessageHash) {
                     return TradeScreenRoute.InvalidTrade("Ungültige Quittung", tradeErrorMessage(TradeError.HASH_MISMATCH))
                 }
-                if (msg.initiatorItems != open.initiatorItems || msg.responderItems != open.responderItems) {
-                    return TradeScreenRoute.InvalidTrade("Ungültige Quittung", tradeErrorMessage(TradeError.ITEM_MISMATCH))
+                if (msg.mode == TradeMode.QUICK) {
+                    if (open.role != TradeRole.INITIATOR || open.status != OpenTradeStatus.OFFER_SENT) {
+                        return TradeScreenRoute.InvalidTrade("Ungültige Quittung", tradeErrorMessage(TradeError.INVALID_STATE))
+                    }
+                    if (msg.initiatorItems != open.initiatorItems) {
+                        return TradeScreenRoute.InvalidTrade("Ungültige Quittung", tradeErrorMessage(TradeError.ITEM_MISMATCH))
+                    }
+                    val expectedCounts = open.wants.associate { it.itemId to it.quantity }
+                    val actualCounts = msg.responderItems.groupingBy { it.itemId }.eachCount()
+                    if (actualCounts != expectedCounts) {
+                        return TradeScreenRoute.InvalidTrade(
+                            "Abweichende Gegenleistung",
+                            "Die gelieferten Items/Mengen in der Quittung entsprechen nicht deinen Wunsch-Items."
+                        )
+                    }
+                    TradeScreenRoute.ReviewQuickReceipt(receipt = msg)
+                } else {
+                    if (open.role != TradeRole.INITIATOR || open.status != OpenTradeStatus.ACCEPT_SENT) {
+                        return TradeScreenRoute.InvalidTrade("Ungültige Quittung", tradeErrorMessage(TradeError.INVALID_STATE))
+                    }
+                    if (msg.initiatorItems != open.initiatorItems || msg.responderItems != open.responderItems) {
+                        return TradeScreenRoute.InvalidTrade("Ungültige Quittung", tradeErrorMessage(TradeError.ITEM_MISMATCH))
+                    }
+                    TradeScreenRoute.ReviewReceipt(receipt = msg)
                 }
-                TradeScreenRoute.ReviewReceipt(receipt = msg)
             }
         }
     }
@@ -367,12 +452,19 @@ object SimulatedTradePartner {
         val msg = (decoded as TradeDecodeResult.Success).message
         return when (msg.type) {
             TradeMessageType.OFFER -> {
-                val candidate = partnerData.instances.firstOrNull {
-                    it.reservedByTradeId == null
-                } ?: return Result.failure(IllegalStateException("Simulierter Partner hat keine freien Items."))
-                when (val res = TradeEngine.createCounterOffer(partnerData, msg, listOf(candidate.instanceId), nowEpochMs)) {
-                    is TradeResult.Error -> Result.failure(IllegalStateException(TradeUiLogic.tradeErrorMessage(res.error)))
-                    is TradeResult.Success -> Result.success(res.updatedData to TradeProtocol.encode(res.value))
+                if (msg.mode == TradeMode.QUICK) {
+                    when (val res = TradeEngine.acceptQuickOffer(partnerData, msg, nowEpochMs)) {
+                        is TradeResult.Error -> Result.failure(IllegalStateException(res.message))
+                        is TradeResult.Success -> Result.success(res.updatedData to TradeProtocol.encode(res.value))
+                    }
+                } else {
+                    val candidate = partnerData.instances.firstOrNull {
+                        it.reservedByTradeId == null
+                    } ?: return Result.failure(IllegalStateException("Simulierter Partner hat keine freien Items."))
+                    when (val res = TradeEngine.createCounterOffer(partnerData, msg, listOf(candidate.instanceId), nowEpochMs)) {
+                        is TradeResult.Error -> Result.failure(IllegalStateException(TradeUiLogic.tradeErrorMessage(res.error)))
+                        is TradeResult.Success -> Result.success(res.updatedData to TradeProtocol.encode(res.value))
+                    }
                 }
             }
 

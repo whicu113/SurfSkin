@@ -76,11 +76,13 @@ import com.monkee.iservplan.cases.OpenTradeStatus
 import com.monkee.iservplan.cases.SimulatedTradePartner
 import com.monkee.iservplan.cases.TradeItemRef
 import com.monkee.iservplan.cases.TradeMessageType
+import com.monkee.iservplan.cases.TradeMode
 import com.monkee.iservplan.cases.TradeProtocol
 import com.monkee.iservplan.cases.TradeResult
 import com.monkee.iservplan.cases.TradeRole
 import com.monkee.iservplan.cases.TradeScreenRoute
 import com.monkee.iservplan.cases.TradeUiLogic
+import com.monkee.iservplan.cases.TradeWant
 import com.monkee.iservplan.cases.TradeableItemGroup
 import com.monkee.iservplan.cases.android.CaseViewModel
 import com.monkee.iservplan.cases.android.ShareHelper
@@ -173,9 +175,11 @@ fun TradeOverlay(
                         is TradeScreenRoute.CreateOffer -> "Angebot erstellen"
                         is TradeScreenRoute.ScanQr -> "Trade-Code scannen"
                         is TradeScreenRoute.IncomingOffer -> "Eingehendes Angebot"
+                        is TradeScreenRoute.IncomingQuickOffer -> "Schnelltausch-Angebot"
                         is TradeScreenRoute.ReviewCounter -> "Gegenangebot prüfen"
                         is TradeScreenRoute.ReviewAccept -> "Abschluss prüfen"
                         is TradeScreenRoute.ReviewReceipt -> "Quittung prüfen"
+                        is TradeScreenRoute.ReviewQuickReceipt -> "Schnelltausch-Quittung"
                         is TradeScreenRoute.OutgoingQr -> (route as TradeScreenRoute.OutgoingQr).title
                         is TradeScreenRoute.TradeCompleted -> "Tausch abgeschlossen"
                         is TradeScreenRoute.TradeHistory -> "Tauschverlauf"
@@ -333,16 +337,89 @@ fun TradeOverlay(
                         val tradeableGroups = remember(uiState.data.instances) {
                             TradeUiLogic.groupTradeableInventory(uiState.data.instances)
                         }
-                        CreateOfferContent(
-                            groups = tradeableGroups,
-                            selectedIds = current.selectedInstanceIds,
+                        when (current.mode) {
+                            null -> {
+                                ChooseTradeModeContent(
+                                    onSelectMode = { chosenMode ->
+                                        actionError = null
+                                        route = current.copy(mode = chosenMode)
+                                    }
+                                )
+                            }
+                            TradeMode.SECURE -> {
+                                CreateOfferContent(
+                                    groups = tradeableGroups,
+                                    selectedIds = current.selectedInstanceIds,
+                                    isTrading = uiState.isTrading,
+                                    onSelectionChange = { nextIds ->
+                                        route = current.copy(selectedInstanceIds = nextIds)
+                                    },
+                                    onConfirm = {
+                                        scope.launch {
+                                            when (val res = caseViewModel.createTradeOffer(current.selectedInstanceIds)) {
+                                                null -> Unit
+                                                is TradeRepoResult.TradeFailed -> actionError = res.message
+                                                is TradeRepoResult.SaveFailed -> actionError = res.message
+                                                is TradeRepoResult.Success -> {
+                                                    actionError = null
+                                                    val (msg, payload) = res.value
+                                                    route = TradeScreenRoute.OutgoingQr(
+                                                        title = "Angebot (OFFER)",
+                                                        subtitle = "Zeige diesen QR-Code deinem Tauschpartner.",
+                                                        payload = payload,
+                                                        tradeId = msg.tradeId,
+                                                        expiresAtEpochMs = msg.expiresAtEpochMs
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                )
+                            }
+                            TradeMode.QUICK -> {
+                                CreateQuickOfferContent(
+                                    groups = tradeableGroups,
+                                    selectedIds = current.selectedInstanceIds,
+                                    wants = current.wants,
+                                    isTrading = uiState.isTrading,
+                                    onSelectionChange = { nextIds ->
+                                        route = current.copy(selectedInstanceIds = nextIds)
+                                    },
+                                    onWantsChange = { nextWants ->
+                                        route = current.copy(wants = nextWants)
+                                    },
+                                    onConfirm = {
+                                        scope.launch {
+                                            when (val res = caseViewModel.createQuickTradeOffer(current.selectedInstanceIds, current.wants)) {
+                                                null -> Unit
+                                                is TradeRepoResult.TradeFailed -> actionError = res.message
+                                                is TradeRepoResult.SaveFailed -> actionError = res.message
+                                                is TradeRepoResult.Success -> {
+                                                    actionError = null
+                                                    val (msg, payload) = res.value
+                                                    route = TradeScreenRoute.OutgoingQr(
+                                                        title = "Schnelltausch-Angebot (OFFER)",
+                                                        subtitle = "Zeige diesen QR-Code deinem Tauschpartner (Scan 1 von 2).",
+                                                        payload = payload,
+                                                        tradeId = msg.tradeId,
+                                                        expiresAtEpochMs = msg.expiresAtEpochMs
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                )
+                            }
+                        }
+                    }
+
+                    is TradeScreenRoute.IncomingQuickOffer -> {
+                        IncomingQuickOfferContent(
+                            route = current,
                             isTrading = uiState.isTrading,
-                            onSelectionChange = { nextIds ->
-                                route = current.copy(selectedInstanceIds = nextIds)
-                            },
                             onConfirm = {
                                 scope.launch {
-                                    when (val res = caseViewModel.createTradeOffer(current.selectedInstanceIds)) {
+                                    when (val res = caseViewModel.acceptQuickOffer(current.offer, current.selectedInstanceIds)) {
                                         null -> Unit
                                         is TradeRepoResult.TradeFailed -> actionError = res.message
                                         is TradeRepoResult.SaveFailed -> actionError = res.message
@@ -350,16 +427,46 @@ fun TradeOverlay(
                                             actionError = null
                                             val (msg, payload) = res.value
                                             route = TradeScreenRoute.OutgoingQr(
-                                                title = "Angebot (OFFER)",
-                                                subtitle = "Zeige diesen QR-Code deinem Tauschpartner.",
+                                                title = "Schnelltausch-Quittung (RECEIPT)",
+                                                subtitle = "Der Tausch ist bei dir sofort ausgeführt! Zeige diese Quittung Spieler A (Scan 2 von 2).",
                                                 payload = payload,
                                                 tradeId = msg.tradeId,
-                                                expiresAtEpochMs = msg.expiresAtEpochMs
+                                                expiresAtEpochMs = null,
+                                                isCompletedReceipt = true
                                             )
                                         }
                                     }
                                 }
-                            }
+                            },
+                            onReject = { route = TradeScreenRoute.Hub }
+                        )
+                    }
+
+                    is TradeScreenRoute.ReviewQuickReceipt -> {
+                        BothSidesReviewContent(
+                            headline = "Schnelltausch-Quittung bestätigen",
+                            description = "Dein Tauschpartner hat die gewünschten Items geliefert und seinen Teil bereits getauscht. Prüfe beide Seiten und schließe den Tausch ab.",
+                            giveItems = current.receipt.initiatorItems,
+                            receiveItems = current.receipt.responderItems,
+                            confirmLabel = "Schnelltausch abschließen",
+                            isTrading = uiState.isTrading,
+                            onConfirm = {
+                                scope.launch {
+                                    when (val res = caseViewModel.finalizeQuickAsInitiator(current.receipt)) {
+                                        null -> Unit
+                                        is TradeRepoResult.TradeFailed -> actionError = res.message
+                                        is TradeRepoResult.SaveFailed -> actionError = res.message
+                                        is TradeRepoResult.Success -> {
+                                            actionError = null
+                                            route = TradeScreenRoute.TradeCompleted(
+                                                record = res.value,
+                                                receiptPayload = null
+                                            )
+                                        }
+                                    }
+                                }
+                            },
+                            onCancel = { route = TradeScreenRoute.Hub }
                         )
                     }
 
@@ -682,7 +789,8 @@ private fun TradeHubContent(
                     verticalArrangement = Arrangement.spacedBy(AppSpacing.xs)
                 ) {
                     Text(
-                        text = TradeUiLogic.openTradeStatusLabel(trade.status),
+                        text = (if (trade.mode == TradeMode.QUICK) "[Schnelltausch] " else "") +
+                            TradeUiLogic.openTradeStatusLabel(trade.status),
                         style = MaterialTheme.typography.titleSmall
                     )
                     Text(
@@ -712,6 +820,296 @@ private fun TradeHubContent(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ChooseTradeModeContent(
+    onSelectMode: (TradeMode) -> Unit
+) {
+    HonestTradeNoticeCard()
+    Text(
+        text = "Tausch-Modus wählen",
+        style = MaterialTheme.typography.titleMedium
+    )
+    Card(
+        shape = RoundedCornerShape(AppRadius.lg),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(AppSizes.borderThin, MaterialTheme.colorScheme.primary)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(AppSpacing.md),
+            verticalArrangement = Arrangement.spacedBy(AppSpacing.xs)
+        ) {
+            Text("Schnelltausch (2 Scans)", style = MaterialTheme.typography.titleSmall)
+            Text(
+                text = "Du wählst deine Items und deine Wunsch-Items aus dem Katalog. Dein Partner bestätigt sofort beim ersten Scan und zeigt eine Quittung (2 Scans insgesamt).",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(modifier = Modifier.height(AppSpacing.xs))
+            Button(
+                onClick = { onSelectMode(TradeMode.QUICK) },
+                shape = RoundedCornerShape(AppRadius.md),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Schnelltausch wählen")
+            }
+        }
+    }
+
+    Card(
+        shape = RoundedCornerShape(AppRadius.lg),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(AppSizes.borderThin, MaterialTheme.colorScheme.outline)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(AppSpacing.md),
+            verticalArrangement = Arrangement.spacedBy(AppSpacing.xs)
+        ) {
+            Text("Sicher (4 Scans)", style = MaterialTheme.typography.titleSmall)
+            Text(
+                text = "Klassischer Ablauf mit Gegenangebot und beidseitiger Bestätigung vor dem Abschluss.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(modifier = Modifier.height(AppSpacing.xs))
+            OutlinedButton(
+                onClick = { onSelectMode(TradeMode.SECURE) },
+                shape = RoundedCornerShape(AppRadius.md),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Sicher (4 Scans) wählen")
+            }
+        }
+    }
+}
+
+@Composable
+private fun HonestQuickTradeNoticeCard() {
+    Surface(
+        shape = RoundedCornerShape(AppRadius.md),
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        border = BorderStroke(AppSizes.borderThin, MaterialTheme.colorScheme.outlineVariant)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(AppSpacing.md),
+            horizontalArrangement = Arrangement.spacedBy(AppSpacing.sm),
+            verticalAlignment = Alignment.Top
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.WarningAmber,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.error,
+                modifier = Modifier.size(AppSizes.iconMedium)
+            )
+            Text(
+                text = "Kein Server, nicht atomar: Im Schnelltausch tauscht dein Partner (B) sofort beim ersten Scan und du (A) erst nach dem Scan der Quittung. Tausche deshalb nur mit Freunden, denen du vertraust.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun CreateQuickOfferContent(
+    groups: List<TradeableItemGroup>,
+    selectedIds: List<String>,
+    wants: List<TradeWant>,
+    isTrading: Boolean,
+    onSelectionChange: (List<String>) -> Unit,
+    onWantsChange: (List<TradeWant>) -> Unit,
+    onConfirm: () -> Unit
+) {
+    HonestQuickTradeNoticeCard()
+    Text(
+        text = "1. DEINE ANGEBOTS-ITEMS (MAX. ${TradeProtocol.MAX_ITEMS_PER_SIDE})",
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+    TradeableSelectionList(
+        groups = groups,
+        selectedIds = selectedIds,
+        onSelectionChange = onSelectionChange
+    )
+
+    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+    val totalWants = wants.sumOf { it.quantity }
+    Text(
+        text = "2. WUNSCH-ITEMS AUS DEM KATALOG ($totalWants / ${TradeProtocol.MAX_ITEMS_PER_SIDE})",
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+    ItemCatalog.ITEMS.forEach { def ->
+        val qty = wants.firstOrNull { it.itemId == def.id }?.quantity ?: 0
+        val accent = rarityAccentColor(def.rarity)
+        Card(
+            shape = RoundedCornerShape(AppRadius.md),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            border = BorderStroke(
+                AppSizes.borderThin,
+                if (qty > 0) accent else MaterialTheme.colorScheme.outlineVariant
+            )
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(AppSpacing.sm),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(AppSpacing.sm)
+            ) {
+                ItemSilhouetteArt(
+                    type = def.type,
+                    accent = accent,
+                    modifier = Modifier.size(48.dp)
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = def.fullName,
+                        style = MaterialTheme.typography.titleSmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = def.rarity.defaultDisplayName,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                IconButton(
+                    onClick = { onWantsChange(TradeUiLogic.removeWantItem(wants, def.id)) },
+                    enabled = qty > 0
+                ) {
+                    Icon(Icons.Rounded.Remove, contentDescription = "Weniger")
+                }
+                Text(
+                    text = "$qty",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold
+                )
+                IconButton(
+                    onClick = { onWantsChange(TradeUiLogic.addWantItem(wants, def.id)) },
+                    enabled = totalWants < TradeProtocol.MAX_ITEMS_PER_SIDE
+                ) {
+                    Icon(Icons.Rounded.Add, contentDescription = "Mehr")
+                }
+            }
+        }
+    }
+
+    Button(
+        onClick = onConfirm,
+        enabled = selectedIds.isNotEmpty() && wants.isNotEmpty() && !isTrading,
+        shape = RoundedCornerShape(AppRadius.md),
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(AppSizes.buttonHeight)
+    ) {
+        Text("Schnelltausch-QR erstellen (${selectedIds.size} ↔ $totalWants)")
+    }
+}
+
+@Composable
+private fun IncomingQuickOfferContent(
+    route: TradeScreenRoute.IncomingQuickOffer,
+    isTrading: Boolean,
+    onConfirm: () -> Unit,
+    onReject: () -> Unit
+) {
+    HonestQuickTradeNoticeCard()
+
+    if (route.errorMessage != null) {
+        Surface(
+            shape = RoundedCornerShape(AppRadius.md),
+            color = MaterialTheme.colorScheme.errorContainer
+        ) {
+            Text(
+                text = route.errorMessage,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onErrorContainer,
+                modifier = Modifier.padding(AppSpacing.md)
+            )
+        }
+    }
+
+    Text(
+        text = "DU GIBST (GEWÜNSCHT)",
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.error
+    )
+    route.offer.wants.forEach { want ->
+        val def = remember(want.itemId) { ItemCatalog.findById(want.itemId) }
+        val accent = def?.let { rarityAccentColor(it.rarity) } ?: MaterialTheme.colorScheme.outline
+        Card(
+            shape = RoundedCornerShape(AppRadius.md),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            border = BorderStroke(AppSizes.borderThin, accent.copy(alpha = 0.5f))
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(AppSpacing.sm),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(AppSpacing.sm)
+            ) {
+                if (def != null) {
+                    ItemSilhouetteArt(
+                        type = def.type,
+                        accent = accent,
+                        modifier = Modifier.size(48.dp)
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "${want.quantity}× ${def?.fullName ?: want.itemId}",
+                        style = MaterialTheme.typography.titleSmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = def?.rarity?.defaultDisplayName ?: "Unbekanntes Item",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+    }
+
+    Text(
+        text = "DU ERHÄLTST (${route.offer.initiatorItems.size})",
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.primary
+    )
+    route.offer.initiatorItems.forEach { TradeItemRefRow(ref = it) }
+
+    Button(
+        onClick = onConfirm,
+        enabled = route.errorMessage == null && route.selectedInstanceIds.isNotEmpty() && !isTrading,
+        shape = RoundedCornerShape(AppRadius.md),
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(AppSizes.buttonHeight)
+    ) {
+        Text("Jetzt tauschen & Quittung erzeugen")
+    }
+    OutlinedButton(
+        onClick = onReject,
+        enabled = !isTrading,
+        shape = RoundedCornerShape(AppRadius.md),
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(AppSizes.buttonHeight)
+    ) {
+        Text("Ablehnen")
     }
 }
 

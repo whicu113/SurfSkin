@@ -12,6 +12,7 @@ import com.monkee.iservplan.cases.TradeHistoryRecord
 import com.monkee.iservplan.cases.TradeMessage
 import com.monkee.iservplan.cases.TradeProtocol
 import com.monkee.iservplan.cases.TradeResult
+import com.monkee.iservplan.cases.TradeWant
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -214,6 +215,47 @@ class CaseViewModel(
     ): TradeRepoResult<TradeHistoryRecord>? {
         return runGuardedTrade(nowEpochMs) { data ->
             TradeEngine.finalizeAsInitiator(data, receipt, nowEpochMs)
+        }
+    }
+
+    suspend fun createQuickTradeOffer(
+        instanceIds: List<String>,
+        wants: List<TradeWant>,
+        nowEpochMs: Long = System.currentTimeMillis()
+    ): TradeRepoResult<Pair<TradeMessage, String>>? {
+        return runGuardedTrade(nowEpochMs) { data ->
+            when (val res = TradeEngine.createQuickOffer(data, instanceIds, wants, nowEpochMs)) {
+                is TradeResult.Error -> res
+                is TradeResult.Success -> TradeResult.Success(
+                    res.updatedData,
+                    res.value to TradeProtocol.encode(res.value)
+                )
+            }
+        }
+    }
+
+    suspend fun acceptQuickOffer(
+        offer: TradeMessage,
+        preferredInstanceIds: List<String> = emptyList(),
+        nowEpochMs: Long = System.currentTimeMillis()
+    ): TradeRepoResult<Pair<TradeMessage, String>>? {
+        return runGuardedTrade(nowEpochMs) { data ->
+            when (val res = TradeEngine.acceptQuickOffer(data, offer, nowEpochMs, preferredInstanceIds)) {
+                is TradeResult.Error -> res
+                is TradeResult.Success -> TradeResult.Success(
+                    res.updatedData,
+                    res.value to TradeProtocol.encode(res.value)
+                )
+            }
+        }
+    }
+
+    suspend fun finalizeQuickAsInitiator(
+        receipt: TradeMessage,
+        nowEpochMs: Long = System.currentTimeMillis()
+    ): TradeRepoResult<TradeHistoryRecord>? {
+        return runGuardedTrade(nowEpochMs) { data ->
+            TradeEngine.finalizeQuickAsInitiator(data, receipt, nowEpochMs)
         }
     }
 

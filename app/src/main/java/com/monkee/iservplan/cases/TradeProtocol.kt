@@ -64,9 +64,30 @@ object TradeProtocol {
         require(message.initiatorItems.size in 1..MAX_ITEMS_PER_SIDE) {
             "initiatorItems count must be 1..$MAX_ITEMS_PER_SIDE"
         }
+        if (message.mode == TradeMode.QUICK) {
+            require(message.type == TradeMessageType.OFFER || message.type == TradeMessageType.RECEIPT) {
+                "QUICK mode only supports OFFER and RECEIPT"
+            }
+        }
         if (message.type == TradeMessageType.OFFER) {
             require(message.responderItems.isEmpty()) { "OFFER must not contain responderItems" }
             require(message.prevHash.isNullOrBlank()) { "OFFER must not contain prevHash" }
+            if (message.mode == TradeMode.QUICK) {
+                require(message.wants.size in 1..MAX_ITEMS_PER_SIDE) {
+                    "QUICK OFFER wants count must be 1..$MAX_ITEMS_PER_SIDE"
+                }
+                require(message.wants.all { it.quantity >= 1 && it.itemId.isNotBlank() }) {
+                    "All wants must have valid itemId and quantity >= 1"
+                }
+                require(message.wants.sumOf { it.quantity } in 1..MAX_ITEMS_PER_SIDE) {
+                    "Total QUICK OFFER wants quantity must be 1..$MAX_ITEMS_PER_SIDE"
+                }
+                require(message.wants.map { it.itemId }.toSet().size == message.wants.size) {
+                    "Duplicate itemId in wants"
+                }
+            } else {
+                require(message.wants.isEmpty()) { "SECURE OFFER must not contain wants" }
+            }
         } else {
             require(message.responderItems.size in 1..MAX_ITEMS_PER_SIDE) {
                 "${message.type} responderItems count must be 1..$MAX_ITEMS_PER_SIDE"
@@ -155,6 +176,24 @@ object TradeProtocol {
                 "Unbekannter Nachrichtentyp: ${typeName.ifEmpty { "<leer>" }}."
             )
 
+        val mode = if (!root.has("m") || root.isNull("m")) {
+            TradeMode.SECURE
+        } else {
+            val modeName = (root.opt("m") as? String)?.trim().orEmpty()
+            TradeMode.entries.firstOrNull { it.name == modeName }
+                ?: return TradeDecodeResult.Error(
+                    TradeDecodeError.INVALID_FIELDS,
+                    "Unbekannter Trade-Modus: ${modeName.ifEmpty { "<leer>" }}."
+                )
+        }
+
+        if (mode == TradeMode.QUICK && type != TradeMessageType.OFFER && type != TradeMessageType.RECEIPT) {
+            return TradeDecodeResult.Error(
+                TradeDecodeError.INVALID_FIELDS,
+                "Schnelltausch unterstützt nur OFFER und RECEIPT."
+            )
+        }
+
         val tradeId = (root.opt("tid") as? String)?.trim().orEmpty()
         val senderId = (root.opt("sid") as? String)?.trim().orEmpty()
         if (tradeId.isEmpty() || senderId.isEmpty()) {
@@ -233,6 +272,46 @@ object TradeProtocol {
             }
         }
 
+        val wants = if (!root.has("w") || root.isNull("w")) {
+            emptyList()
+        } else {
+            parseWantsArray(root.optJSONArray("w"))
+                ?: return TradeDecodeResult.Error(TradeDecodeError.INVALID_FIELDS, "Ungültige Wunsch-Items (w).")
+        }
+
+        if (mode == TradeMode.SECURE && wants.isNotEmpty()) {
+            return TradeDecodeResult.Error(TradeDecodeError.INVALID_FIELDS, "SECURE-Nachrichten dürfen keine wants enthalten.")
+        }
+        if (mode == TradeMode.QUICK && type == TradeMessageType.OFFER) {
+            if (wants.isEmpty() || wants.size > MAX_ITEMS_PER_SIDE) {
+                return TradeDecodeResult.Error(
+                    TradeDecodeError.INVALID_FIELDS,
+                    "Schnelltausch-Angebot muss 1 bis $MAX_ITEMS_PER_SIDE Wunsch-Einträge enthalten."
+                )
+            }
+            val totalQty = wants.sumOf { it.quantity }
+            if (totalQty !in 1..MAX_ITEMS_PER_SIDE) {
+                return TradeDecodeResult.Error(
+                    TradeDecodeError.INVALID_FIELDS,
+                    "Gesamtanzahl der Wunsch-Items muss zwischen 1 und $MAX_ITEMS_PER_SIDE liegen."
+                )
+            }
+            if (wants.map { it.itemId }.toSet().size != wants.size) {
+                return TradeDecodeResult.Error(
+                    TradeDecodeError.INVALID_FIELDS,
+                    "Doppelte itemId in Wunsch-Items (w)."
+                )
+            }
+        }
+        for (want in wants) {
+            if (want.itemId !in validItemIds) {
+                return TradeDecodeResult.Error(
+                    TradeDecodeError.UNKNOWN_ITEM,
+                    "Unbekannte itemId in Wunsch-Items: ${want.itemId}."
+                )
+            }
+        }
+
         if (nowEpochMs >= expiresAt) {
             return TradeDecodeResult.Error(
                 TradeDecodeError.EXPIRED,
@@ -243,10 +322,12 @@ object TradeProtocol {
         val message = TradeMessage(
             version = version,
             type = type,
+            mode = mode,
             tradeId = tradeId,
             senderId = senderId,
             initiatorItems = initiatorItems,
             responderItems = responderItems,
+            wants = wants,
             createdAtEpochMs = createdAt,
             expiresAtEpochMs = expiresAt,
             prevHash = prevHash
@@ -270,11 +351,17 @@ object TradeProtocol {
         val root = JSONObject().apply {
             put("v", message.version)
             put("t", message.type.name)
+            if (message.mode != TradeMode.SECURE) {
+                put("m", message.mode.name)
+            }
             put("tid", message.tradeId)
             put("sid", message.senderId)
             put("it", encodeItemsArray(message.initiatorItems))
             if (message.responderItems.isNotEmpty()) {
                 put("cit", encodeItemsArray(message.responderItems))
+            }
+            if (message.wants.isNotEmpty()) {
+                put("w", encodeWantsArray(message.wants))
             }
             put("ca", message.createdAtEpochMs)
             put("ea", message.expiresAtEpochMs)
@@ -283,6 +370,34 @@ object TradeProtocol {
             }
         }
         return root.toString()
+    }
+
+    private fun encodeWantsArray(wants: List<TradeWant>): JSONArray {
+        return JSONArray().apply {
+            wants.forEach { w ->
+                put(JSONObject().apply {
+                    put("d", w.itemId)
+                    put("q", w.quantity)
+                })
+            }
+        }
+    }
+
+    private fun parseWantsArray(arr: JSONArray?): List<TradeWant>? {
+        if (arr == null) return null
+        val list = ArrayList<TradeWant>(arr.length())
+        for (idx in 0 until arr.length()) {
+            val obj = arr.optJSONObject(idx) ?: return null
+            val itemId = (obj.opt("d") as? String)?.trim().orEmpty()
+            val rawQty = obj.opt("q")
+            if (itemId.isEmpty() || rawQty !is Number || rawQty.toDouble() != rawQty.toInt().toDouble()) {
+                return null
+            }
+            val qty = rawQty.toInt()
+            if (qty < 1) return null
+            list.add(TradeWant(itemId = itemId, quantity = qty))
+        }
+        return list
     }
 
     private fun encodeItemsArray(items: List<TradeItemRef>): JSONArray {

@@ -353,6 +353,8 @@ object TradeEngine {
             tradeId = openTrade.tradeId,
             partnerId = accept.senderId,
             role = TradeRole.RESPONDER,
+            mode = TradeMode.SECURE,
+            wants = emptyList(),
             givenItems = openTrade.responderItems,
             receivedItems = accept.initiatorItems,
             nowEpochMs = nowEpochMs,
@@ -375,12 +377,15 @@ object TradeEngine {
         if (receipt.type != TradeMessageType.RECEIPT) {
             return TradeResult.Error(TradeError.INVALID_STATE, "Erwartet wurde ein RECEIPT.")
         }
+        if (receipt.mode != TradeMode.SECURE) {
+            return TradeResult.Error(TradeError.INVALID_STATE, "Erwartet wurde ein SECURE-RECEIPT.")
+        }
         if (receipt.tradeId in data.processedTradeIds) {
             return TradeResult.Error(TradeError.ALREADY_PROCESSED, "Dieser Trade wurde bereits verarbeitet.")
         }
         val openTrade = data.openTrades.firstOrNull { it.tradeId == receipt.tradeId }
             ?: return TradeResult.Error(TradeError.TRADE_NOT_FOUND, "Kein passender offener Trade gefunden.")
-        if (openTrade.role != TradeRole.INITIATOR || openTrade.status != OpenTradeStatus.ACCEPT_SENT) {
+        if (openTrade.role != TradeRole.INITIATOR || openTrade.status != OpenTradeStatus.ACCEPT_SENT || openTrade.mode != TradeMode.SECURE) {
             return TradeResult.Error(TradeError.INVALID_STATE, "Trade befindet sich nicht im Zustand ACCEPT_SENT.")
         }
         if (nowEpochMs >= openTrade.expiresAtEpochMs || nowEpochMs >= receipt.expiresAtEpochMs) {
@@ -407,6 +412,277 @@ object TradeEngine {
             tradeId = openTrade.tradeId,
             partnerId = receipt.senderId,
             role = TradeRole.INITIATOR,
+            mode = TradeMode.SECURE,
+            wants = emptyList(),
+            givenItems = openTrade.initiatorItems,
+            receivedItems = receipt.responderItems,
+            nowEpochMs = nowEpochMs
+        )
+        return TradeResult.Success(updatedData, updatedData.tradeHistory.last())
+    }
+
+    // -------------------------------------------------------------------------
+    // QUICK MODE (2 Scans: OFFER -> RECEIPT)
+    // -------------------------------------------------------------------------
+
+    /**
+     * Quick Step 1 (Initiator A): Locks A's [offeredInstanceIds] with [tradeId], specifies [wants],
+     * and emits a `QUICK` `OFFER`.
+     */
+    fun createQuickOffer(
+        data: PlayerData,
+        offeredInstanceIds: List<String>,
+        wants: List<TradeWant>,
+        nowEpochMs: Long,
+        tradeId: String = UUID.randomUUID().toString(),
+        expiryDurationMs: Long = TradeProtocol.DEFAULT_EXPIRY_MS,
+        catalog: List<ItemDef> = ItemCatalog.ITEMS
+    ): TradeResult<TradeMessage> {
+        if (nowEpochMs <= 0L || expiryDurationMs <= 0L) {
+            return TradeResult.Error(TradeError.INVALID_STATE, "Ungültige Zeitparameter.")
+        }
+        val normalizedTradeId = tradeId.trim()
+        if (normalizedTradeId.isEmpty()) {
+            return TradeResult.Error(TradeError.INVALID_STATE, "Leere tradeId.")
+        }
+        if (normalizedTradeId in data.processedTradeIds) {
+            return TradeResult.Error(TradeError.ALREADY_PROCESSED, "Diese tradeId wurde bereits verarbeitet.")
+        }
+        if (data.openTrades.any { it.tradeId == normalizedTradeId }) {
+            return TradeResult.Error(TradeError.TRADE_ALREADY_OPEN, "Trade ist bereits offen.")
+        }
+
+        val wantsCheck = validateWants(wants, catalog)
+        if (wantsCheck != null) return wantsCheck
+
+        val selectionResult = selectAndValidateOwnedItems(
+            data = data,
+            instanceIds = offeredInstanceIds,
+            catalog = catalog
+        )
+        if (selectionResult is TradeResult.Error) return selectionResult
+        val offeredRefs = (selectionResult as TradeResult.Success).value
+
+        val expiresAt = nowEpochMs + expiryDurationMs
+        val offerMessage = TradeMessage(
+            version = TradeProtocol.PROTOCOL_VERSION,
+            type = TradeMessageType.OFFER,
+            mode = TradeMode.QUICK,
+            tradeId = normalizedTradeId,
+            senderId = data.playerId,
+            initiatorItems = offeredRefs,
+            responderItems = emptyList(),
+            wants = wants,
+            createdAtEpochMs = nowEpochMs,
+            expiresAtEpochMs = expiresAt,
+            prevHash = null
+        )
+        val offerHash = TradeProtocol.messageHash(offerMessage)
+        val offerPayload = TradeProtocol.encode(offerMessage)
+
+        val lockedIds = offeredRefs.map { it.instanceId }.toHashSet()
+        val updatedInstances = data.instances.map { inst ->
+            if (inst.instanceId in lockedIds) inst.copy(reservedByTradeId = normalizedTradeId) else inst
+        }
+        val openTrade = OpenTrade(
+            tradeId = normalizedTradeId,
+            role = TradeRole.INITIATOR,
+            status = OpenTradeStatus.OFFER_SENT,
+            mode = TradeMode.QUICK,
+            partnerId = null,
+            initiatorItems = offeredRefs,
+            responderItems = emptyList(),
+            wants = wants,
+            createdAtEpochMs = nowEpochMs,
+            expiresAtEpochMs = expiresAt,
+            lastMessageHash = offerHash,
+            lastOutgoingPayload = offerPayload
+        )
+        return TradeResult.Success(
+            updatedData = data.copy(
+                instances = updatedInstances,
+                openTrades = data.openTrades + openTrade
+            ),
+            value = offerMessage
+        )
+    }
+
+    /**
+     * Resolves which local instances on Responder B fulfill [wants] for a `QUICK` trade.
+     * Enforces unreserved and non-`ItemSource.DEBUG` instances, preferring [preferredInstanceIds]
+     * and otherwise selecting the oldest eligible instances first.
+     */
+    fun resolveQuickFulfillment(
+        data: PlayerData,
+        wants: List<TradeWant>,
+        preferredInstanceIds: List<String> = emptyList(),
+        catalog: List<ItemDef> = ItemCatalog.ITEMS
+    ): TradeResult<List<TradeItemRef>> {
+        val wantsCheck = validateWants(wants, catalog)
+        if (wantsCheck != null) return wantsCheck
+
+        val preferredSet = preferredInstanceIds.toHashSet()
+        val chosen = ArrayList<TradeItemRef>()
+        val chosenIds = HashSet<String>()
+
+        for (want in wants) {
+            val matching = data.instances.filter { it.itemId == want.itemId }
+            val eligible = matching
+                .filter { it.reservedByTradeId == null && it.source != ItemSource.DEBUG && it.instanceId !in chosenIds }
+                .sortedWith(
+                    compareByDescending<ItemInstance> { it.instanceId in preferredSet }
+                        .thenBy { it.acquiredAtEpochMs }
+                )
+
+            if (eligible.size < want.quantity) {
+                val itemName = catalog.firstOrNull { it.id == want.itemId }?.fullName ?: want.itemId
+                val hasOnlyDebug = matching.isNotEmpty() && matching.all { it.source == ItemSource.DEBUG }
+                val hasReserved = matching.any { it.reservedByTradeId != null && it.source != ItemSource.DEBUG }
+                return when {
+                    hasOnlyDebug -> TradeResult.Error(
+                        TradeError.DEBUG_ITEM_NOT_TRADEABLE,
+                        "Für „$itemName“ sind nur Debug-Items vorhanden (im Schnelltausch nicht handelbar)."
+                    )
+                    hasReserved -> TradeResult.Error(
+                        TradeError.ITEM_ALREADY_RESERVED,
+                        "Für „$itemName“ sind nicht genügend ungesperrte Exemplare frei."
+                    )
+                    else -> TradeResult.Error(
+                        TradeError.ITEM_NOT_FOUND,
+                        "Dir fehlt mindestens ein Exemplar von „$itemName“ (benötigt: ${want.quantity}×)."
+                    )
+                }
+            }
+
+            eligible.take(want.quantity).forEach { inst ->
+                chosenIds.add(inst.instanceId)
+                chosen.add(TradeItemRef(instanceId = inst.instanceId, itemId = inst.itemId))
+            }
+        }
+        return TradeResult.Success(data, chosen)
+    }
+
+    /**
+     * Quick Step 2 / Scan 1 (Responder B): Validates A's `QUICK` `OFFER`, resolves B's eligible
+     * instances for `offer.wants`, applies the swap IMMEDIATELY on B, and emits `RECEIPT`.
+     */
+    fun acceptQuickOffer(
+        data: PlayerData,
+        offer: TradeMessage,
+        nowEpochMs: Long,
+        preferredInstanceIds: List<String> = emptyList(),
+        catalog: List<ItemDef> = ItemCatalog.ITEMS
+    ): TradeResult<TradeMessage> {
+        if (offer.type != TradeMessageType.OFFER || offer.mode != TradeMode.QUICK) {
+            return TradeResult.Error(TradeError.INVALID_STATE, "Erwartet wurde ein Schnelltausch-OFFER.")
+        }
+        if (nowEpochMs >= offer.expiresAtEpochMs) {
+            return TradeResult.Error(TradeError.EXPIRED, "Das Angebot ist abgelaufen.")
+        }
+        if (offer.senderId == data.playerId) {
+            return TradeResult.Error(TradeError.SELF_TRADE_NOT_ALLOWED, "Eigene Angebote können nicht angenommen werden.")
+        }
+        if (offer.tradeId in data.processedTradeIds) {
+            return TradeResult.Error(TradeError.ALREADY_PROCESSED, "Dieser Trade wurde bereits abgeschlossen.")
+        }
+        if (data.openTrades.any { it.tradeId == offer.tradeId }) {
+            return TradeResult.Error(TradeError.TRADE_ALREADY_OPEN, "Für diese tradeId existiert bereits ein offener Trade.")
+        }
+
+        val incomingCheck = validateIncomingItems(data, offer.initiatorItems, catalog)
+        if (incomingCheck != null) return incomingCheck
+
+        val fulfillment = resolveQuickFulfillment(data, offer.wants, preferredInstanceIds, catalog)
+        if (fulfillment is TradeResult.Error) return fulfillment
+        val fulfilledRefs = (fulfillment as TradeResult.Success).value
+
+        val receipt = TradeMessage(
+            version = TradeProtocol.PROTOCOL_VERSION,
+            type = TradeMessageType.RECEIPT,
+            mode = TradeMode.QUICK,
+            tradeId = offer.tradeId,
+            senderId = data.playerId,
+            initiatorItems = offer.initiatorItems,
+            responderItems = fulfilledRefs,
+            wants = emptyList(),
+            createdAtEpochMs = nowEpochMs,
+            expiresAtEpochMs = offer.expiresAtEpochMs,
+            prevHash = TradeProtocol.messageHash(offer)
+        )
+        val receiptPayload = TradeProtocol.encode(receipt)
+
+        val updatedData = applySwap(
+            data = data,
+            tradeId = offer.tradeId,
+            partnerId = offer.senderId,
+            role = TradeRole.RESPONDER,
+            mode = TradeMode.QUICK,
+            wants = offer.wants,
+            givenItems = fulfilledRefs,
+            receivedItems = offer.initiatorItems,
+            nowEpochMs = nowEpochMs,
+            receiptPayload = receiptPayload
+        )
+        return TradeResult.Success(updatedData, receipt)
+    }
+
+    /**
+     * Quick Step 3 / Scan 2 (Initiator A): Validates B's `QUICK` `RECEIPT` (`prevHash` matches A's
+     * `OFFER`, delivered `responderItems` match A's `wants` in exact itemIds and quantities),
+     * removes A's locked items, adds B's items with original `instanceId`s, and writes `tradeHistory`.
+     */
+    fun finalizeQuickAsInitiator(
+        data: PlayerData,
+        receipt: TradeMessage,
+        nowEpochMs: Long,
+        catalog: List<ItemDef> = ItemCatalog.ITEMS
+    ): TradeResult<TradeHistoryRecord> {
+        if (receipt.type != TradeMessageType.RECEIPT || receipt.mode != TradeMode.QUICK) {
+            return TradeResult.Error(TradeError.INVALID_STATE, "Erwartet wurde eine Schnelltausch-Quittung (RECEIPT).")
+        }
+        if (receipt.tradeId in data.processedTradeIds) {
+            return TradeResult.Error(TradeError.ALREADY_PROCESSED, "Dieser Trade wurde bereits verarbeitet.")
+        }
+        val openTrade = data.openTrades.firstOrNull { it.tradeId == receipt.tradeId }
+            ?: return TradeResult.Error(TradeError.TRADE_NOT_FOUND, "Kein passender offener Schnelltausch gefunden.")
+        if (openTrade.role != TradeRole.INITIATOR || openTrade.status != OpenTradeStatus.OFFER_SENT || openTrade.mode != TradeMode.QUICK) {
+            return TradeResult.Error(TradeError.INVALID_STATE, "Trade befindet sich nicht im Zustand Schnelltausch-OFFER.")
+        }
+        if (nowEpochMs >= openTrade.expiresAtEpochMs || nowEpochMs >= receipt.expiresAtEpochMs) {
+            return TradeResult.Error(TradeError.EXPIRED, "Der Trade ist abgelaufen.")
+        }
+        if (receipt.senderId == data.playerId) {
+            return TradeResult.Error(TradeError.SELF_TRADE_NOT_ALLOWED, "Eigene Nachricht kann nicht als RECEIPT angewendet werden.")
+        }
+        if (receipt.prevHash != openTrade.lastMessageHash) {
+            return TradeResult.Error(TradeError.HASH_MISMATCH, "Hash-Verweis passt nicht zum eigenen OFFER.")
+        }
+        if (receipt.initiatorItems != openTrade.initiatorItems) {
+            return TradeResult.Error(TradeError.ITEM_MISMATCH, "Angebots-Items im RECEIPT stimmen nicht überein.")
+        }
+
+        val ownCheck = verifyReservedItemsIntact(data, openTrade.tradeId, openTrade.initiatorItems)
+        if (ownCheck != null) return ownCheck
+
+        val incomingCheck = validateIncomingItems(data, receipt.responderItems, catalog)
+        if (incomingCheck != null) return incomingCheck
+
+        val expectedCounts = openTrade.wants.associate { it.itemId to it.quantity }
+        val actualCounts = receipt.responderItems.groupingBy { it.itemId }.eachCount()
+        if (actualCounts != expectedCounts) {
+            return TradeResult.Error(
+                TradeError.ITEM_MISMATCH,
+                "Die gelieferten Items/Mengen im RECEIPT entsprechen nicht den gewünschten Items."
+            )
+        }
+
+        val updatedData = applySwap(
+            data = data,
+            tradeId = openTrade.tradeId,
+            partnerId = receipt.senderId,
+            role = TradeRole.INITIATOR,
+            mode = TradeMode.QUICK,
+            wants = openTrade.wants,
             givenItems = openTrade.initiatorItems,
             receivedItems = receipt.responderItems,
             nowEpochMs = nowEpochMs
@@ -564,11 +840,49 @@ object TradeEngine {
         return null
     }
 
+    private fun validateWants(
+        wants: List<TradeWant>,
+        catalog: List<ItemDef>
+    ): TradeResult.Error? {
+        if (wants.isEmpty()) {
+            return TradeResult.Error(TradeError.EMPTY_SELECTION, "Bitte mindestens 1 Wunsch-Item auswählen.")
+        }
+        if (wants.size > TradeProtocol.MAX_ITEMS_PER_SIDE) {
+            return TradeResult.Error(
+                TradeError.TOO_MANY_ITEMS,
+                "Maximal ${TradeProtocol.MAX_ITEMS_PER_SIDE} Wunsch-Einträge erlaubt."
+            )
+        }
+        val totalQty = wants.sumOf { it.quantity }
+        if (totalQty !in 1..TradeProtocol.MAX_ITEMS_PER_SIDE) {
+            return TradeResult.Error(
+                TradeError.TOO_MANY_ITEMS,
+                "Maximal ${TradeProtocol.MAX_ITEMS_PER_SIDE} Wunsch-Items insgesamt erlaubt."
+            )
+        }
+        val validItemIds = catalog.asSequence().map { it.id }.toHashSet()
+        val seenIds = HashSet<String>(wants.size)
+        for (want in wants) {
+            if (want.quantity < 1) {
+                return TradeResult.Error(TradeError.INVALID_STATE, "Ungültige Wunsch-Anzahl.")
+            }
+            if (!seenIds.add(want.itemId)) {
+                return TradeResult.Error(TradeError.INVALID_STATE, "Doppeltes Wunsch-Item: ${want.itemId}.")
+            }
+            if (want.itemId !in validItemIds) {
+                return TradeResult.Error(TradeError.UNKNOWN_ITEM, "Unbekannte itemId in Wunsch-Items: ${want.itemId}.")
+            }
+        }
+        return null
+    }
+
     private fun applySwap(
         data: PlayerData,
         tradeId: String,
         partnerId: String,
         role: TradeRole,
+        mode: TradeMode,
+        wants: List<TradeWant>,
         givenItems: List<TradeItemRef>,
         receivedItems: List<TradeItemRef>,
         nowEpochMs: Long,
@@ -593,8 +907,10 @@ object TradeEngine {
             tradeId = tradeId,
             partnerId = partnerId,
             role = role,
+            mode = mode,
             givenItems = givenItems,
             receivedItems = receivedItems,
+            wants = wants,
             completedAtEpochMs = nowEpochMs,
             receiptPayload = receiptPayload
         )
