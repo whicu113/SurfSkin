@@ -854,7 +854,7 @@ fun MainScreen(
                             webView?.evaluateJavascript(
                                 """
                                 (function(){
-                                    var btns = document.querySelectorAll('a, button');
+                                    var btns = document.querySelectorAll('a, button, label');
                                     for (var i = 0; i < btns.length; i++) {
                                         if ((btns[i].textContent || '').trim().toLowerCase().indexOf('${label.lowercase()}') !== -1) {
                                             btns[i].click();
@@ -1369,6 +1369,9 @@ private fun NativeWeeklyPlanView(
     val dayStartSummary = remember(dayLessons) {
         PlanParser.summarizeDayStart(dayLessons)
     }
+    val mergedDayBlocks = remember(dayLessons) {
+        PlanParser.mergeConsecutiveLessonsForDisplay(dayLessons)
+    }
 
     Box(
         modifier = Modifier
@@ -1430,57 +1433,6 @@ private fun NativeWeeklyPlanView(
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.onPrimaryContainer
                         )
-                    }
-                }
-            }
-
-            // Cancellation Callout Card
-            if (cancelledCount > 0) {
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = AppSpacing.md),
-                    shape = RoundedCornerShape(AppRadius.lg),
-                    color = StatusCancelled.copy(alpha = 0.12f),
-                    border = BorderStroke(AppSizes.borderAccent, StatusCancelled.copy(alpha = 0.65f))
-                ) {
-                    Row(
-                        modifier = Modifier.padding(AppSpacing.md),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(36.dp)
-                                .clip(CircleShape)
-                                .background(StatusCancelled),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Warning,
-                                contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(AppSizes.iconMedium)
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(AppSpacing.md))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = if (cancelledCount == 1) {
-                                    "1 Ausfall im aktuellen Plan"
-                                } else {
-                                    "$cancelledCount Ausfälle im aktuellen Plan"
-                                },
-                                style = MaterialTheme.typography.titleSmall,
-                                color = StatusCancelled
-                            )
-                            if (planDate.isNotBlank()) {
-                                Text(
-                                    text = planDate,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
                     }
                 }
             }
@@ -1598,14 +1550,6 @@ private fun NativeWeeklyPlanView(
                 ) {
                     Text("Nächste Woche", style = MaterialTheme.typography.labelMedium)
                 }
-                Spacer(modifier = Modifier.weight(1f))
-                TextButton(
-                    onClick = onSwitchToWeb,
-                    contentPadding = PaddingValues(horizontal = AppSpacing.sm, vertical = 0.dp),
-                    modifier = Modifier.height(AppSizes.compactButtonHeight)
-                ) {
-                    Text("Web-Ansicht", style = MaterialTheme.typography.labelMedium)
-                }
             }
 
             Spacer(modifier = Modifier.height(AppSpacing.sm))
@@ -1683,8 +1627,8 @@ private fun NativeWeeklyPlanView(
                                 )
                             }
                         }
-                        items(dayLessons) { lesson ->
-                            NativeLessonCard(lesson)
+                        items(mergedDayBlocks) { block ->
+                            NativeLessonCard(block)
                         }
                     }
                 }
@@ -1763,7 +1707,8 @@ private fun formatLeadTimeLabel(minutes: Int): String {
 }
 
 @Composable
-private fun NativeLessonCard(lesson: Lesson) {
+private fun NativeLessonCard(block: PlanParser.MergedLessonBlock) {
+    val lesson = block.lesson
     val isCancelled = lesson.status == LessonStatus.CANCELLED
     val isSubst = lesson.status == LessonStatus.SUBSTITUTION
     val isEva = lesson.status == LessonStatus.EVA
@@ -1791,16 +1736,17 @@ private fun NativeLessonCard(lesson: Lesson) {
         accent.copy(alpha = 0.55f)
     }
 
-    val timeInfo = remember(lesson.period) {
-        PlanParser.resolvePeriodTime(lesson.period)
-    }
     val cleanedRoom = remember(lesson.room) {
         lesson.room.replace("(???)", "").replace("???", "").trim()
     }
-    val cleanedInfo = remember(lesson.info) {
-        lesson.info.replace("(???)", "")
-            .replace(Regex("\\s{2,}"), " ")
-            .trim()
+    val cleanedInfo = remember(lesson) {
+        if (PlanParser.isRedundantLessonInfo(lesson)) {
+            ""
+        } else {
+            lesson.info.replace("(???)", "")
+                .replace(Regex("\\s{2,}"), " ")
+                .trim()
+        }
     }
 
     Surface(
@@ -1831,26 +1777,26 @@ private fun NativeLessonCard(lesson: Lesson) {
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(1.dp)
                 ) {
-                    if (timeInfo.startTime.isNotBlank()) {
+                    if (block.startTime.isNotBlank()) {
                         Text(
-                            text = timeInfo.startTime,
+                            text = block.startTime,
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
                             textDecoration = if (isCancelled) TextDecoration.LineThrough else TextDecoration.None,
                             color = accent,
                             maxLines = 1
                         )
-                        if (timeInfo.endTime.isNotBlank()) {
+                        if (block.endTime.isNotBlank()) {
                             Text(
-                                text = "bis ${timeInfo.endTime}",
+                                text = "bis ${block.endTime}",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1
                             )
                         }
-                        if (timeInfo.periodLabel.isNotBlank()) {
+                        if (block.periodLabel.isNotBlank()) {
                             Text(
-                                text = timeInfo.periodLabel,
+                                text = block.periodLabel,
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.SemiBold,
                                 color = accent.copy(alpha = 0.9f),
@@ -1860,7 +1806,7 @@ private fun NativeLessonCard(lesson: Lesson) {
                         }
                     } else {
                         Text(
-                            text = timeInfo.periodLabel.ifBlank { lesson.period.ifBlank { "-" } },
+                            text = block.periodLabel.ifBlank { lesson.period.ifBlank { "-" } },
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.Bold,
                             color = accent,

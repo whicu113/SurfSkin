@@ -66,6 +66,14 @@ object PlanParser {
         val previousCourse: String
     )
 
+    data class MergedLessonBlock(
+        val lesson: Lesson,
+        val startTime: String,
+        val endTime: String,
+        val periodLabel: String,
+        val sortMinutes: Int
+    )
+
     private val AMGS_PERIOD_TIMES: Map<Int, Pair<String, String>> = mapOf(
         1 to ("07:55" to "08:40"),
         2 to ("08:45" to "09:30"),
@@ -198,6 +206,104 @@ object PlanParser {
         val firstNum = nums.firstOrNull() ?: return emptyList()
         val lastNum = if (nums.size >= 2 && nums.last() > firstNum) nums.last() else firstNum
         return (firstNum..lastNum).filter { it != 7 }
+    }
+
+    /**
+     * Merges directly consecutive periods on the same day with identical course, room, status,
+     * and info into a single display block (e.g. "07:55".."09:30" · "1.–2. Std.").
+     * Only affects UI display; alarms, breaks, and history continue using unmerged lessons.
+     */
+    fun mergeConsecutiveLessonsForDisplay(dayLessons: List<Lesson>): List<MergedLessonBlock> {
+        if (dayLessons.isEmpty()) return emptyList()
+
+        data class Enriched(
+            val lesson: Lesson,
+            val timeInfo: PeriodTimeInfo,
+            val firstPeriod: Int?,
+            val lastPeriod: Int?
+        )
+
+        val sorted = dayLessons.map { lesson ->
+            val t = resolvePeriodTime(lesson.period)
+            val nums = extractPeriodNumbers(lesson.period)
+            Enriched(
+                lesson = lesson,
+                timeInfo = t,
+                firstPeriod = nums.firstOrNull(),
+                lastPeriod = nums.lastOrNull()
+            )
+        }.sortedBy { it.timeInfo.sortMinutes }
+
+        val result = ArrayList<MergedLessonBlock>(sorted.size)
+        var curFirstPeriod: Int? = null
+        var curLastPeriod: Int? = null
+
+        for (item in sorted) {
+            val prev = result.lastOrNull()
+            val canMerge = prev != null &&
+                curLastPeriod != null &&
+                item.firstPeriod != null &&
+                item.firstPeriod == curLastPeriod + 1 &&
+                prev.lesson.course.trim() == item.lesson.course.trim() &&
+                prev.lesson.room.trim() == item.lesson.room.trim() &&
+                prev.lesson.status == item.lesson.status &&
+                prev.lesson.info.trim() == item.lesson.info.trim()
+
+            if (canMerge && prev != null) {
+                val mergedLast = item.lastPeriod ?: item.firstPeriod
+                curLastPeriod = mergedLast
+                val newLabel = if (curFirstPeriod != null && mergedLast != null && mergedLast > curFirstPeriod) {
+                    "$curFirstPeriod.–$mergedLast. Std."
+                } else {
+                    prev.periodLabel
+                }
+                result[result.lastIndex] = prev.copy(
+                    endTime = item.timeInfo.endTime.ifBlank { prev.endTime },
+                    periodLabel = newLabel
+                )
+            } else {
+                curFirstPeriod = item.firstPeriod
+                curLastPeriod = item.lastPeriod
+                result.add(
+                    MergedLessonBlock(
+                        lesson = item.lesson,
+                        startTime = item.timeInfo.startTime,
+                        endTime = item.timeInfo.endTime,
+                        periodLabel = item.timeInfo.periodLabel.ifBlank { item.lesson.period.ifBlank { "-" } },
+                        sortMinutes = item.timeInfo.sortMinutes
+                    )
+                )
+            }
+        }
+        return result
+    }
+
+    /**
+     * Returns true if [lesson.info] merely repeats the grade, course, and room without adding
+     * extra information (e.g. "12 s3 SH1" for course "s3", room "SH1").
+     */
+    fun isRedundantLessonInfo(lesson: Lesson): Boolean {
+        val cleaned = lesson.info
+            .replace("(???)", "")
+            .replace("???", "")
+            .replace(Regex("\\s{2,}"), " ")
+            .trim()
+        if (cleaned.isEmpty()) return true
+
+        val courseClean = lesson.course.substringBefore(" (").trim()
+        val subjectClean = lesson.subject.substringBefore(" (").trim()
+        val roomClean = lesson.room.replace("(???)", "").replace("???", "").trim()
+
+        val remainingTokens = cleaned.split(Regex("\\s+")).filter { tok ->
+            val t = tok.trim(',', ';', '.', ' ')
+            if (t.isEmpty()) return@filter false
+            if (Regex("^(10|11|12|13|[jkq][12]|ef)$", RegexOption.IGNORE_CASE).matches(t)) return@filter false
+            if (courseClean.isNotEmpty() && t.equals(courseClean, ignoreCase = false)) return@filter false
+            if (subjectClean.isNotEmpty() && t.equals(subjectClean, ignoreCase = false)) return@filter false
+            if (roomClean.isNotEmpty() && t.equals(roomClean, ignoreCase = true)) return@filter false
+            true
+        }
+        return remainingTokens.isEmpty()
     }
 
     /**
