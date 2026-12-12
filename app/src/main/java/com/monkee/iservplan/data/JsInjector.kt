@@ -843,7 +843,7 @@ object JsInjector {
                     if (!ctEl) return false;
                     var ct = getCleanText(ctEl).toLowerCase().trim();
                     if (!/\braumvertretung\b/.test(ct)) return false;
-                    var rest = ct.replace(/\braumvertretung\b/g, '').replace(/[,;\s]+/g, '');
+                    var rest = ct.replace(/\braumvertretung\b/g, '').replace(/\bneu\b/g, '').replace(/[,;\s]+/g, '');
                     return rest === '';
                 } catch (e) {}
                 return false;
