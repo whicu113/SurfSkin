@@ -249,15 +249,15 @@ object PlanParser {
                 prev.lesson.status == item.lesson.status &&
                 prev.lesson.info.trim() == item.lesson.info.trim()
 
-            if (canMerge && prev != null) {
+            if (canMerge) {
                 val mergedLast = item.lastPeriod ?: item.firstPeriod
                 curLastPeriod = mergedLast
                 val newLabel = if (curFirstPeriod != null && mergedLast != null && mergedLast > curFirstPeriod) {
                     "$curFirstPeriod.–$mergedLast. Std."
                 } else {
-                    prev.periodLabel
+                    prev!!.periodLabel
                 }
-                result[result.lastIndex] = prev.copy(
+                result[result.lastIndex] = prev!!.copy(
                     endTime = item.timeInfo.endTime.ifBlank { prev.endTime },
                     periodLabel = newLabel
                 )

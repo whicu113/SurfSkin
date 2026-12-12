@@ -1,6 +1,7 @@
 package com.monkee.iservplan.ui.screens
 
 import android.Manifest
+import android.provider.Settings
 import android.annotation.SuppressLint
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
@@ -12,12 +13,21 @@ import android.webkit.*
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -153,6 +163,17 @@ fun MainScreen(
 
     // View mode: VIEW_MODE_NATIVE (default) = Mein Plan, VIEW_MODE_WEB = IServ, VIEW_MODE_FEED = Feed
     var viewMode by remember { mutableIntStateOf(VIEW_MODE_NATIVE) }
+    val animationsDisabled = remember(context) {
+        try {
+            Settings.Global.getFloat(
+                context.contentResolver,
+                Settings.Global.ANIMATOR_DURATION_SCALE,
+                1f
+            ) == 0f
+        } catch (_: Exception) {
+            false
+        }
+    }
     val feedState = remember {
         DoomscrollFeedState(
             initialRedditMemesEnabled = redditMemesEnabled,
@@ -750,124 +771,137 @@ fun MainScreen(
                     modifier = Modifier.fillMaxSize()
                 )
 
-                if (!originalIservMode && viewMode == VIEW_MODE_FEED && !isAuthPage) {
-                    DoomscrollFeed(
-                        state = feedState,
-                        listState = feedListState,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(MaterialTheme.colorScheme.background)
-                    )
-                } else if (!originalIservMode && viewMode == VIEW_MODE_INVENTORY && !isAuthPage) {
-                    val showBackupReminder = remember(
-                        backupReminderRefreshTick,
-                        caseUiState.data.instances.size
-                    ) {
-                        caseUiState.data.instances.isNotEmpty() &&
-                            LockerBackup.shouldShowBackupReminder(
-                                nowEpochMs = System.currentTimeMillis(),
-                                lastBackupEpochMs = prefsManager.lastLockerBackupEpochMs,
-                                dismissedUntilEpochMs = prefsManager.backupReminderDismissedUntilMs
-                            )
-                    }
-                    InventoryScreen(
-                        caseViewModel = caseViewModel,
-                        soundEvents = caseSoundEvents,
-                        onOpenTrade = { route -> activeTradeRoute = route },
-                        onOpenBackup = { showBackupOverlay = true },
-                        showBackupReminder = showBackupReminder,
-                        onDismissBackupReminder = {
-                            prefsManager.backupReminderDismissedUntilMs =
-                                System.currentTimeMillis() + LockerBackup.BACKUP_REMINDER_INTERVAL_MS
-                            backupReminderRefreshTick++
-                        },
-                        modifier = Modifier.fillMaxSize()
-                    )
-                } else if (!originalIservMode && viewMode == VIEW_MODE_COLLECTION && !isAuthPage) {
-                    CollectionScreen(
-                        caseViewModel = caseViewModel,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                } else if (loadErrorMessage != null && (!showingNativePlan || weeklyLessons.isEmpty())) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(MaterialTheme.colorScheme.background)
-                            .padding(AppSpacing.xl),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        AppStateCard(
-                            icon = Icons.Rounded.WifiOff,
-                            title = "IServ konnte nicht geladen werden",
-                            subtitle = loadErrorMessage.orEmpty(),
-                            actionLabel = "Erneut versuchen",
-                            onAction = {
-                                loadErrorMessage = null
-                                webView?.reload()
-                            },
-                            secondaryActionLabel = if (weeklyLessons.isNotEmpty()) {
-                                "Zu Mein Plan"
-                            } else {
-                                null
-                            },
-                            onSecondaryAction = if (weeklyLessons.isNotEmpty()) {
-                                { viewMode = VIEW_MODE_NATIVE }
-                            } else {
-                                null
-                            },
-                            isError = true,
-                            modifier = Modifier.widthIn(max = AppSizes.maxContentWidth)
+                val overlayTab = if (originalIservMode || isAuthPage) VIEW_MODE_WEB else viewMode
+                AnimatedContent(
+                    targetState = overlayTab,
+                    transitionSpec = {
+                        val inMs = if (animationsDisabled) 0 else 200
+                        val outMs = if (animationsDisabled) 0 else 150
+                        fadeIn(tween(inMs)) togetherWith fadeOut(tween(outMs))
+                    },
+                    modifier = Modifier.fillMaxSize(),
+                    label = "MainTabTransition"
+                ) { activeTab ->
+                    if (activeTab == VIEW_MODE_FEED) {
+                        DoomscrollFeed(
+                            state = feedState,
+                            listState = feedListState,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(MaterialTheme.colorScheme.background)
                         )
-                    }
-                } else if (showingNativePlan) {
-                    NativeWeeklyPlanView(
-                        lessons = weeklyLessons,
-                        isLoading = isLoading || autoNavPending,
-                        planDate = planDate,
-                        cancelledCount = cancelledEntries,
-                        courses = courses,
-                        wednesdayAbConfig = wednesdayAbConfig,
-                        holidays = holidays,
-                        availableRecaps = availableRecaps,
-                        onOpenRecap = { period ->
-                            activeRecapIsSample = false
-                            activeRecapStats = RecapCalculator.calculateRecapStats(
-                                entries = historyEntries,
-                                period = period,
-                                today = java.time.LocalDate.now()
-                            )
-                        },
-                        onSwitchToWeb = { viewMode = VIEW_MODE_WEB },
-                        onJumpToPlan = {
-                            viewMode = VIEW_MODE_WEB
-                            jumpToPlanInWeb()
-                        },
-                        onEditCourses = onNavigateToSetup,
-                        onClickWebButton = { label ->
-                            scope.launch {
-                                snackbarHostState.currentSnackbarData?.dismiss()
-                                snackbarHostState.showSnackbar(
-                                    message = "Lade „$label“...",
-                                    duration = SnackbarDuration.Short
+                    } else if (activeTab == VIEW_MODE_INVENTORY) {
+                        val showBackupReminder = remember(
+                            backupReminderRefreshTick,
+                            caseUiState.data.instances.size
+                        ) {
+                            caseUiState.data.instances.isNotEmpty() &&
+                                LockerBackup.shouldShowBackupReminder(
+                                    nowEpochMs = System.currentTimeMillis(),
+                                    lastBackupEpochMs = prefsManager.lastLockerBackupEpochMs,
+                                    dismissedUntilEpochMs = prefsManager.backupReminderDismissedUntilMs
                                 )
-                            }
-                            webView?.evaluateJavascript(
-                                """
-                                (function(){
-                                    var btns = document.querySelectorAll('a, button, label');
-                                    for (var i = 0; i < btns.length; i++) {
-                                        if ((btns[i].textContent || '').trim().toLowerCase().indexOf('${label.lowercase()}') !== -1) {
-                                            btns[i].click();
-                                            return true;
-                                        }
-                                    }
-                                    return false;
-                                })();
-                                """.trimIndent(),
-                                null
+                        }
+                        InventoryScreen(
+                            caseViewModel = caseViewModel,
+                            soundEvents = caseSoundEvents,
+                            onOpenTrade = { route -> activeTradeRoute = route },
+                            onOpenBackup = { showBackupOverlay = true },
+                            showBackupReminder = showBackupReminder,
+                            onDismissBackupReminder = {
+                                prefsManager.backupReminderDismissedUntilMs =
+                                    System.currentTimeMillis() + LockerBackup.BACKUP_REMINDER_INTERVAL_MS
+                                backupReminderRefreshTick++
+                            },
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else if (activeTab == VIEW_MODE_COLLECTION) {
+                        CollectionScreen(
+                            caseViewModel = caseViewModel,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else if (loadErrorMessage != null && (activeTab != VIEW_MODE_NATIVE || weeklyLessons.isEmpty())) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(MaterialTheme.colorScheme.background)
+                                .padding(AppSpacing.xl),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            AppStateCard(
+                                icon = Icons.Rounded.WifiOff,
+                                title = "IServ konnte nicht geladen werden",
+                                subtitle = loadErrorMessage.orEmpty(),
+                                actionLabel = "Erneut versuchen",
+                                onAction = {
+                                    loadErrorMessage = null
+                                    webView?.reload()
+                                },
+                                secondaryActionLabel = if (weeklyLessons.isNotEmpty()) {
+                                    "Zu Mein Plan"
+                                } else {
+                                    null
+                                },
+                                onSecondaryAction = if (weeklyLessons.isNotEmpty()) {
+                                    { viewMode = VIEW_MODE_NATIVE }
+                                } else {
+                                    null
+                                },
+                                isError = true,
+                                modifier = Modifier.widthIn(max = AppSizes.maxContentWidth)
                             )
                         }
-                    )
+                    } else if (activeTab == VIEW_MODE_NATIVE) {
+                        NativeWeeklyPlanView(
+                            lessons = weeklyLessons,
+                            isLoading = isLoading || autoNavPending,
+                            planDate = planDate,
+                            cancelledCount = cancelledEntries,
+                            courses = courses,
+                            wednesdayAbConfig = wednesdayAbConfig,
+                            holidays = holidays,
+                            availableRecaps = availableRecaps,
+                            animationsDisabled = animationsDisabled,
+                            onOpenRecap = { period ->
+                                activeRecapIsSample = false
+                                activeRecapStats = RecapCalculator.calculateRecapStats(
+                                    entries = historyEntries,
+                                    period = period,
+                                    today = java.time.LocalDate.now()
+                                )
+                            },
+                            onSwitchToWeb = { viewMode = VIEW_MODE_WEB },
+                            onJumpToPlan = {
+                                viewMode = VIEW_MODE_WEB
+                                jumpToPlanInWeb()
+                            },
+                            onEditCourses = onNavigateToSetup,
+                            onClickWebButton = { label ->
+                                scope.launch {
+                                    snackbarHostState.currentSnackbarData?.dismiss()
+                                    snackbarHostState.showSnackbar(
+                                        message = "Lade „$label“...",
+                                        duration = SnackbarDuration.Short
+                                    )
+                                }
+                                webView?.evaluateJavascript(
+                                    """
+                                    (function(){
+                                        var btns = document.querySelectorAll('a, button, label');
+                                        for (var i = 0; i < btns.length; i++) {
+                                            if ((btns[i].textContent || '').trim().toLowerCase().indexOf('${label.lowercase()}') !== -1) {
+                                                btns[i].click();
+                                                return true;
+                                            }
+                                        }
+                                        return false;
+                                    })();
+                                    """.trimIndent(),
+                                    null
+                                )
+                            }
+                        )
+                    }
                 }
 
                 if (!originalIservMode && !isAuthPage && viewMode == VIEW_MODE_WEB && scannedSlots == 0) {
@@ -1322,6 +1356,7 @@ private fun NativeWeeklyPlanView(
     wednesdayAbConfig: WednesdayAbConfig,
     holidays: List<HolidayPeriod>,
     availableRecaps: List<RecapPeriod>,
+    animationsDisabled: Boolean,
     onOpenRecap: (RecapPeriod) -> Unit,
     onSwitchToWeb: () -> Unit,
     onJumpToPlan: () -> Unit,
@@ -1345,6 +1380,7 @@ private fun NativeWeeklyPlanView(
 
     var hasUserPickedDay by remember { mutableStateOf(false) }
     var selectedDay by remember { mutableStateOf(preferredDay) }
+    var daySlideDirection by remember { mutableIntStateOf(1) }
 
     LaunchedEffect(availableDays, preferredDay) {
         if (!hasUserPickedDay || selectedDay !in availableDays) {
@@ -1472,6 +1508,9 @@ private fun NativeWeeklyPlanView(
                             modifier = (if (useEqualWidth) Modifier.weight(1f) else Modifier.widthIn(min = 56.dp))
                                 .clip(RoundedCornerShape(AppRadius.sm))
                                 .clickable {
+                                    val oldIdx = availableDays.indexOf(selectedDay)
+                                    val newIdx = availableDays.indexOf(day)
+                                    daySlideDirection = if (newIdx >= oldIdx) 1 else -1
                                     hasUserPickedDay = true
                                     selectedDay = day
                                 }
@@ -1554,81 +1593,137 @@ private fun NativeWeeklyPlanView(
 
             Spacer(modifier = Modifier.height(AppSpacing.sm))
 
-            when {
-                isLoading && lessons.isEmpty() -> {
-                    AppSkeletonSchedule(modifier = Modifier.padding(top = AppSpacing.sm))
-                }
-                lessons.isEmpty() -> {
-                    AppStateCard(
-                        icon = Icons.AutoMirrored.Rounded.EventNote,
-                        title = "Noch kein Stundenplan geladen",
-                        subtitle = "Aktive Kurse: ${courses.joinToString(", ")}. Öffne in IServ den Punkt „Stundenplan“, damit deine Stunden automatisch extrahiert werden.",
-                        actionLabel = "Stundenplan in IServ öffnen",
-                        onAction = onJumpToPlan,
-                        secondaryActionLabel = "Kurse bearbeiten",
-                        onSecondaryAction = onEditCourses,
-                        modifier = Modifier.padding(top = AppSpacing.md)
-                    )
-                }
-                dayLessons.isEmpty() -> {
-                    AppStateCard(
-                        icon = Icons.Rounded.EventAvailable,
-                        title = "Keine Stunden am $selectedDay",
-                        subtitle = "Für deine ausgewählten Kurse stehen an diesem Wochentag keine Einträge im aktuellen Plan.",
-                        actionLabel = "In IServ-Ansicht prüfen",
-                        onAction = onSwitchToWeb,
-                        modifier = Modifier.padding(top = AppSpacing.md)
-                    )
-                }
-                else -> {
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        verticalArrangement = Arrangement.spacedBy(AppSpacing.sm),
-                        contentPadding = PaddingValues(bottom = AppSpacing.lg)
-                    ) {
-                        if (selectedDay.startsWith("Mittwoch", ignoreCase = true)) {
-                            item(key = "wednesday_ab_badge") {
-                                val badgeText = when (wednesdayStatus) {
-                                    is DayWeekStatus.Holiday ->
-                                        "Ferien (${wednesdayStatus.period.kind.label}) · kein regulärer Unterricht"
-                                    is DayWeekStatus.SchoolWeek -> {
-                                        val weekLabel = "Woche ${wednesdayStatus.weekType.name}"
-                                        if (wednesdayAbConfig.enabled) {
-                                            val course = if (wednesdayStatus.weekType == SchoolWeekType.A) {
-                                                wednesdayAbConfig.weekACourse.ifBlank { "Kein Unterricht" }
-                                            } else {
-                                                wednesdayAbConfig.weekBCourse.ifBlank { "Kein Unterricht" }
-                                            }
-                                            "$weekLabel · 1./2. Std.: $course"
-                                        } else {
-                                            "$weekLabel (A/B-Filter in Einstellungen konfigurierbar)"
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .pointerInput(availableDays, selectedDay) {
+                        var totalDragX = 0f
+                        var handled = false
+                        detectHorizontalDragGestures(
+                            onDragStart = {
+                                totalDragX = 0f
+                                handled = false
+                            },
+                            onHorizontalDrag = { _, dragAmount ->
+                                totalDragX += dragAmount
+                                if (!handled && kotlin.math.abs(totalDragX) > 90f) {
+                                    val curIdx = availableDays.indexOf(selectedDay)
+                                    if (curIdx >= 0) {
+                                        if (totalDragX < 0 && curIdx < availableDays.lastIndex) {
+                                            daySlideDirection = 1
+                                            hasUserPickedDay = true
+                                            selectedDay = availableDays[curIdx + 1]
+                                            handled = true
+                                        } else if (totalDragX > 0 && curIdx > 0) {
+                                            daySlideDirection = -1
+                                            hasUserPickedDay = true
+                                            selectedDay = availableDays[curIdx - 1]
+                                            handled = true
                                         }
                                     }
                                 }
-                                Surface(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    shape = RoundedCornerShape(AppRadius.md),
-                                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f)
-                                ) {
-                                    Text(
-                                        text = badgeText,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                        modifier = Modifier.padding(horizontal = AppSpacing.md, vertical = AppSpacing.xs)
+                            }
+                        )
+                    }
+            ) {
+                AnimatedContent(
+                    targetState = selectedDay,
+                    transitionSpec = {
+                        if (animationsDisabled) {
+                            fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                        } else {
+                            (slideInHorizontally(tween(220)) { w -> daySlideDirection * (w / 4) } + fadeIn(tween(200)))
+                                .togetherWith(
+                                    slideOutHorizontally(tween(180)) { w -> -daySlideDirection * (w / 4) } + fadeOut(tween(150))
+                                )
+                        }
+                    },
+                    modifier = Modifier.fillMaxSize(),
+                    label = "DaySlideTransition"
+                ) { activeDay ->
+                    val _unused = activeDay
+                    when {
+                        isLoading && lessons.isEmpty() -> {
+                            AppSkeletonSchedule(modifier = Modifier.padding(top = AppSpacing.sm))
+                        }
+                        lessons.isEmpty() -> {
+                            AppStateCard(
+                                icon = Icons.AutoMirrored.Rounded.EventNote,
+                                title = "Noch kein Stundenplan geladen",
+                                subtitle = "Aktive Kurse: ${courses.joinToString(", ")}. Öffne in IServ den Punkt „Stundenplan“, damit deine Stunden automatisch extrahiert werden.",
+                                actionLabel = "Stundenplan in IServ öffnen",
+                                onAction = onJumpToPlan,
+                                secondaryActionLabel = "Kurse bearbeiten",
+                                onSecondaryAction = onEditCourses,
+                                modifier = Modifier.padding(top = AppSpacing.md)
+                            )
+                        }
+                        dayLessons.isEmpty() -> {
+                            AppStateCard(
+                                icon = Icons.Rounded.EventAvailable,
+                                title = "Keine Stunden am $selectedDay",
+                                subtitle = "Für deine ausgewählten Kurse stehen an diesem Wochentag keine Einträge im aktuellen Plan.",
+                                actionLabel = "In IServ-Ansicht prüfen",
+                                onAction = onSwitchToWeb,
+                                modifier = Modifier.padding(top = AppSpacing.md)
+                            )
+                        }
+                        else -> {
+                            LazyColumn(
+                                modifier = Modifier.fillMaxSize(),
+                                verticalArrangement = Arrangement.spacedBy(AppSpacing.sm),
+                                contentPadding = PaddingValues(bottom = AppSpacing.lg)
+                            ) {
+                                if (selectedDay.startsWith("Mittwoch", ignoreCase = true)) {
+                                    item(key = "wednesday_ab_badge") {
+                                        val badgeText = when (wednesdayStatus) {
+                                            is DayWeekStatus.Holiday ->
+                                                "Ferien (${wednesdayStatus.period.kind.label}) · kein regulärer Unterricht"
+                                            is DayWeekStatus.SchoolWeek -> {
+                                                val weekLabel = "Woche ${wednesdayStatus.weekType.name}"
+                                                if (wednesdayAbConfig.enabled) {
+                                                    val course = if (wednesdayStatus.weekType == SchoolWeekType.A) {
+                                                        wednesdayAbConfig.weekACourse.ifBlank { "Kein Unterricht" }
+                                                    } else {
+                                                        wednesdayAbConfig.weekBCourse.ifBlank { "Kein Unterricht" }
+                                                    }
+                                                    "$weekLabel · 1./2. Std.: $course"
+                                                } else {
+                                                    "$weekLabel (A/B-Filter in Einstellungen konfigurierbar)"
+                                                }
+                                            }
+                                        }
+                                        Surface(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            shape = RoundedCornerShape(AppRadius.md),
+                                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f)
+                                        ) {
+                                            Text(
+                                                text = badgeText,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                modifier = Modifier.padding(horizontal = AppSpacing.md, vertical = AppSpacing.xs)
+                                            )
+                                        }
+                                    }
+                                }
+                                if (dayStartSummary != null) {
+                                    item(key = "day_start_summary") {
+                                        DayStartSummaryCard(
+                                            day = selectedDay,
+                                            summary = dayStartSummary
+                                        )
+                                    }
+                                }
+                                items(mergedDayBlocks.size) { index ->
+                                    NativeLessonCard(
+                                        block = mergedDayBlocks[index],
+                                        index = index,
+                                        animationsDisabled = animationsDisabled
                                     )
                                 }
                             }
-                        }
-                        if (dayStartSummary != null) {
-                            item(key = "day_start_summary") {
-                                DayStartSummaryCard(
-                                    day = selectedDay,
-                                    summary = dayStartSummary
-                                )
-                            }
-                        }
-                        items(mergedDayBlocks) { block ->
-                            NativeLessonCard(block)
                         }
                     }
                 }
@@ -1707,8 +1802,29 @@ private fun formatLeadTimeLabel(minutes: Int): String {
 }
 
 @Composable
-private fun NativeLessonCard(block: PlanParser.MergedLessonBlock) {
+private fun NativeLessonCard(
+    block: PlanParser.MergedLessonBlock,
+    index: Int = 0,
+    animationsDisabled: Boolean = false
+) {
     val lesson = block.lesson
+    val reveal = remember(lesson, index, animationsDisabled) {
+        Animatable(if (animationsDisabled) 1f else 0f)
+    }
+    LaunchedEffect(lesson, index, animationsDisabled) {
+        if (animationsDisabled) {
+            reveal.snapTo(1f)
+        } else {
+            reveal.snapTo(0f)
+            reveal.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(
+                    durationMillis = 150,
+                    delayMillis = (index * 20).coerceAtMost(90)
+                )
+            )
+        }
+    }
     val isCancelled = lesson.status == LessonStatus.CANCELLED
     val isSubst = lesson.status == LessonStatus.SUBSTITUTION
     val isEva = lesson.status == LessonStatus.EVA
@@ -1750,7 +1866,12 @@ private fun NativeLessonCard(block: PlanParser.MergedLessonBlock) {
     }
 
     Surface(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .alpha(reveal.value)
+            .graphicsLayer {
+                translationY = (1f - reveal.value) * 14f
+            },
         shape = RoundedCornerShape(AppRadius.md),
         color = bg,
         border = BorderStroke(
