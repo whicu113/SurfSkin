@@ -488,12 +488,6 @@ object TradeEngine {
         for (id in instanceIds) {
             val inst = instancesById[id]
                 ?: return TradeResult.Error(TradeError.ITEM_NOT_FOUND, "Item-Instanz nicht im Inventar: $id.")
-            if (inst.source == ItemSource.DEBUG) {
-                return TradeResult.Error(
-                    TradeError.DEBUG_ITEM_NOT_TRADEABLE,
-                    "Debug-Items sind nicht handelbar."
-                )
-            }
             if (inst.reservedByTradeId != null) {
                 return TradeResult.Error(
                     TradeError.ITEM_ALREADY_RESERVED,
@@ -520,12 +514,6 @@ object TradeEngine {
                     TradeError.ITEM_NOT_FOUND,
                     "Reserviertes Item fehlt im Inventar: ${ref.instanceId}."
                 )
-            if (inst.source == ItemSource.DEBUG) {
-                return TradeResult.Error(
-                    TradeError.DEBUG_ITEM_NOT_TRADEABLE,
-                    "Debug-Items sind nicht handelbar."
-                )
-            }
             if (inst.itemId != ref.itemId) {
                 return TradeResult.Error(TradeError.ITEM_MISMATCH, "Item-Definition stimmt nicht überein.")
             }

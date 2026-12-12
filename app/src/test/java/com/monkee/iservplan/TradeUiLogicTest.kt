@@ -35,8 +35,8 @@ class TradeUiLogicTest {
         assertNull(ok.disabledReason)
 
         val dbg = TradeUiLogic.evaluateItemTradeAvailability(instances, "wk_cobalt_09")
-        assertEquals(ItemTradeability.DEBUG_ONLY, dbg.status)
-        assertNotNull(dbg.disabledReason)
+        assertEquals(ItemTradeability.TRADEABLE, dbg.status)
+        assertNull(dbg.disabledReason)
 
         val res = TradeUiLogic.evaluateItemTradeAvailability(instances, "wk_crimson_20")
         assertEquals(ItemTradeability.ALL_RESERVED, res.status)
@@ -48,7 +48,7 @@ class TradeUiLogicTest {
     }
 
     @Test
-    fun `groupTradeableInventory excludes debug and reserved items and enforces max 5 selection`() {
+    fun `groupTradeableInventory includes debug items, excludes reserved items, and enforces max 5 selection`() {
         val instances = (1..7).map { idx ->
             ItemInstance("inst-$idx", "wk_slate_01", t0 + idx, ItemSource.DAILY_CASE)
         } + listOf(
@@ -57,16 +57,18 @@ class TradeUiLogicTest {
         )
 
         val groups = TradeUiLogic.groupTradeableInventory(instances)
-        assertEquals(1, groups.size)
-        assertEquals(7, groups.single().count)
+        assertEquals(2, groups.size)
+        val slateGroup = groups.first { it.item.id == "wk_slate_01" }
+        assertEquals(7, slateGroup.count)
+        assertTrue(groups.any { it.item.id == "wk_drift_02" })
 
         var selected = emptyList<String>()
         repeat(7) {
-            selected = TradeUiLogic.addOneInstanceOfItem(selected, groups.single().availableInstanceIds)
+            selected = TradeUiLogic.addOneInstanceOfItem(selected, slateGroup.availableInstanceIds)
         }
         assertEquals(TradeProtocol.MAX_ITEMS_PER_SIDE, selected.size)
 
-        selected = TradeUiLogic.removeOneInstanceOfItem(selected, groups.single().availableInstanceIds)
+        selected = TradeUiLogic.removeOneInstanceOfItem(selected, slateGroup.availableInstanceIds)
         assertEquals(TradeProtocol.MAX_ITEMS_PER_SIDE - 1, selected.size)
     }
 

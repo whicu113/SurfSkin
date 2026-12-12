@@ -794,7 +794,7 @@ private fun TradeableSelectionList(
         AppStateCard(
             icon = Icons.Rounded.SwapHoriz,
             title = "Keine handelbaren Items",
-            subtitle = "Debug-Items und bereits gesperrte Items können nicht getauscht werden."
+            subtitle = "Alle deine Items sind aktuell bereits in offenen Trades gesperrt."
         )
         return
     }

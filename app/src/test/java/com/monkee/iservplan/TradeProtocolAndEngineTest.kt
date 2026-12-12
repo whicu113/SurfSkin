@@ -262,7 +262,7 @@ class TradeProtocolAndEngineTest {
     }
 
     @Test
-    fun `missing local item, already reserved item, and debug item are rejected`() {
+    fun `missing local item and already reserved item are rejected, while debug items are tradeable`() {
         val debugInst = ItemInstance("dbg-1", "kn_glacier_23", t0, ItemSource.DEBUG)
         val dataA = playerA(debugInst)
 
@@ -270,25 +270,25 @@ class TradeProtocolAndEngineTest {
         val missingRes = TradeEngine.createOffer(dataA, listOf("non-existent"), t0) as TradeResult.Error
         assertEquals(TradeError.ITEM_NOT_FOUND, missingRes.error)
 
-        // Debug item not tradeable
-        val debugRes = TradeEngine.createOffer(dataA, listOf("dbg-1"), t0) as TradeResult.Error
-        assertEquals(TradeError.DEBUG_ITEM_NOT_TRADEABLE, debugRes.error)
+        // Debug item is tradeable
+        val debugOffer = TradeEngine.createOffer(dataA, listOf("dbg-1"), t0, tradeId = "t-dbg")
+        assertTrue(debugOffer is TradeResult.Success)
+        val debugOfferSuccess = debugOffer as TradeResult.Success
 
         // Same instance cannot be locked in two open trades
-        val firstOffer = TradeEngine.createOffer(dataA, listOf("a-inst-1"), t0, tradeId = "t-one") as TradeResult.Success
+        val firstOffer = TradeEngine.createOffer(debugOfferSuccess.updatedData, listOf("a-inst-1"), t0, tradeId = "t-one") as TradeResult.Success
         val secondOffer = TradeEngine.createOffer(firstOffer.updatedData, listOf("a-inst-1"), t0 + 10L, tradeId = "t-two") as TradeResult.Error
         assertEquals(TradeError.ITEM_ALREADY_RESERVED, secondOffer.error)
 
-        // Debug item also rejected on counter-offer side
-        val validOffer = firstOffer.value
+        // Debug item also tradeable on counter-offer side
         val dataBWithDebug = playerB(ItemInstance("b-dbg", "wk_drift_02", t0, ItemSource.DEBUG))
-        val counterDebugErr = TradeEngine.createCounterOffer(
+        val counterDebugRes = TradeEngine.createCounterOffer(
             data = dataBWithDebug,
-            offer = validOffer,
+            offer = debugOfferSuccess.value,
             counterInstanceIds = listOf("b-dbg"),
             nowEpochMs = t0 + 20L
-        ) as TradeResult.Error
-        assertEquals(TradeError.DEBUG_ITEM_NOT_TRADEABLE, counterDebugErr.error)
+        )
+        assertTrue(counterDebugRes is TradeResult.Success)
     }
 
     @Test

@@ -73,8 +73,8 @@ object TradeUiLogic {
             )
         }
         val debugCount = matching.count { it.source == ItemSource.DEBUG }
-        val reservedCount = matching.count { it.source != ItemSource.DEBUG && it.reservedByTradeId != null }
-        val tradeableCount = matching.count { it.source != ItemSource.DEBUG && it.reservedByTradeId == null }
+        val reservedCount = matching.count { it.reservedByTradeId != null }
+        val tradeableCount = matching.count { it.reservedByTradeId == null }
 
         return when {
             tradeableCount > 0 -> ItemTradeAvailability(
@@ -85,29 +85,13 @@ object TradeUiLogic {
                 status = ItemTradeability.TRADEABLE,
                 disabledReason = null
             )
-            debugCount > 0 && reservedCount == 0 -> ItemTradeAvailability(
-                totalCount = matching.size,
-                tradeableCount = 0,
-                debugCount = debugCount,
-                reservedCount = 0,
-                status = ItemTradeability.DEBUG_ONLY,
-                disabledReason = "Debug-Items sind nicht handelbar."
-            )
-            reservedCount > 0 && debugCount == 0 -> ItemTradeAvailability(
-                totalCount = matching.size,
-                tradeableCount = 0,
-                debugCount = 0,
-                reservedCount = reservedCount,
-                status = ItemTradeability.ALL_RESERVED,
-                disabledReason = "Alle Exemplare sind bereits in einem offenen Tausch gesperrt."
-            )
             else -> ItemTradeAvailability(
                 totalCount = matching.size,
                 tradeableCount = 0,
                 debugCount = debugCount,
                 reservedCount = reservedCount,
                 status = ItemTradeability.ALL_RESERVED,
-                disabledReason = "Debug- und bereits gesperrte Items sind nicht handelbar."
+                disabledReason = "Alle Exemplare sind bereits in einem offenen Tausch gesperrt."
             )
         }
     }
@@ -119,7 +103,7 @@ object TradeUiLogic {
         val catalogById = catalog.associateBy { it.id }
         return instances
             .asSequence()
-            .filter { it.source != ItemSource.DEBUG && it.reservedByTradeId == null }
+            .filter { it.reservedByTradeId == null }
             .groupBy { it.itemId }
             .mapNotNull { (itemId, list) ->
                 val def = catalogById[itemId] ?: return@mapNotNull null
@@ -159,7 +143,7 @@ object TradeUiLogic {
         itemId: String
     ): String? {
         return instances.firstOrNull {
-            it.itemId == itemId && it.source != ItemSource.DEBUG && it.reservedByTradeId == null
+            it.itemId == itemId && it.reservedByTradeId == null
         }?.instanceId
     }
 
@@ -359,7 +343,7 @@ object SimulatedTradePartner {
         nowEpochMs: Long
     ): TradeResult<Pair<TradeMessage, String>> {
         val candidate = partnerData.instances.firstOrNull {
-            it.source != ItemSource.DEBUG && it.reservedByTradeId == null
+            it.reservedByTradeId == null
         } ?: return TradeResult.Error(TradeError.ITEM_NOT_FOUND, "Simulierter Partner hat keine freien Items.")
 
         return when (val res = TradeEngine.createOffer(partnerData, listOf(candidate.instanceId), nowEpochMs)) {
@@ -384,7 +368,7 @@ object SimulatedTradePartner {
         return when (msg.type) {
             TradeMessageType.OFFER -> {
                 val candidate = partnerData.instances.firstOrNull {
-                    it.source != ItemSource.DEBUG && it.reservedByTradeId == null
+                    it.reservedByTradeId == null
                 } ?: return Result.failure(IllegalStateException("Simulierter Partner hat keine freien Items."))
                 when (val res = TradeEngine.createCounterOffer(partnerData, msg, listOf(candidate.instanceId), nowEpochMs)) {
                     is TradeResult.Error -> Result.failure(IllegalStateException(TradeUiLogic.tradeErrorMessage(res.error)))
