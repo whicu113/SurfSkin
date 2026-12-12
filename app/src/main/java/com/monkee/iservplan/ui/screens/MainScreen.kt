@@ -72,9 +72,14 @@ import com.monkee.iservplan.data.AbWeekCalendar
 import com.monkee.iservplan.data.DayWeekStatus
 import com.monkee.iservplan.data.HolidayKind
 import com.monkee.iservplan.data.HolidayPeriod
+import com.monkee.iservplan.data.HistoryEntry
 import com.monkee.iservplan.data.JsInjector
+import com.monkee.iservplan.data.LessonHistoryStore
 import com.monkee.iservplan.data.PlanParser
 import com.monkee.iservplan.data.PrefsManager
+import com.monkee.iservplan.data.RecapCalculator
+import com.monkee.iservplan.data.RecapPeriod
+import com.monkee.iservplan.data.RecapStats
 import com.monkee.iservplan.data.SchoolWeekType
 import com.monkee.iservplan.model.Lesson
 import com.monkee.iservplan.model.LessonStatus
@@ -186,6 +191,24 @@ fun MainScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val lifecycleOwner = LocalLifecycleOwner.current
+
+    val historyStore = remember(context) { LessonHistoryStore(context) }
+    var historyEntries by remember { mutableStateOf(historyStore.loadEntries()) }
+    val availableRecaps = remember(historyEntries, holidays) {
+        RecapCalculator.findAvailableRecaps(
+            entries = historyEntries,
+            today = java.time.LocalDate.now(),
+            holidays = holidays
+        )
+    }
+    var activeRecapStats by remember { mutableStateOf<RecapStats?>(null) }
+    var activeRecapIsSample by remember { mutableStateOf(false) }
+
+    LaunchedEffect(courses) {
+        if (courses.isNotEmpty()) {
+            BackgroundSyncManager.syncPeriodicSchedule(context, prefsManager)
+        }
+    }
 
     val updateBreakConfig: (Boolean, List<Lesson>?) -> Unit = { enabled, lessonsOverride ->
         breakNotificationsEnabled = enabled
@@ -672,6 +695,13 @@ fun MainScreen(
                                                 return@post
                                             }
                                             autoNavPending = false
+                                            val recorded = historyStore.recordLessons(parsed, prefsManager)
+                                            historyEntries = recorded
+                                            val sampleDate = parsed.firstOrNull { it.date.isNotBlank() }?.date.orEmpty()
+                                            Log.i(
+                                                TAG,
+                                                "History sync: entries=${recorded.size}, dated=${parsed.count { it.date.isNotBlank() }}, sampleDate=$sampleDate"
+                                            )
                                             if (parsed != weeklyLessons) {
                                                 weeklyLessons = parsed
                                                 prefsManager.saveWeeklyPlan(parsed, planDate)
@@ -899,6 +929,15 @@ fun MainScreen(
                         courses = courses,
                         wednesdayAbConfig = wednesdayAbConfig,
                         holidays = holidays,
+                        availableRecaps = availableRecaps,
+                        onOpenRecap = { period ->
+                            activeRecapIsSample = false
+                            activeRecapStats = RecapCalculator.calculateRecapStats(
+                                entries = historyEntries,
+                                period = period,
+                                today = java.time.LocalDate.now()
+                            )
+                        },
                         onSwitchToWeb = { viewMode = VIEW_MODE_WEB },
                         onJumpToPlan = {
                             viewMode = VIEW_MODE_WEB
@@ -1308,6 +1347,19 @@ fun MainScreen(
                     )
                 }
             },
+            onTestRecapWithSampleData = {
+                val (sampleEntries, samplePeriod) = RecapCalculator.generateSampleHistory()
+                val sampleStats = RecapCalculator.calculateRecapStats(
+                    entries = sampleEntries,
+                    period = samplePeriod,
+                    today = java.time.LocalDate.now()
+                )
+                if (sampleStats != null) {
+                    showSettingsSheet = false
+                    activeRecapIsSample = true
+                    activeRecapStats = sampleStats
+                }
+            },
             onDismiss = { showSettingsSheet = false },
             onReload = {
                 showSettingsSheet = false
@@ -1316,6 +1368,28 @@ fun MainScreen(
             onEditCourses = {
                 showSettingsSheet = false
                 onNavigateToSetup()
+            }
+        )
+    }
+
+    val currentRecapStats = activeRecapStats
+    if (currentRecapStats != null) {
+        RecapFullScreenOverlay(
+            stats = currentRecapStats,
+            availablePeriods = availableRecaps,
+            isSampleMode = activeRecapIsSample,
+            onSelectPeriod = { period ->
+                if (!activeRecapIsSample) {
+                    activeRecapStats = RecapCalculator.calculateRecapStats(
+                        entries = historyEntries,
+                        period = period,
+                        today = java.time.LocalDate.now()
+                    )
+                }
+            },
+            onClose = {
+                activeRecapStats = null
+                activeRecapIsSample = false
             }
         )
     }
@@ -1330,6 +1404,8 @@ private fun NativeWeeklyPlanView(
     courses: List<String>,
     wednesdayAbConfig: WednesdayAbConfig,
     holidays: List<HolidayPeriod>,
+    availableRecaps: List<RecapPeriod>,
+    onOpenRecap: (RecapPeriod) -> Unit,
     onSwitchToWeb: () -> Unit,
     onJumpToPlan: () -> Unit,
     onEditCourses: () -> Unit,
@@ -1390,6 +1466,57 @@ private fun NativeWeeklyPlanView(
                 .fillMaxWidth()
                 .padding(horizontal = AppSpacing.lg, vertical = AppSpacing.md)
         ) {
+            // Recap Callout Card (when monthly or school-year recap is available)
+            if (availableRecaps.isNotEmpty()) {
+                val latestRecap = availableRecaps.first()
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = AppSpacing.sm)
+                        .clip(RoundedCornerShape(AppRadius.lg))
+                        .clickable { onOpenRecap(latestRecap) },
+                    shape = RoundedCornerShape(AppRadius.lg),
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    border = BorderStroke(AppSizes.borderThin, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = AppSpacing.md, vertical = AppSpacing.sm),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.AutoAwesome,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(AppSizes.iconMedium)
+                        )
+                        Spacer(modifier = Modifier.width(AppSpacing.sm))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Rückblick: ${latestRecap.label} ist da!",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                            Text(
+                                text = if (availableRecaps.size > 1) {
+                                    "Tippen zum Ansehen · ${availableRecaps.size} Rückblicke verfügbar"
+                                } else {
+                                    "Tippen für deine persönliche Schul-Bilanz"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.Rounded.ChevronRight,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    }
+                }
+            }
+
             // Cancellation Callout Card
             if (cancelledCount > 0) {
                 Surface(
@@ -1963,6 +2090,7 @@ private fun SettingsSheet(
     onDebugResetTimer: () -> Unit,
     onDebugDeleteItems: () -> Unit,
     onDebugToggleSimulatedPartner: () -> Unit,
+    onTestRecapWithSampleData: () -> Unit,
     onDismiss: () -> Unit,
     onReload: () -> Unit,
     onEditCourses: () -> Unit
@@ -3199,6 +3327,24 @@ private fun SettingsSheet(
                         )
                         Spacer(modifier = Modifier.width(AppSpacing.sm))
                         Text("Pausen-Erinnerung jetzt testen", style = MaterialTheme.typography.titleSmall)
+                    }
+
+                    Spacer(modifier = Modifier.height(AppSpacing.sm))
+
+                    OutlinedButton(
+                        onClick = onTestRecapWithSampleData,
+                        shape = RoundedCornerShape(AppRadius.md),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(AppSizes.buttonHeight)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.AutoAwesome,
+                            contentDescription = null,
+                            modifier = Modifier.size(AppSizes.iconMedium)
+                        )
+                        Spacer(modifier = Modifier.width(AppSpacing.sm))
+                        Text("Rückblick mit Beispieldaten", style = MaterialTheme.typography.titleSmall)
                     }
 
                     Spacer(modifier = Modifier.height(AppSpacing.sm))

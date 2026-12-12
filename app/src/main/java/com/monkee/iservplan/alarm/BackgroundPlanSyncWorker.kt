@@ -21,6 +21,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.monkee.iservplan.data.JsInjector
+import com.monkee.iservplan.data.LessonHistoryStore
 import com.monkee.iservplan.data.PlanParser
 import com.monkee.iservplan.data.PrefsManager
 import kotlinx.coroutines.CompletableDeferred
@@ -41,7 +42,7 @@ class BackgroundPlanSyncWorker(
 
     override suspend fun doWork(): Result {
         val prefs = PrefsManager(applicationContext)
-        if (!prefs.alarmEnabled && !prefs.breakNotificationsEnabled) {
+        if (!prefs.alarmEnabled && !prefs.breakNotificationsEnabled && prefs.courses.isEmpty()) {
             return Result.success()
         }
 
@@ -59,7 +60,7 @@ object BackgroundSyncManager {
 
     fun syncPeriodicSchedule(context: Context, prefs: PrefsManager) {
         val wm = WorkManager.getInstance(context.applicationContext)
-        if (!prefs.alarmEnabled && !prefs.breakNotificationsEnabled) {
+        if (!prefs.alarmEnabled && !prefs.breakNotificationsEnabled && prefs.courses.isEmpty()) {
             wm.cancelUniqueWork(PERIODIC_WORK_NAME)
             return
         }
@@ -146,8 +147,9 @@ object HeadlessPlanFetcher {
                         if (parsed.isNotEmpty() && !gotNonEmptyLessons) {
                             gotNonEmptyLessons = true
                             prefs.saveWeeklyPlan(parsed, latestDate)
+                            val recorded = LessonHistoryStore(appCtx).recordLessons(parsed, prefs)
                             recordStatus(prefs, "OK (${parsed.size} Std.)")
-                            Log.i(TAG, "Background sync saved ${parsed.size} lessons")
+                            Log.i(TAG, "Background sync saved ${parsed.size} lessons, history=${recorded.size}")
                             resultDeferred.complete(true)
                         }
                     }

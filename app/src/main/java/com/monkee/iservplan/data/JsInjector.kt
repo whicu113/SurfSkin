@@ -992,6 +992,19 @@ object JsInjector {
                     if (isWeekdayHeaderRow(firstRows[r])) return true;
                 }
 
+                if (table.closest && !table.closest('.dataTables_scrollHead')) {
+                    var dtScroll = table.closest('.dataTables_scroll, .dataTables_wrapper');
+                    if (dtScroll) {
+                        var headTables = dtScroll.querySelectorAll('.dataTables_scrollHead table');
+                        for (var ht = 0; ht < headTables.length; ht++) {
+                            var hRows = headTables[ht].querySelectorAll('tr');
+                            for (var hr = 0; hr < Math.min(hRows.length, 3); hr++) {
+                                if (isWeekdayHeaderRow(hRows[hr])) return true;
+                            }
+                        }
+                    }
+                }
+
                 // Check headers carefully so a 6-col substitution list is NOT misclassified
                 var headerText = '';
                 var ths = table.querySelectorAll('th, tr.mon_head td');
@@ -1258,33 +1271,71 @@ object JsInjector {
                 return '';
             }
 
-            function findDayColumns(table) {
+            function extractDayAndDateFromHeaderRow(row) {
                 var dayMap = {};
+                var dateMap = {};
+                var hasAnyDate = false;
+                var cells = row.querySelectorAll('th, td');
+                var colIdx = 0;
+                for (var c = 0; c < cells.length; c++) {
+                    var span = parseInt(cells[c].getAttribute('colspan') || '1', 10) || 1;
+                    var dowEl = cells[c].querySelector ? cells[c].querySelector('.timetable-header-dow') : null;
+                    var txt = dowEl ? getCleanText(dowEl) : getCleanText(cells[c]);
+                    var dayName = '';
+                    if (/\b(mo|montag)\b/i.test(txt)) dayName = 'Montag';
+                    else if (/\b(di|dienstag)\b/i.test(txt)) dayName = 'Dienstag';
+                    else if (/\b(mi|mittwoch)\b/i.test(txt)) dayName = 'Mittwoch';
+                    else if (/\b(do|donnerstag)\b/i.test(txt)) dayName = 'Donnerstag';
+                    else if (/\b(fr|freitag)\b/i.test(txt)) dayName = 'Freitag';
+                    else if (/\b(sa|samstag)\b/i.test(txt)) dayName = 'Samstag';
+
+                    var dateEl = cells[c].querySelector ? cells[c].querySelector('.timetable-header-date') : null;
+                    var dateTxt = '';
+                    if (dateEl) {
+                        var dMatch = getCleanText(dateEl).match(/\b(\d{2}\.\d{2}\.\d{4})\b/);
+                        if (dMatch) {
+                            dateTxt = dMatch[1];
+                            hasAnyDate = true;
+                        }
+                    }
+                    if (dayName) {
+                        for (var s = 0; s < span; s++) {
+                            dayMap[colIdx + s] = dayName;
+                            if (dateTxt) dateMap[colIdx + s] = dateTxt;
+                        }
+                    }
+                    colIdx += span;
+                }
+                return { days: dayMap, dates: dateMap, hasAnyDate: hasAnyDate };
+            }
+
+            function findDayColumns(table) {
+                var best = { days: {}, dates: {}, hasAnyDate: false };
                 var rows = table.querySelectorAll('tr');
                 for (var r = 0; r < Math.min(rows.length, 3); r++) {
                     if (!isWeekdayHeaderRow(rows[r])) continue;
-                    var cells = rows[r].querySelectorAll('th, td');
-                    var colIdx = 0;
-                    for (var c = 0; c < cells.length; c++) {
-                        var span = parseInt(cells[c].getAttribute('colspan') || '1', 10) || 1;
-                        var txt = getCleanText(cells[c]);
-                        var dayName = '';
-                        if (/\b(mo|montag)\b/i.test(txt)) dayName = 'Montag';
-                        else if (/\b(di|dienstag)\b/i.test(txt)) dayName = 'Dienstag';
-                        else if (/\b(mi|mittwoch)\b/i.test(txt)) dayName = 'Mittwoch';
-                        else if (/\b(do|donnerstag)\b/i.test(txt)) dayName = 'Donnerstag';
-                        else if (/\b(fr|freitag)\b/i.test(txt)) dayName = 'Freitag';
-                        else if (/\b(sa|samstag)\b/i.test(txt)) dayName = 'Samstag';
-                        if (dayName) {
-                            for (var s = 0; s < span; s++) {
-                                dayMap[colIdx + s] = dayName;
-                            }
-                        }
-                        colIdx += span;
-                    }
+                    best = extractDayAndDateFromHeaderRow(rows[r]);
                     break;
                 }
-                return dayMap;
+                if (!best.hasAnyDate && table.closest) {
+                    var dtWrap = table.closest('.dataTables_scroll, .dataTables_wrapper');
+                    if (dtWrap) {
+                        var headTables = dtWrap.querySelectorAll('.dataTables_scrollHead table');
+                        for (var h = 0; h < headTables.length; h++) {
+                            var hRows = headTables[h].querySelectorAll('tr');
+                            for (var hr = 0; hr < Math.min(hRows.length, 3); hr++) {
+                                if (!isWeekdayHeaderRow(hRows[hr])) continue;
+                                var candidate = extractDayAndDateFromHeaderRow(hRows[hr]);
+                                if (candidate.hasAnyDate || Object.keys(best.days).length === 0) {
+                                    best = candidate;
+                                    break;
+                                }
+                            }
+                            if (best.hasAnyDate) break;
+                        }
+                    }
+                }
+                return best;
             }
 
             /* ── Main Filter Pass ──────────────────────────────────────────────── */
@@ -1339,7 +1390,9 @@ object JsInjector {
                         var tblIsGrid = isTimetableGrid(table);
                         if (tblIsGrid) {
                             table.classList.add('isp-grid-table');
-                            var dayMap = findDayColumns(table);
+                            var colInfo = findDayColumns(table);
+                            var dayMap = colInfo.days;
+                            var dateMap = colInfo.dates;
                             var dayCols = Object.keys(dayMap).map(function(k) { return parseInt(k, 10); });
                             var minDayCol = dayCols.length > 0 ? Math.min.apply(null, dayCols) : 1;
                             var rows = Array.prototype.slice.call(table.rows || []);
@@ -1423,6 +1476,7 @@ object JsInjector {
 
                                     if (!tblHidden) scannedSlotsCount++;
                                     var dayName = dayMap[thisCol] || ('Tag ' + thisCol);
+                                    var dayDate = dateMap[thisCol] || '';
                                     var tdText = getCleanText(td);
                                     if (tdText.length < 1) {
                                         td.classList.add('isp-hidden-slot');
@@ -1481,6 +1535,7 @@ object JsInjector {
 
                                                     weeklyLessons.push({
                                                         day: dayName,
+                                                        date: dayDate,
                                                         period: cellPeriodLabel || String(rowIdx),
                                                         course: extractMatchedCourseName(displayText),
                                                         room: displayRoom,
@@ -1526,6 +1581,7 @@ object JsInjector {
 
                                                 weeklyLessons.push({
                                                     day: dayName,
+                                                    date: dayDate,
                                                     period: cellPeriodLabel || String(rowIdx),
                                                     course: extractMatchedCourseName(displayText2),
                                                     room: displayRoom2,
