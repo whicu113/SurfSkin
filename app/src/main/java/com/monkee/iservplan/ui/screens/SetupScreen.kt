@@ -1,5 +1,6 @@
 package com.monkee.iservplan.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -46,8 +47,12 @@ fun SetupScreen(
     initialCourses: List<String>,
     isFirstSetup: Boolean,
     suggestedEntries: List<CourseSuggestion> = emptyList(),
+    onCancel: (() -> Unit)? = null,
     onComplete: (List<String>) -> Unit
 ) {
+    BackHandler(enabled = !isFirstSetup && onCancel != null) {
+        onCancel?.invoke()
+    }
     var courses by remember { mutableStateOf(initialCourses.toMutableList()) }
     var newCourse by remember { mutableStateOf("") }
     var inputError by remember { mutableStateOf<String?>(null) }

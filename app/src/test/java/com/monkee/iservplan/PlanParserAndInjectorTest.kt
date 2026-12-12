@@ -425,4 +425,14 @@ class PlanParserAndInjectorTest {
         assertEquals(java.time.LocalDate.of(2026, 11, 4), duringHoliday?.wakeDateTime?.toLocalDate())
         assertEquals("ek", duringHoliday?.firstCourse)
     }
+
+    @Test
+    fun `formatWeekDateRange builds clean range from lesson dates and falls back when empty`() {
+        val lessons = listOf(
+            com.monkee.iservplan.model.Lesson("Montag", "01", "s3", "s3", "", "SH1", LessonStatus.NORMAL, date = "07.12.2026"),
+            com.monkee.iservplan.model.Lesson("Freitag", "06", "ph", "ph", "", "2.26", LessonStatus.NORMAL, date = "11.12.2026")
+        )
+        assertEquals("07.12.–11.12.2026", PlanParser.formatWeekDateRange(lessons, "08.12"))
+        assertEquals("08.12", PlanParser.formatWeekDateRange(emptyList(), "08.12"))
+    }
 }

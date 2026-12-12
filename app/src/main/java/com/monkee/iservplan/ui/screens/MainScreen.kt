@@ -338,16 +338,28 @@ fun MainScreen(
         }
     }
 
+    val weekDateRange = remember(weeklyLessons, planDate) {
+        PlanParser.formatWeekDateRange(weeklyLessons, planDate)
+    }
+
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         topBar = {
             if (!originalIservMode) {
+                val topBarTitle = when (viewMode) {
+                    VIEW_MODE_NATIVE -> "Mein Stundenplan"
+                    VIEW_MODE_WEB -> "IServ"
+                    VIEW_MODE_FEED -> "Feed"
+                    VIEW_MODE_INVENTORY -> "Inventar"
+                    VIEW_MODE_COLLECTION -> "Sammlung"
+                    else -> "Mein Stundenplan"
+                }
                 TopAppBar(
                 title = {
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            text = "Mein Stundenplan",
+                            text = topBarTitle,
                             style = MaterialTheme.typography.titleLarge,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -356,7 +368,7 @@ fun MainScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(AppSpacing.xs)
                         ) {
-                            if (planDate.isNotBlank()) {
+                            if (weekDateRange.isNotBlank()) {
                                 Icon(
                                     imageVector = Icons.Rounded.CalendarToday,
                                     contentDescription = null,
@@ -364,7 +376,7 @@ fun MainScreen(
                                     modifier = Modifier.size(12.dp)
                                 )
                                 Text(
-                                    text = planDate,
+                                    text = weekDateRange,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
@@ -395,7 +407,7 @@ fun MainScreen(
                                         icon = Icons.Rounded.CheckCircle
                                     )
                                 }
-                                planDate.isBlank() -> {
+                                weekDateRange.isBlank() -> {
                                     Text(
                                         text = "IServ amgsnet.de",
                                         style = MaterialTheme.typography.bodySmall,
@@ -425,14 +437,6 @@ fun MainScreen(
                     }
                 },
                 actions = {
-                    if (viewMode != VIEW_MODE_FEED) {
-                        IconButton(onClick = { triggerFilter(true) }) {
-                            Icon(
-                                imageVector = Icons.Rounded.FilterAlt,
-                                contentDescription = "Stundenplan-Filter erneut anwenden"
-                            )
-                        }
-                    }
                     IconButton(
                         onClick = {
                             if (viewMode == VIEW_MODE_FEED) {
@@ -440,6 +444,7 @@ fun MainScreen(
                             } else {
                                 loadErrorMessage = null
                                 webView?.reload()
+                                triggerFilter(true)
                             }
                         }
                     ) {
@@ -460,6 +465,45 @@ fun MainScreen(
                 )
             )
             }
+        },
+        bottomBar = {
+            if (!originalIservMode && !isAuthPage) {
+                NavigationBar(
+                    containerColor = MaterialTheme.colorScheme.surface
+                ) {
+                    val navItems = listOf(
+                        Triple(VIEW_MODE_NATIVE, "Plan", Icons.Rounded.CalendarMonth),
+                        Triple(VIEW_MODE_WEB, "IServ", Icons.Rounded.Language),
+                        Triple(VIEW_MODE_FEED, "Feed", Icons.Rounded.DynamicFeed),
+                        Triple(VIEW_MODE_INVENTORY, "Inventar", Icons.Rounded.Inventory2),
+                        Triple(VIEW_MODE_COLLECTION, "Sammlung", Icons.Rounded.CollectionsBookmark)
+                    )
+                    navItems.forEach { (mode, label, icon) ->
+                        NavigationBarItem(
+                            selected = viewMode == mode,
+                            onClick = {
+                                if (mode == VIEW_MODE_NATIVE && weeklyLessons.isEmpty()) {
+                                    triggerFilter(false)
+                                }
+                                viewMode = mode
+                            },
+                            icon = {
+                                Icon(
+                                    imageVector = icon,
+                                    contentDescription = label
+                                )
+                            },
+                            label = {
+                                Text(
+                                    text = label,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        )
+                    }
+                }
+            }
         }
     ) { padding ->
         Column(
@@ -468,151 +512,6 @@ fun MainScreen(
                 .padding(padding)
                 .let { if (originalIservMode) it.statusBarsPadding().navigationBarsPadding() else it }
         ) {
-            // ── Active Courses Strip ──
-            if (!originalIservMode && (viewMode == VIEW_MODE_NATIVE || viewMode == VIEW_MODE_WEB)) {
-                Surface(
-                    color = MaterialTheme.colorScheme.surface,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState())
-                                .padding(horizontal = AppSpacing.md, vertical = AppSpacing.xxs),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(AppSpacing.xs)
-                        ) {
-                            Text(
-                                text = "Kurse",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-
-                            courses.forEach { c ->
-                                InputChip(
-                                    selected = true,
-                                    onClick = {},
-                                    shape = RoundedCornerShape(AppRadius.sm),
-                                    label = {
-                                        Text(
-                                            text = c,
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.SemiBold
-                                        )
-                                    },
-                                    trailingIcon = {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Close,
-                                            contentDescription = "Kurs $c entfernen",
-                                            modifier = Modifier
-                                                .size(16.dp)
-                                                .clickable {
-                                                    prefsManager.removeCourse(c)
-                                                    courses = prefsManager.courses
-                                                    triggerFilter(false)
-                                                    scope.launch {
-                                                        snackbarHostState.currentSnackbarData?.dismiss()
-                                                        snackbarHostState.showSnackbar(
-                                                            message = "Kurs „$c“ entfernt",
-                                                            duration = SnackbarDuration.Short
-                                                        )
-                                                    }
-                                                }
-                                        )
-                                    }
-                                )
-                            }
-
-                            AssistChip(
-                                onClick = onNavigateToSetup,
-                                shape = RoundedCornerShape(AppRadius.sm),
-                                label = {
-                                    Text(
-                                        text = "Verwalten",
-                                        style = MaterialTheme.typography.labelMedium
-                                    )
-                                },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Add,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(AppSizes.iconSmall)
-                                    )
-                                }
-                            )
-                        }
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
-                    }
-                }
-            }
-
-            // ── Mode Switch Bar (shown once off login screen) ──
-            if (!originalIservMode && !isAuthPage) {
-                Surface(
-                    color = MaterialTheme.colorScheme.surface,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = AppSpacing.md, vertical = AppSpacing.sm),
-                            horizontalArrangement = Arrangement.spacedBy(AppSpacing.sm),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            val planLabel = if (weeklyLessons.isNotEmpty()) {
-                                "Plan (${weeklyLessons.size})"
-                            } else {
-                                "Mein Plan"
-                            }
-                            AppSegmentedSwitch(
-                                selectedIndex = viewMode,
-                                options = listOf(
-                                    planLabel to Icons.Rounded.CalendarMonth,
-                                    "IServ" to Icons.Rounded.Language,
-                                    "Feed" to Icons.Rounded.DynamicFeed,
-                                    "Inventar" to Icons.Rounded.Inventory2,
-                                    "Sammlung" to Icons.Rounded.CollectionsBookmark
-                                ),
-                                onSelect = { idx ->
-                                    if (idx == VIEW_MODE_NATIVE && weeklyLessons.isEmpty()) {
-                                        triggerFilter(false)
-                                    }
-                                    viewMode = idx
-                                },
-                                modifier = Modifier.weight(1f)
-                            )
-
-                            if (scannedSlots == 0 && viewMode == VIEW_MODE_WEB) {
-                                FilledTonalButton(
-                                    onClick = { jumpToPlanInWeb() },
-                                    shape = RoundedCornerShape(AppRadius.sm),
-                                    contentPadding = PaddingValues(
-                                        horizontal = AppSpacing.md,
-                                        vertical = 0.dp
-                                    ),
-                                    modifier = Modifier.height(AppSizes.compactButtonHeight)
-                                ) {
-                                    Text(
-                                        text = "Zum Plan",
-                                        style = MaterialTheme.typography.labelMedium
-                                    )
-                                    Spacer(modifier = Modifier.width(AppSpacing.xxs))
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                }
-                            }
-                        }
-                        HorizontalDivider(
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
-                        )
-                    }
-                }
-            }
 
             // ── Loading Indicator ──
             AnimatedVisibility(
@@ -968,6 +867,24 @@ fun MainScreen(
                                 null
                             )
                         }
+                    )
+                }
+
+                if (!originalIservMode && !isAuthPage && viewMode == VIEW_MODE_WEB && scannedSlots == 0) {
+                    ExtendedFloatingActionButton(
+                        onClick = { jumpToPlanInWeb() },
+                        icon = {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                                contentDescription = null
+                            )
+                        },
+                        text = { Text("Zum Plan") },
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(AppSpacing.lg)
                     )
                 }
 
@@ -2166,6 +2083,27 @@ private fun SettingsSheet(
 
                     Spacer(modifier = Modifier.height(AppSpacing.lg))
 
+                    OutlinedButton(
+                        onClick = onEditCourses,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(AppSizes.buttonHeight),
+                        shape = RoundedCornerShape(AppRadius.md)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Edit,
+                            contentDescription = null,
+                            modifier = Modifier.size(AppSizes.iconMedium)
+                        )
+                        Spacer(modifier = Modifier.width(AppSpacing.sm))
+                        Text(
+                            text = "Meine Kurse verwalten (${courses.size})",
+                            style = MaterialTheme.typography.titleSmall
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(AppSpacing.lg))
+
                     Text(
                         text = "DARSTELLUNG & NAVIGATION",
                         style = MaterialTheme.typography.labelSmall,
@@ -2610,27 +2548,6 @@ private fun SettingsSheet(
                     Spacer(modifier = Modifier.height(AppSpacing.md))
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     Spacer(modifier = Modifier.height(AppSpacing.lg))
-
-                    OutlinedButton(
-                        onClick = onEditCourses,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(AppSizes.buttonHeight),
-                        shape = RoundedCornerShape(AppRadius.md)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Edit,
-                            contentDescription = null,
-                            modifier = Modifier.size(AppSizes.iconMedium)
-                        )
-                        Spacer(modifier = Modifier.width(AppSpacing.sm))
-                        Text(
-                            text = "Meine Kurse verwalten",
-                            style = MaterialTheme.typography.titleSmall
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(AppSpacing.sm))
 
                     Button(
                         onClick = onReload,

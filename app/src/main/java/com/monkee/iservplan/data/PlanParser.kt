@@ -614,6 +614,28 @@ object PlanParser {
         return availableDays.first()
     }
 
+    /**
+     * Formats the week date range from extracted lesson dates (e.g. "07.12.–11.12.2026"),
+     * falling back to [fallbackPlanDate] if no lesson carries an explicit date.
+     */
+    fun formatWeekDateRange(
+        lessons: List<Lesson>,
+        fallbackPlanDate: String = ""
+    ): String {
+        val dates = lessons.mapNotNull { LessonHistoryLogic.parseColumnDate(it.date) }.distinct().sorted()
+        if (dates.isEmpty()) return fallbackPlanDate
+        val minDate = dates.first()
+        val maxDate = dates.last()
+        val fullFmt = DateTimeFormatter.ofPattern("dd.MM.yyyy")
+        if (minDate == maxDate) return minDate.format(fullFmt)
+        return if (minDate.year == maxDate.year) {
+            val shortFmt = DateTimeFormatter.ofPattern("dd.MM.")
+            "${minDate.format(shortFmt)}–${maxDate.format(fullFmt)}"
+        } else {
+            "${minDate.format(fullFmt)}–${maxDate.format(fullFmt)}"
+        }
+    }
+
     fun parseFilterStats(json: String): FilterStats {
         return try {
             val obj = JSONObject(json)
