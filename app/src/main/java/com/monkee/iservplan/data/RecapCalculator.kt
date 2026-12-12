@@ -187,10 +187,9 @@ object RecapCalculator {
             if (today.isBefore(summerStart)) continue
 
             val startYear = sy.substringBefore("/").toIntOrNull() ?: continue
-            val prevYearStr = "${startYear - 1}/${startYear.toString().takeLast(2)}"
             val prevSummerEnd = holidays
-                .filter { it.schoolYear == prevYearStr && it.kind == HolidayKind.SOMMER }
-                .maxByOrNull { it.end }
+                .filter { it.kind == HolidayKind.SOMMER && it.start.isBefore(summerStart) }
+                .maxByOrNull { it.start }
                 ?.end
             val syStart = prevSummerEnd?.plusDays(1) ?: LocalDate.of(startYear, 9, 1)
 

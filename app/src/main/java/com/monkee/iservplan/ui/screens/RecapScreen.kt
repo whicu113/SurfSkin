@@ -9,6 +9,7 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -81,6 +82,7 @@ fun RecapFullScreenOverlay(
     onSelectPeriod: (RecapPeriod) -> Unit,
     onClose: () -> Unit
 ) {
+    BackHandler(onBack = onClose)
     val context = LocalContext.current
     val cards = remember(stats) { RecapCalculator.buildRecapCards(stats) }
     var currentIndex by remember(stats) { mutableIntStateOf(0) }

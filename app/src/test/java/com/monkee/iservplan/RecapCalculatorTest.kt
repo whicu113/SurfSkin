@@ -78,13 +78,23 @@ class RecapCalculatorTest {
         )
         assertFalse(beforeSummer.any { it is RecapPeriod.SchoolYear })
 
-        // On 2027-07-29 (start of 2026/27 Sommerferien): SchoolYear 2026/27 unlocks!
+        // On 2027-07-29 (start of 2026/27 Sommerferien): SchoolYear 2026/27 unlocks with start 2026-09-13!
         val onSummerStart = RecapCalculator.findAvailableRecaps(
             entries = entries,
             today = LocalDate.of(2027, 7, 29),
             holidays = AbWeekCalendar.DEFAULT_HOLIDAYS
         )
-        assertTrue(onSummerStart.any { it is RecapPeriod.SchoolYear && it.schoolYear == "2026/27" })
+        val sy2627 = onSummerStart.filterIsInstance<RecapPeriod.SchoolYear>().firstOrNull { it.schoolYear == "2026/27" }
+        assertNotNull(sy2627)
+        assertEquals(LocalDate.of(2026, 9, 13), sy2627!!.startDate)
+        assertEquals(LocalDate.of(2027, 7, 28), sy2627.endDate)
+
+        // An entry from 2025/26 (2025-10-01) must NOT be counted in 2026/27
+        val mixedEntries = entries + HistoryEntry(LocalDate.of(2025, 10, 1), 1, "E1", "2.10", LessonStatus.NORMAL)
+        val syStats = RecapCalculator.calculateRecapStats(mixedEntries, sy2627, today = LocalDate.of(2027, 7, 29))
+        assertNotNull(syStats)
+        assertEquals(2, syStats!!.schoolDaysCount)
+        assertEquals(LocalDate.of(2026, 11, 10), syStats.firstRecordedDate)
     }
 
     @Test
