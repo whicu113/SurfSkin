@@ -84,6 +84,7 @@ import com.monkee.iservplan.data.HolidayKind
 import com.monkee.iservplan.data.HolidayPeriod
 import com.monkee.iservplan.data.HistoryEntry
 import com.monkee.iservplan.data.JsInjector
+import com.monkee.iservplan.data.LessonHistoryLogic
 import com.monkee.iservplan.data.LessonHistoryStore
 import com.monkee.iservplan.data.PlanParser
 import com.monkee.iservplan.data.PrefsManager
@@ -224,6 +225,75 @@ fun MainScreen(
     }
     var activeRecapStats by remember { mutableStateOf<RecapStats?>(null) }
     var activeRecapIsSample by remember { mutableStateOf(false) }
+    var lastHistoryBackupEpochMs by remember { mutableLongStateOf(prefsManager.lastHistoryBackupEpochMs) }
+
+    val exportHistoryLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                val json = historyStore.exportBackupJson()
+                context.contentResolver.openOutputStream(uri)?.use { out ->
+                    out.write(json.toByteArray(Charsets.UTF_8))
+                } ?: error("Ausgabedatei konnte nicht geöffnet werden")
+            }.onSuccess {
+                val nowMs = System.currentTimeMillis()
+                prefsManager.lastHistoryBackupEpochMs = nowMs
+                lastHistoryBackupEpochMs = nowMs
+                scope.launch {
+                    snackbarHostState.currentSnackbarData?.dismiss()
+                    snackbarHostState.showSnackbar("Verlauf gesichert")
+                }
+            }.onFailure { err ->
+                scope.launch {
+                    snackbarHostState.currentSnackbarData?.dismiss()
+                    snackbarHostState.showSnackbar("Sicherung fehlgeschlagen: ${err.message ?: "Fehler"}")
+                }
+            }
+        }
+    }
+
+    val importHistoryLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                val maxBytes = LessonHistoryLogic.MAX_BACKUP_BYTES
+                val rawBytes = context.contentResolver.openInputStream(uri)?.use { input ->
+                    val buffer = ByteArray(maxBytes + 1)
+                    var total = 0
+                    while (total < buffer.size) {
+                        val read = input.read(buffer, total, buffer.size - total)
+                        if (read <= 0) break
+                        total += read
+                    }
+                    if (total > maxBytes) {
+                        error("Datei ist größer als 2 MB")
+                    }
+                    buffer.copyOf(total)
+                } ?: error("Datei konnte nicht gelesen werden")
+
+                val rawJson = rawBytes.toString(Charsets.UTF_8)
+                historyStore.importBackupJson(rawJson).getOrThrow()
+            }.onSuccess { result ->
+                historyEntries = result.entries
+                scope.launch {
+                    snackbarHostState.currentSnackbarData?.dismiss()
+                    val msg = if (result.addedDaysCount > 0) {
+                        "Verlauf wiederhergestellt (+${result.addedDaysCount} Tage, +${result.addedEntriesCount} Std.)"
+                    } else {
+                        "Verlauf geprüft – keine neuen Tage hinzuzufügen"
+                    }
+                    snackbarHostState.showSnackbar(msg)
+                }
+            }.onFailure { err ->
+                scope.launch {
+                    snackbarHostState.currentSnackbarData?.dismiss()
+                    snackbarHostState.showSnackbar("Wiederherstellen fehlgeschlagen: ${err.message ?: "ungültige Datei"}")
+                }
+            }
+        }
+    }
 
     LaunchedEffect(courses) {
         if (courses.isNotEmpty()) {
@@ -1063,6 +1133,13 @@ fun MainScreen(
             fullScreenAllowed = SchoolAlarmScheduler.canUseFullScreenIntent(context),
             batteryUnrestricted = SchoolAlarmScheduler.isIgnoringBatteryOptimizations(context),
             lastBgSyncLabel = bgSyncLabel,
+            lastHistoryBackupEpochMs = lastHistoryBackupEpochMs,
+            onExportHistory = {
+                exportHistoryLauncher.launch("surfskin_verlauf_${java.time.LocalDate.now()}.json")
+            },
+            onImportHistory = {
+                importHistoryLauncher.launch(arrayOf("application/json", "*/*"))
+            },
             onDarkModeChange = {
                 darkMode = it
                 prefsManager.darkModeSkin = it
@@ -2043,6 +2120,9 @@ private fun SettingsSheet(
     fullScreenAllowed: Boolean,
     batteryUnrestricted: Boolean,
     lastBgSyncLabel: String,
+    lastHistoryBackupEpochMs: Long,
+    onExportHistory: () -> Unit,
+    onImportHistory: () -> Unit,
     onDarkModeChange: (Boolean) -> Unit,
     onHideNavChange: (Boolean) -> Unit,
     onAutoNavChange: (Boolean) -> Unit,
@@ -2606,6 +2686,54 @@ private fun SettingsSheet(
 
                     Spacer(modifier = Modifier.height(AppSpacing.md))
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    Spacer(modifier = Modifier.height(AppSpacing.lg))
+
+                    Text(
+                        text = "SICHERUNG",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(AppSpacing.xs))
+                    val lastBackupText = remember(lastHistoryBackupEpochMs) {
+                        if (lastHistoryBackupEpochMs <= 0L) {
+                            "Noch nie"
+                        } else {
+                            java.time.Instant.ofEpochMilli(lastHistoryBackupEpochMs)
+                                .atZone(java.time.ZoneId.systemDefault())
+                                .toLocalDateTime()
+                                .format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy, HH:mm")) + " Uhr"
+                        }
+                    }
+                    Text(
+                        text = "Zuletzt gesichert: $lastBackupText",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(AppSpacing.sm))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(AppSpacing.sm)
+                    ) {
+                        OutlinedButton(
+                            onClick = onExportHistory,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(AppSizes.buttonHeight),
+                            shape = RoundedCornerShape(AppRadius.md)
+                        ) {
+                            Text("Verlauf sichern", style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        OutlinedButton(
+                            onClick = onImportHistory,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(AppSizes.buttonHeight),
+                            shape = RoundedCornerShape(AppRadius.md)
+                        ) {
+                            Text("Verlauf wiederherstellen", style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+
                     Spacer(modifier = Modifier.height(AppSpacing.lg))
 
                     Button(
