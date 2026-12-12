@@ -148,8 +148,11 @@ class RecapCalculatorTest {
         assertEquals(1, stats.earlyEndDays)
         assertEquals(1, stats.freeDaysByCancellation)
         assertEquals(DayOfWeek.MONDAY, stats.luckiestWeekday) // 2 on Mon, 1 on Tue, 2 on Wed -> Mon ties & wins by earlier weekday
-        assertEquals("s3", stats.mostCancelledCourse)
-        assertEquals(4, stats.mostCancelledCourseCount)
+        assertEquals(2, stats.weekdayCancellations[DayOfWeek.MONDAY])
+        assertEquals(1, stats.weekdayCancellations[DayOfWeek.TUESDAY])
+        assertEquals(2, stats.weekdayCancellations[DayOfWeek.WEDNESDAY])
+        assertEquals(0, stats.weekdayCancellations[DayOfWeek.THURSDAY])
+        assertEquals(0, stats.weekdayCancellations[DayOfWeek.FRIDAY])
         assertEquals("M3", stats.mostLoyalCourse)
         assertEquals(3, stats.earlyBirdDays) // Tue, Thu, Fri
         assertEquals(3, stats.distinctRoomsCount) // 1.32, 2.22, 2.10
@@ -175,6 +178,7 @@ class RecapCalculatorTest {
         val cards = RecapCalculator.buildRecapCards(stats)
         val ids = cards.map { it.id }
 
+        assertTrue("intro" in ids)
         assertTrue("attended" in ids)
         assertTrue("loyal_course" in ids)
         assertTrue("early_bird" in ids)
@@ -189,7 +193,6 @@ class RecapCalculatorTest {
         assertFalse("early_end" in ids)
         assertFalse("free_days" in ids)
         assertFalse("luckiest_day" in ids)
-        assertFalse("most_cancelled_course" in ids)
         assertFalse("rooms" in ids)
     }
 

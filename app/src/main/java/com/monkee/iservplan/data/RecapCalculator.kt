@@ -101,8 +101,7 @@ data class RecapStats(
     val freeDaysByCancellation: Int,
     val luckiestWeekday: DayOfWeek?,
     val luckiestWeekdayCancellations: Int,
-    val mostCancelledCourse: String?,
-    val mostCancelledCourseCount: Int,
+    val weekdayCancellations: Map<DayOfWeek, Int>,
     val mostLoyalCourse: String?,
     val mostLoyalCourseTotal: Int,
     val mostLoyalCourseCancelled: Int,
@@ -120,15 +119,24 @@ sealed class RecapCard(
     val gradientStartHex: Long,
     val gradientEndHex: Long
 ) {
+    data class IntroCard(
+        val stats: RecapStats,
+        val introTitle: String
+    ) : RecapCard("intro", "DEIN RÜCKBLICK", 0xFF0F172AL, 0xFF2563EBL)
+
     data class StatHighlight(
         val cardId: String,
         val cardEyebrow: String,
         val bigValue: String,
+        val numericTarget: Int? = null,
         val unitLabel: String,
         val headline: String,
         val quip: String,
         val startHex: Long,
-        val endHex: Long
+        val endHex: Long,
+        val weekdayCancellations: Map<DayOfWeek, Int> = emptyMap(),
+        val highlightWeekday: DayOfWeek? = null,
+        val cancellationRatePercent: Double = 0.0
     ) : RecapCard(cardId, cardEyebrow, startHex, endHex)
 
     data class SchoolTypeCard(
@@ -137,7 +145,7 @@ sealed class RecapCard(
 
     data class SummaryShareCard(
         val stats: RecapStats
-    ) : RecapCard("summary_share", "DEIN RÜCKBLICK", 0xFF0F172AL, 0xFF1E3A8AL)
+    ) : RecapCard("summary_share", "SAMMELKARTE", 0xFF0F172AL, 0xFF1E3A8AL)
 }
 
 object RecapCalculator {
@@ -277,16 +285,18 @@ object RecapCalculator {
         }
 
         val cancelledEntries = periodEntries.filter { it.status == LessonStatus.CANCELLED }
-        val luckiestEntry = cancelledEntries
-            .groupingBy { it.date.dayOfWeek }
-            .eachCount()
+        val schoolWeekdays = listOf(
+            DayOfWeek.MONDAY,
+            DayOfWeek.TUESDAY,
+            DayOfWeek.WEDNESDAY,
+            DayOfWeek.THURSDAY,
+            DayOfWeek.FRIDAY
+        )
+        val rawWeekdayCounts = cancelledEntries.groupingBy { it.date.dayOfWeek }.eachCount()
+        val weekdayCancellations = schoolWeekdays.associateWith { rawWeekdayCounts[it] ?: 0 }
+        val luckiestEntry = weekdayCancellations.entries
+            .filter { it.value > 0 }
             .maxWithOrNull(compareBy<Map.Entry<DayOfWeek, Int>> { it.value }.thenByDescending { it.key.value })
-
-        val mostCancelledCourseEntry = cancelledEntries
-            .filter { it.course.isNotBlank() }
-            .groupingBy { it.course }
-            .eachCount()
-            .maxByOrNull { it.value }
 
         val byCourse = periodEntries
             .filter { it.course.isNotBlank() }
@@ -337,8 +347,7 @@ object RecapCalculator {
             freeDaysByCancellation = freeDays,
             luckiestWeekday = luckiestEntry?.key,
             luckiestWeekdayCancellations = luckiestEntry?.value ?: 0,
-            mostCancelledCourse = mostCancelledCourseEntry?.key,
-            mostCancelledCourseCount = mostCancelledCourseEntry?.value ?: 0,
+            weekdayCancellations = weekdayCancellations,
             mostLoyalCourse = loyalCandidate?.key,
             mostLoyalCourseTotal = loyalCandidate?.value?.size ?: 0,
             mostLoyalCourseCancelled = loyalCandidate?.value?.count { it.status == LessonStatus.CANCELLED } ?: 0,
@@ -396,12 +405,23 @@ object RecapCalculator {
     fun buildRecapCards(stats: RecapStats): List<RecapCard> {
         val cards = mutableListOf<RecapCard>()
 
+        val introTitle = when (val p = stats.period) {
+            is RecapPeriod.Monthly -> {
+                val monthName = p.yearMonth.month.getDisplayName(TextStyle.FULL, GERMAN)
+                    .replaceFirstChar { if (it.isLowerCase()) it.titlecase(GERMAN) else it.toString() }
+                "Dein $monthName"
+            }
+            is RecapPeriod.SchoolYear -> "Dein Schuljahr"
+        }
+        cards.add(RecapCard.IntroCard(stats = stats, introTitle = introTitle))
+
         if (stats.attendedLessons > 0) {
             cards.add(
                 RecapCard.StatHighlight(
                     cardId = "attended",
                     cardEyebrow = "DEIN PENSUM",
                     bigValue = "${stats.attendedLessons}",
+                    numericTarget = stats.attendedLessons,
                     unitLabel = "Schulstunden (${formatClockHours(stats.attendedMinutes)})",
                     headline = "So oft saßt du wirklich im Unterricht",
                     quip = if (stats.attendedLessons >= 80) {
@@ -422,6 +442,7 @@ object RecapCalculator {
                     cardId = "cancelled",
                     cardEyebrow = "AUSFALL-BILANZ",
                     bigValue = "${stats.cancelledLessons}",
+                    numericTarget = stats.cancelledLessons,
                     unitLabel = "ausgefallene Stunden ($pctText)",
                     headline = "Freizeit statt Tafelanschrieb",
                     quip = if (stats.cancellationRatePercent >= 15.0) {
@@ -430,7 +451,8 @@ object RecapCalculator {
                         "Ein paar Extraschnäppchen waren auf jeden Fall drin."
                     },
                     startHex = 0xFFDC2626L,
-                    endHex = 0xFFF97316L
+                    endHex = 0xFFF97316L,
+                    cancellationRatePercent = stats.cancellationRatePercent
                 )
             )
         }
@@ -441,6 +463,7 @@ object RecapCalculator {
                     cardId = "afternoon",
                     cardEyebrow = "MITTAGSSCHULE",
                     bigValue = "${stats.afternoonLessons}",
+                    numericTarget = stats.afternoonLessons,
                     unitLabel = "Stunden ab der 8. Stunde",
                     headline = "Spätschicht im Klassenzimmer",
                     quip = "Während andere schon Feierabend hatten, ging es bei dir erst weiter.",
@@ -456,6 +479,7 @@ object RecapCalculator {
                     cardId = "sleep_in",
                     cardEyebrow = "AUSSCHLAFEN",
                     bigValue = "${stats.sleepInDays}",
+                    numericTarget = stats.sleepInDays,
                     unitLabel = if (stats.sleepInDays == 1) "Tag länger geschlafen" else "Tage länger geschlafen",
                     headline = "1. und 2. Stunde ausgefallen",
                     quip = "Wecker später klingeln lassen: bestes Gefühl.",
@@ -471,6 +495,7 @@ object RecapCalculator {
                     cardId = "early_end",
                     cardEyebrow = "FRÜHER SCHLUSS",
                     bigValue = "${stats.earlyEndDays}",
+                    numericTarget = stats.earlyEndDays,
                     unitLabel = if (stats.earlyEndDays == 1) "Tag früher heim" else "Tage früher heim",
                     headline = "Randstunden hinten raus gestrichen",
                     quip = "Tasche zu, ab nach Hause.",
@@ -486,6 +511,7 @@ object RecapCalculator {
                     cardId = "free_days",
                     cardEyebrow = "JACKPOT",
                     bigValue = "${stats.freeDaysByCancellation}",
+                    numericTarget = stats.freeDaysByCancellation,
                     unitLabel = if (stats.freeDaysByCancellation == 1) "komplett freier Tag" else "komplett freie Tage",
                     headline = "Alles ausgefallen",
                     quip = "Schulranzen konnte an diesen Tagen komplett stehen bleiben.",
@@ -506,22 +532,9 @@ object RecapCalculator {
                     headline = "Hier fiel am meisten aus",
                     quip = "Auf den $dayName konntest du dich in Sachen Ausfall verlassen.",
                     startHex = 0xFFBE185DL,
-                    endHex = 0xFFF43F5EL
-                )
-            )
-        }
-
-        if (stats.mostCancelledCourse != null && stats.mostCancelledCourseCount > 0) {
-            cards.add(
-                RecapCard.StatHighlight(
-                    cardId = "most_cancelled_course",
-                    cardEyebrow = "AUSFALL-CHAMPION",
-                    bigValue = stats.mostCancelledCourse,
-                    unitLabel = "${stats.mostCancelledCourseCount}× ausgefallen",
-                    headline = "Dieses Fach machte am öftesten Pause",
-                    quip = "Wenn auf dem Plan etwas fehlte, dann oft ${stats.mostCancelledCourse}.",
-                    startHex = 0xFFB91C1CL,
-                    endHex = 0xFFEC4899L
+                    endHex = 0xFFF43F5EL,
+                    weekdayCancellations = stats.weekdayCancellations,
+                    highlightWeekday = stats.luckiestWeekday
                 )
             )
         }
@@ -552,7 +565,8 @@ object RecapCalculator {
                     cardId = "early_bird",
                     cardEyebrow = "FRÜHAUFSTEHER",
                     bigValue = "${stats.earlyBirdDays}",
-                    unitLabel = if (stats.earlyBirdDays == 1) "Morgen ab 07:55 Uhr" else "Morgen ab 07:55 Uhr",
+                    numericTarget = stats.earlyBirdDays,
+                    unitLabel = "Morgen ab 07:55 Uhr",
                     headline = "1. Stunde pünktlich gestartet",
                     quip = "Kaffee oder Schlafmütze — Hauptsache um 07:55 Uhr am Platz.",
                     startHex = 0xFF4338CAL,
@@ -567,6 +581,7 @@ object RecapCalculator {
                     cardId = "rooms",
                     cardEyebrow = "RAUMWANDERER",
                     bigValue = "${stats.distinctRoomsCount}",
+                    numericTarget = stats.distinctRoomsCount,
                     unitLabel = "verschiedene Räume · Stammraum ${stats.homeRoom} (${stats.homeRoomCount}×)",
                     headline = "Kilometergeld im Schulhaus",
                     quip = "Dein zweites Zuhause war ganz klar Raum ${stats.homeRoom}.",
@@ -582,6 +597,7 @@ object RecapCalculator {
                     cardId = "streak",
                     cardEyebrow = "LÄNGSTE SERIE",
                     bigValue = "${stats.longestNoCancelStreak}",
+                    numericTarget = stats.longestNoCancelStreak,
                     unitLabel = if (stats.longestNoCancelStreak == 1) "Schultag ohne Ausfall" else "Schultage am Stück ohne Ausfall",
                     headline = "Durchmarsch ohne Lücke",
                     quip = "Keine einzige Stunde geschenkt bekommen — pure Ausdauer.",
