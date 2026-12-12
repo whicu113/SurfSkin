@@ -181,6 +181,26 @@ object PlanParser {
     }
 
     /**
+     * Expands a period string (e.g. "01 07:55 08:40", "3-4 09:45 11:15", "07 Mittagspause")
+     * into individual school period numbers, excluding period 7 (Mittagspause).
+     */
+    fun extractPeriodNumbers(periodRaw: String): List<Int> {
+        val raw = periodRaw.trim()
+        if (raw.isEmpty()) return emptyList()
+        val lower = raw.lowercase()
+        if (lower.contains("mittagspause") || lower == "pause") return emptyList()
+
+        val withoutTimes = TIME_REGEX.replace(raw, " ")
+        val nums = PERIOD_NUM_REGEX.findAll(withoutTimes)
+            .mapNotNull { it.groupValues[1].toIntOrNull() }
+            .filter { it in 1..14 }
+            .toList()
+        val firstNum = nums.firstOrNull() ?: return emptyList()
+        val lastNum = if (nums.size >= 2 && nums.last() > firstNum) nums.last() else firstNum
+        return (firstNum..lastNum).filter { it != 7 }
+    }
+
+    /**
      * Computes when the student actually has to be at school on a day, accounting for cancelled first lessons.
      */
     fun summarizeDayStart(dayLessons: List<Lesson>): SchoolStartSummary? {
@@ -385,6 +405,7 @@ object PlanParser {
                     put("room", l.room)
                     put("status", l.status.name)
                     put("info", l.info)
+                    put("date", l.date)
                 }
             )
         }
@@ -632,7 +653,8 @@ object PlanParser {
                         teacher = "",
                         room = obj.optString("room", ""),
                         status = status,
-                        info = obj.optString("info", "")
+                        info = obj.optString("info", ""),
+                        date = obj.optString("date", "").trim()
                     )
                 )
             }

@@ -13,7 +13,8 @@ data class Lesson(
     val status: LessonStatus,
     val info: String = "",       // Additional info/remark
     val originalTeacher: String = "",
-    val originalRoom: String = ""
+    val originalRoom: String = "",
+    val date: String = ""        // e.g. "07.12.2026" from .timetable-header-date
 )
 
 enum class LessonStatus {

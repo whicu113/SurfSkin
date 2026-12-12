@@ -73,6 +73,7 @@ import com.monkee.iservplan.data.DayWeekStatus
 import com.monkee.iservplan.data.HolidayKind
 import com.monkee.iservplan.data.HolidayPeriod
 import com.monkee.iservplan.data.JsInjector
+import com.monkee.iservplan.data.LessonHistoryStore
 import com.monkee.iservplan.data.PlanParser
 import com.monkee.iservplan.data.PrefsManager
 import com.monkee.iservplan.data.SchoolWeekType
@@ -186,6 +187,14 @@ fun MainScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val lifecycleOwner = LocalLifecycleOwner.current
+
+    val historyStore = remember(context) { LessonHistoryStore(context) }
+
+    LaunchedEffect(courses) {
+        if (courses.isNotEmpty()) {
+            BackgroundSyncManager.syncPeriodicSchedule(context, prefsManager)
+        }
+    }
 
     val updateBreakConfig: (Boolean, List<Lesson>?) -> Unit = { enabled, lessonsOverride ->
         breakNotificationsEnabled = enabled
@@ -672,6 +681,12 @@ fun MainScreen(
                                                 return@post
                                             }
                                             autoNavPending = false
+                                            val recorded = historyStore.recordLessons(parsed, prefsManager)
+                                            val sampleDate = parsed.firstOrNull { it.date.isNotBlank() }?.date.orEmpty()
+                                            Log.i(
+                                                TAG,
+                                                "History sync: entries=${recorded.size}, dated=${parsed.count { it.date.isNotBlank() }}, sampleDate=$sampleDate"
+                                            )
                                             if (parsed != weeklyLessons) {
                                                 weeklyLessons = parsed
                                                 prefsManager.saveWeeklyPlan(parsed, planDate)
