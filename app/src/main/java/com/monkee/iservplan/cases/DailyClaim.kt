@@ -1,6 +1,10 @@
 package com.monkee.iservplan.cases
 
+import java.time.Instant
+import java.time.ZoneId
+import java.time.ZoneOffset
 import java.util.Random
+import org.json.JSONObject
 
 enum class ClaimLockReason {
     COOLDOWN,
@@ -128,14 +132,130 @@ object DailyClaim {
     }
 }
 
+data class BackupPreview(
+    val sourceSchemaVersion: Int,
+    val totalInstances: Int,
+    val uniqueItemCount: Int,
+    val ownedCatalogCount: Int,
+    val totalCatalogCount: Int,
+    val lastDailyClaimEpochMs: Long?,
+    val openTradeCount: Int,
+    val historyCount: Int
+)
+
+sealed class BackupInspectResult {
+    data class Success(
+        val importedData: PlayerData,
+        val preview: BackupPreview
+    ) : BackupInspectResult()
+
+    data class Error(val message: String) : BackupInspectResult()
+}
+
 /**
  * Locker-only backup export/import helpers (never touches PrefsManager / iservplan_prefs).
  */
 object LockerBackup {
+
+    const val BACKUP_REMINDER_INTERVAL_MS: Long = 14L * 24L * 60L * 60L * 1000L
+
+    fun defaultBackupFileName(
+        nowEpochMs: Long,
+        zoneId: ZoneId = ZoneOffset.UTC
+    ): String {
+        val date = Instant.ofEpochMilli(nowEpochMs).atZone(zoneId).toLocalDate()
+        return "surfskin_backup_$date.json"
+    }
+
+    fun shouldShowBackupReminder(
+        nowEpochMs: Long,
+        lastBackupEpochMs: Long?,
+        dismissedUntilEpochMs: Long?
+    ): Boolean {
+        if (dismissedUntilEpochMs != null && dismissedUntilEpochMs > 0L && nowEpochMs < dismissedUntilEpochMs) {
+            return false
+        }
+        if (lastBackupEpochMs == null || lastBackupEpochMs <= 0L) {
+            return true
+        }
+        return (nowEpochMs - lastBackupEpochMs) >= BACKUP_REMINDER_INTERVAL_MS
+    }
+
     fun exportJson(data: PlayerData): String = PlayerDataSerializer.toJson(data)
 
     fun importJson(
         raw: String,
         maxBytes: Int = PlayerDataSerializer.MAX_JSON_BYTES
     ): LockerParseResult = PlayerDataSerializer.fromJson(raw, maxBytes)
+
+    fun inspectBackupJson(
+        raw: String,
+        maxBytes: Int = PlayerDataSerializer.MAX_JSON_BYTES,
+        catalog: List<ItemDef> = ItemCatalog.ITEMS
+    ): BackupInspectResult {
+        val parsed = PlayerDataSerializer.fromJson(raw, maxBytes)
+        if (parsed is LockerParseResult.Error) {
+            return BackupInspectResult.Error(parsed.message)
+        }
+        val sourceVersion = try {
+            JSONObject(raw).optInt("schemaVersion", PlayerData.CURRENT_SCHEMA_VERSION)
+        } catch (_: Exception) {
+            PlayerData.CURRENT_SCHEMA_VERSION
+        }
+        val data = (parsed as LockerParseResult.Success).data
+        val preview = computePreview(data, sourceVersion, catalog)
+        return BackupInspectResult.Success(importedData = data, preview = preview)
+    }
+
+    fun computePreview(
+        data: PlayerData,
+        sourceSchemaVersion: Int = data.schemaVersion,
+        catalog: List<ItemDef> = ItemCatalog.ITEMS
+    ): BackupPreview {
+        val uniqueOwnedIds = data.instances.asSequence().map { it.itemId }.toHashSet()
+        val catalogIds = catalog.asSequence().map { it.id }.toHashSet()
+        val ownedCatalogCount = uniqueOwnedIds.count { it in catalogIds }
+        return BackupPreview(
+            sourceSchemaVersion = sourceSchemaVersion,
+            totalInstances = data.instances.size,
+            uniqueItemCount = uniqueOwnedIds.size,
+            ownedCatalogCount = ownedCatalogCount,
+            totalCatalogCount = catalog.size,
+            lastDailyClaimEpochMs = data.lastDailyClaimEpochMs,
+            openTradeCount = data.openTrades.size,
+            historyCount = data.tradeHistory.size
+        )
+    }
+
+    /**
+     * Prepares the restored [PlayerData] snapshot:
+     * - Drops all open trades (`SECURE` and `QUICK`) and clears `reservedByTradeId` on all instances.
+     * - Unions `processedTradeIds` with [current] (bounded) to preserve replay protection.
+     * - Keeps the LATER `lastDailyClaimEpochMs` between [current] and [imported] so backups cannot bypass the 24h lock.
+     * - Uses `tradeHistory` and `instances` (including any debug items) from [imported].
+     */
+    fun prepareRestore(
+        current: PlayerData,
+        imported: PlayerData
+    ): PlayerData {
+        val unlockedInstances = imported.instances.map { inst ->
+            if (inst.reservedByTradeId == null) inst else inst.copy(reservedByTradeId = null)
+        }
+        val mergedProcessed = PlayerDataSerializer.boundProcessedTradeIds(
+            current.processedTradeIds + imported.processedTradeIds
+        )
+        val mergedClaim = when {
+            current.lastDailyClaimEpochMs == null -> imported.lastDailyClaimEpochMs
+            imported.lastDailyClaimEpochMs == null -> current.lastDailyClaimEpochMs
+            else -> maxOf(current.lastDailyClaimEpochMs, imported.lastDailyClaimEpochMs)
+        }
+        return imported.copy(
+            schemaVersion = PlayerData.CURRENT_SCHEMA_VERSION,
+            instances = unlockedInstances,
+            lastDailyClaimEpochMs = mergedClaim,
+            pendingReveal = null,
+            openTrades = emptyList(),
+            processedTradeIds = mergedProcessed
+        )
+    }
 }

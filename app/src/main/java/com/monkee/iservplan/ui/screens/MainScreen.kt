@@ -63,6 +63,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.monkee.iservplan.alarm.BackgroundSyncManager
 import com.monkee.iservplan.alarm.SchoolAlarmScheduler
 import com.monkee.iservplan.cases.ItemCatalog
+import com.monkee.iservplan.cases.LockerBackup
 import com.monkee.iservplan.cases.Rarity
 import com.monkee.iservplan.cases.TradeScreenRoute
 import com.monkee.iservplan.cases.android.CaseViewModel
@@ -139,6 +140,8 @@ fun MainScreen(
     val currentOriginalIservMode by rememberUpdatedState(originalIservMode)
     val caseUiState by caseViewModel.uiState.collectAsState()
     var activeTradeRoute by remember { mutableStateOf<TradeScreenRoute?>(null) }
+    var showBackupOverlay by remember { mutableStateOf(false) }
+    var backupReminderRefreshTick by remember { mutableIntStateOf(0) }
     var memeSubreddits by remember { mutableStateOf(prefsManager.memeSubreddits) }
     var wednesdayAbConfig by remember { mutableStateOf(prefsManager.wednesdayAbConfig) }
     var holidays by remember { mutableStateOf(prefsManager.holidays) }
@@ -827,10 +830,28 @@ fun MainScreen(
                             .background(MaterialTheme.colorScheme.background)
                     )
                 } else if (!originalIservMode && viewMode == VIEW_MODE_INVENTORY && !isAuthPage) {
+                    val showBackupReminder = remember(
+                        backupReminderRefreshTick,
+                        caseUiState.data.instances.size
+                    ) {
+                        caseUiState.data.instances.isNotEmpty() &&
+                            LockerBackup.shouldShowBackupReminder(
+                                nowEpochMs = System.currentTimeMillis(),
+                                lastBackupEpochMs = prefsManager.lastLockerBackupEpochMs,
+                                dismissedUntilEpochMs = prefsManager.backupReminderDismissedUntilMs
+                            )
+                    }
                     InventoryScreen(
                         caseViewModel = caseViewModel,
                         soundEvents = caseSoundEvents,
                         onOpenTrade = { route -> activeTradeRoute = route },
+                        onOpenBackup = { showBackupOverlay = true },
+                        showBackupReminder = showBackupReminder,
+                        onDismissBackupReminder = {
+                            prefsManager.backupReminderDismissedUntilMs =
+                                System.currentTimeMillis() + LockerBackup.BACKUP_REMINDER_INTERVAL_MS
+                            backupReminderRefreshTick++
+                        },
                         modifier = Modifier.fillMaxSize()
                     )
                 } else if (!originalIservMode && viewMode == VIEW_MODE_COLLECTION && !isAuthPage) {
@@ -962,6 +983,17 @@ fun MainScreen(
             caseViewModel = caseViewModel,
             initialRoute = tradeRouteToShow,
             onClose = { activeTradeRoute = null }
+        )
+    }
+
+    if (!originalIservMode && showBackupOverlay) {
+        BackupOverlay(
+            caseViewModel = caseViewModel,
+            prefsManager = prefsManager,
+            onClose = {
+                showBackupOverlay = false
+                backupReminderRefreshTick++
+            }
         )
     }
 

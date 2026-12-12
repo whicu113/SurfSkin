@@ -133,6 +133,14 @@ class PrefsManager(context: Context) {
         get() = CaseSoundLogic.clampVolume(prefs.getFloat(KEY_CASE_SOUND_VOLUME, DEFAULT_CASE_SOUND_VOLUME))
         set(value) = prefs.edit().putFloat(KEY_CASE_SOUND_VOLUME, CaseSoundLogic.clampVolume(value)).apply()
 
+    var lastLockerBackupEpochMs: Long
+        get() = prefs.getLong(KEY_LAST_LOCKER_BACKUP_MS, 0L)
+        set(value) = prefs.edit().putLong(KEY_LAST_LOCKER_BACKUP_MS, value.coerceAtLeast(0L)).apply()
+
+    var backupReminderDismissedUntilMs: Long
+        get() = prefs.getLong(KEY_BACKUP_REMINDER_DISMISSED_UNTIL_MS, 0L)
+        set(value) = prefs.edit().putLong(KEY_BACKUP_REMINDER_DISMISSED_UNTIL_MS, value.coerceAtLeast(0L)).apply()
+
     var memeSubreddits: List<String>
         get() {
             val raw = prefs.getString(KEY_MEME_SUBREDDITS, null) ?: return DEFAULT_MEME_SUBREDDITS
@@ -274,6 +282,8 @@ class PrefsManager(context: Context) {
         private const val KEY_CASE_SOUND_ENABLED = "case_sound_enabled"
         private const val KEY_CASE_SOUND_VOLUME = "case_sound_volume"
         const val DEFAULT_CASE_SOUND_VOLUME = 0.8f
+        private const val KEY_LAST_LOCKER_BACKUP_MS = "case_last_locker_backup_ms"
+        private const val KEY_BACKUP_REMINDER_DISMISSED_UNTIL_MS = "case_backup_reminder_dismissed_until_ms"
         private const val KEY_MEME_SUBREDDITS = "meme_subreddits"
         private const val KEY_WED_AB_ENABLED = "wednesday_ab_enabled"
         private const val KEY_WED_AB_WEEK_A = "wednesday_ab_week_a"

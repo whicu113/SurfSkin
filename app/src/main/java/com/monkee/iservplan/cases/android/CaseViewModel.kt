@@ -35,6 +35,7 @@ class CaseViewModel(
 
     private val claiming = AtomicBoolean(false)
     private val trading = AtomicBoolean(false)
+    private val backingUp = AtomicBoolean(false)
     private val secureRandom = SecureRandom()
     private var debugUnlimitedEnabled = false
     private var debugForcedRarity: Rarity? = null
@@ -273,6 +274,62 @@ class CaseViewModel(
         publish(cleaned, nowEpochMs, isClaiming = _uiState.value.isClaiming)
     }
 
+    suspend fun exportBackupJson(nowEpochMs: Long = System.currentTimeMillis()): Result<String>? {
+        if (!backingUp.compareAndSet(false, true)) return null
+        publish(
+            _uiState.value.data,
+            nowEpochMs,
+            isClaiming = _uiState.value.isClaiming,
+            isTrading = _uiState.value.isTrading,
+            isBackingUp = true
+        )
+        return try {
+            Result.success(repository.exportLockerJson())
+        } catch (e: Exception) {
+            Result.failure(e)
+        } finally {
+            backingUp.set(false)
+            publish(
+                _uiState.value.data,
+                nowEpochMs,
+                isClaiming = _uiState.value.isClaiming,
+                isTrading = _uiState.value.isTrading,
+                isBackingUp = false
+            )
+        }
+    }
+
+    suspend fun restoreBackup(
+        imported: PlayerData,
+        nowEpochMs: Long = System.currentTimeMillis()
+    ): RestoreRepoResult? {
+        if (!backingUp.compareAndSet(false, true)) return null
+        publish(
+            _uiState.value.data,
+            nowEpochMs,
+            isClaiming = _uiState.value.isClaiming,
+            isTrading = _uiState.value.isTrading,
+            isBackingUp = true
+        )
+        return try {
+            val res = repository.restoreLockerBackup(imported, nowEpochMs)
+            val nextData = when (res) {
+                is RestoreRepoResult.Success -> res.updatedData
+                is RestoreRepoResult.Error -> res.currentData
+            }
+            publish(
+                nextData,
+                nowEpochMs,
+                isClaiming = _uiState.value.isClaiming,
+                isTrading = _uiState.value.isTrading,
+                isBackingUp = false
+            )
+            res
+        } finally {
+            backingUp.set(false)
+        }
+    }
+
     private suspend fun <T> runGuardedTrade(
         nowEpochMs: Long,
         mutate: (PlayerData) -> TradeResult<T>
@@ -297,7 +354,8 @@ class CaseViewModel(
         data: PlayerData,
         nowEpochMs: Long,
         isClaiming: Boolean,
-        isTrading: Boolean = false
+        isTrading: Boolean = false,
+        isBackingUp: Boolean = false
     ) {
         val remaining = DailyClaim.remainingCooldownMs(nowEpochMs, data)
         val pending = data.pendingReveal?.let { id ->
@@ -310,6 +368,7 @@ class CaseViewModel(
             pendingReveal = pending,
             isClaiming = isClaiming,
             isTrading = isTrading,
+            isBackingUp = isBackingUp,
             debugUnlimitedMode = repository.isDebuggable && debugUnlimitedEnabled,
             debugForcedRarity = if (repository.isDebuggable) debugForcedRarity else null,
             simulatedPartnerData = if (repository.isDebuggable) simulatedPartnerData else null

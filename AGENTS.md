@@ -130,5 +130,6 @@ app/src/main/
 
 ---
 
-## 6. Planned Feature Expansion: Case Opening, Inventory, Collection & QR Trading
-- See [docs/CASE_SYSTEM_PLAN.md](docs/CASE_SYSTEM_PLAN.md) for the Session 1 architecture analysis, storage recommendation (`AtomicFile` JSON), native Android adaptations, ZXing + CameraX dependency plan, animation/sound architecture, RETROFLESHED license check, QR trading protocol, and the 11-step phased implementation plan (target branch: `feat/case-system` from `main`).
+## 6. Implemented Case Opening, Inventory, Collection, QR Trading & Backup System
+- See [docs/CASE_SYSTEM.md](docs/CASE_SYSTEM.md) for the complete architecture, Schema 1–4 migrations (`filesDir/surfskin_case_v1.json` + `.bak` + `filesDir/locker_backups/`), `SECURE` (4-scan) and `QUICK` (2-scan) QR trading protocols, backup/restore merge rules, and honest security limitations.
+- See [docs/CASE_SYSTEM_PLAN.md](docs/CASE_SYSTEM_PLAN.md) for the original phased integration plan (`feat/case-system`).

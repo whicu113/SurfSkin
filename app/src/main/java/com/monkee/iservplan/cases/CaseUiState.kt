@@ -7,6 +7,7 @@ data class CaseUiState(
     val pendingReveal: ItemInstance? = null,
     val isClaiming: Boolean = false,
     val isTrading: Boolean = false,
+    val isBackingUp: Boolean = false,
     val debugUnlimitedMode: Boolean = false,
     val debugForcedRarity: Rarity? = null,
     val simulatedPartnerData: PlayerData? = null

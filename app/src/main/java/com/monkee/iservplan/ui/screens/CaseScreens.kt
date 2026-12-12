@@ -30,8 +30,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.CardGiftcard
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Inventory2
@@ -231,6 +233,9 @@ fun InventoryScreen(
     caseViewModel: CaseViewModel,
     soundEvents: CaseSoundEvents = NoOpCaseSoundEvents,
     onOpenTrade: (TradeScreenRoute) -> Unit = {},
+    onOpenBackup: () -> Unit = {},
+    showBackupReminder: Boolean = false,
+    onDismissBackupReminder: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val uiState by caseViewModel.uiState.collectAsState()
@@ -279,6 +284,48 @@ fun InventoryScreen(
             horizontalArrangement = Arrangement.spacedBy(AppSpacing.sm),
             verticalArrangement = Arrangement.spacedBy(AppSpacing.sm)
         ) {
+            if (showBackupReminder) {
+                item(span = { GridItemSpan(maxLineSpan) }, key = "backup_reminder_banner") {
+                    Surface(
+                        shape = RoundedCornerShape(AppRadius.md),
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        border = BorderStroke(AppSizes.borderThin, MaterialTheme.colorScheme.outlineVariant)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = AppSpacing.md, vertical = AppSpacing.sm),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(AppSpacing.sm)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Backup,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.size(AppSizes.iconMedium)
+                            )
+                            Text(
+                                text = "Inventar lokal sichern? Seit über 14 Tagen keine Sicherung erstellt.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.weight(1f)
+                            )
+                            TextButton(onClick = onOpenBackup) {
+                                Text("Sichern")
+                            }
+                            androidx.compose.material3.IconButton(onClick = onDismissBackupReminder) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "Hinweis ausblenden",
+                                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    modifier = Modifier.size(AppSizes.iconSmall)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             item(span = { GridItemSpan(maxLineSpan) }, key = "daily_case_card") {
                 DailyCaseCard(
                     canClaim = canClaimNow,
@@ -317,6 +364,10 @@ fun InventoryScreen(
                     onOpenHistory = {
                         soundEvents.onButtonClick()
                         onOpenTrade(TradeScreenRoute.TradeHistory)
+                    },
+                    onOpenBackup = {
+                        soundEvents.onButtonClick()
+                        onOpenBackup()
                     }
                 )
             }
@@ -575,7 +626,8 @@ private fun TradeActionBar(
     onOpenHub: () -> Unit,
     onCreateOffer: () -> Unit,
     onScanOffer: () -> Unit,
-    onOpenHistory: () -> Unit
+    onOpenHistory: () -> Unit,
+    onOpenBackup: () -> Unit
 ) {
     Card(
         shape = RoundedCornerShape(AppRadius.lg),
@@ -627,6 +679,14 @@ private fun TradeActionBar(
                     Icon(Icons.Rounded.History, contentDescription = null, modifier = Modifier.size(AppSizes.iconSmall))
                     Spacer(modifier = Modifier.width(AppSpacing.xs))
                     Text("Tauschverlauf")
+                }
+                OutlinedButton(
+                    onClick = onOpenBackup,
+                    shape = RoundedCornerShape(AppRadius.md)
+                ) {
+                    Icon(Icons.Rounded.Backup, contentDescription = null, modifier = Modifier.size(AppSizes.iconSmall))
+                    Spacer(modifier = Modifier.width(AppSpacing.xs))
+                    Text("Sicherung")
                 }
             }
         }

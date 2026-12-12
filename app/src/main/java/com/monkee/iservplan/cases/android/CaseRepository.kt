@@ -189,6 +189,55 @@ class CaseRepository(context: Context) {
         }
     }
 
+    suspend fun restoreLockerBackup(
+        imported: PlayerData,
+        nowEpochMs: Long = System.currentTimeMillis()
+    ): RestoreRepoResult = writeMutex.withLock {
+        withContext(Dispatchers.IO) {
+            val current = loadUnlocked()
+            val safetyName = try {
+                createPreRestoreSafetyBackup(current, nowEpochMs)
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to create pre-restore safety backup: ${e.message}")
+                return@withContext RestoreRepoResult.Error(
+                    message = "Sicherheitskopie konnte nicht angelegt werden (${e.localizedMessage ?: "I/O-Fehler"}). Wiederherstellung abgebrochen.",
+                    currentData = current
+                )
+            }
+
+            val merged = LockerBackup.prepareRestore(current, imported)
+            return@withContext try {
+                saveUnlocked(merged)
+                RestoreRepoResult.Success(
+                    updatedData = merged,
+                    safetyBackupFileName = safetyName
+                )
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to persist restored locker: ${e.message}")
+                RestoreRepoResult.Error(
+                    message = "Wiederherstellen fehlgeschlagen (${e.localizedMessage ?: "I/O-Fehler"}). Der bisherige Stand blieb unverändert.",
+                    currentData = current
+                )
+            }
+        }
+    }
+
+    private fun createPreRestoreSafetyBackup(current: PlayerData, nowEpochMs: Long): String {
+        val dir = File(filesDir, SAFETY_BACKUP_DIR)
+        if (!dir.exists() && !dir.mkdirs()) {
+            throw IOException("Backup-Verzeichnis konnte nicht erstellt werden.")
+        }
+        val target = File(dir, "pre_restore_${nowEpochMs}.json")
+        writeAtomic(target, LockerBackup.exportJson(current))
+        val existing = dir.listFiles { f -> f.isFile && f.name.endsWith(".json") }
+            ?.sortedByDescending { it.name }
+            .orEmpty()
+        existing.drop(MAX_SAFETY_BACKUPS).forEach { old ->
+            old.delete()
+        }
+        return "$SAFETY_BACKUP_DIR/${target.name}"
+    }
+
     private fun loadUnlocked(): PlayerData {
         if (mainFile.exists()) {
             when (val mainParsed = readAndParse(mainFile)) {
@@ -258,7 +307,21 @@ class CaseRepository(context: Context) {
         private const val TAG = "CaseRepository"
         const val MAIN_FILE_NAME = "surfskin_case_v1.json"
         const val BACKUP_FILE_NAME = "surfskin_case_v1.json.bak"
+        const val SAFETY_BACKUP_DIR = "locker_backups"
+        const val MAX_SAFETY_BACKUPS = 2
     }
+}
+
+sealed class RestoreRepoResult {
+    data class Success(
+        val updatedData: PlayerData,
+        val safetyBackupFileName: String
+    ) : RestoreRepoResult()
+
+    data class Error(
+        val message: String,
+        val currentData: PlayerData
+    ) : RestoreRepoResult()
 }
 
 sealed class TradeRepoResult<out T> {
