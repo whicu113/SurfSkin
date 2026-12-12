@@ -139,7 +139,36 @@ object JsInjector {
                 return parts.join('').replace(/\s+/g, ' ').trim();
             }
 
-            /* ── CSS Styles ────────────────────────────────────────────────────── */
+            function getCleanTextExcluding(el, ignoreEl) {
+                if (!el) return '';
+                if (!ignoreEl) return getCleanText(el);
+                var parts = [];
+                function walk(node) {
+                    if (!node || node === ignoreEl) return;
+                    if (node.nodeType === 3) {
+                        var t = node.nodeValue;
+                        if (t) parts.push(t);
+                    } else if (node.nodeType === 1) {
+                        var tag = node.tagName;
+                        if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'NOSCRIPT') return;
+                        if (node.classList && node.classList.contains('isp-badge')) return;
+                        if (tag === 'BR' || tag === 'HR') {
+                            parts.push(' ');
+                            return;
+                        }
+                        var isInlineSep = (tag === 'SPAN' || tag === 'DIV' || tag === 'P' ||
+                                           tag === 'TD' || tag === 'TH' || tag === 'LI' ||
+                                           tag === 'A' || tag === 'B' || tag === 'STRONG');
+                        if (isInlineSep) parts.push(' ');
+                        for (var i = 0; i < node.childNodes.length; i++) {
+                            walk(node.childNodes[i]);
+                        }
+                        if (isInlineSep) parts.push(' ');
+                    }
+                }
+                walk(el);
+                return parts.join('').replace(/\s+/g, ' ').trim();
+            }
             function buildCssString(darkMode, hideNav, isPlanPage) {
                 var css = `
                     .isp-hide { display: none !important; }
@@ -713,18 +742,92 @@ object JsInjector {
                 }
             }
 
+            function findMatchingUserCourses(el, cleanText) {
+                var courses = STATE.config.courses;
+                var matched = [];
+                if (!courses || courses.length === 0 || !el) return matched;
+
+                var cardTeacher = extractTeacherFromElement(el);
+                var subTexts = [];
+                try {
+                    if (el.querySelectorAll) {
+                        var subEls = el.querySelectorAll('.subject, .substitutionSubject');
+                        for (var i = 0; i < subEls.length; i++) {
+                            var st = getCleanText(subEls[i]);
+                            if (st) subTexts.push(st);
+                        }
+                    }
+                } catch (e) {}
+                var candidates = subTexts.length > 0 ? subTexts : [cleanText || getCleanText(el)];
+
+                courses.forEach(function(course) {
+                    var parsed = parseUserCourseEntry(course);
+                    if (!parsed.subjectPart) return;
+                    var hit = false;
+                    for (var ci = 0; ci < candidates.length && !hit; ci++) {
+                        var tokens = tokenizeCandidateText(candidates[ci]);
+                        for (var ti = 0; ti < tokens.length; ti++) {
+                            if (checkSubjectMatch(tokens[ti], parsed.subjectPart)) {
+                                if (parsed.teacherPart) {
+                                    var wantT = parsed.teacherPart.toLowerCase();
+                                    var actualT = (cardTeacher || '').toLowerCase();
+                                    if (actualT && actualT !== wantT && actualT.indexOf(wantT) === -1) {
+                                        continue;
+                                    }
+                                }
+                                hit = true;
+                                break;
+                            }
+                        }
+                    }
+                    if (hit) matched.push(course);
+                });
+                return matched;
+            }
+
+            function getSameCourseReplacement(el) {
+                try {
+                    if (!el || !el.querySelector) return null;
+                    var changeWrap = el.querySelector('.change-wrapper');
+                    var legacyWrap = el.querySelector('.legacy-wrapper');
+                    if (!changeWrap || !legacyWrap) return null;
+
+                    var changeMatches = findMatchingUserCourses(changeWrap, getCleanText(changeWrap));
+                    if (changeMatches.length === 0) return null;
+                    var legacyMatches = findMatchingUserCourses(legacyWrap, getCleanText(legacyWrap));
+                    if (legacyMatches.length === 0) return null;
+
+                    for (var i = 0; i < changeMatches.length; i++) {
+                        if (legacyMatches.indexOf(changeMatches[i]) !== -1) {
+                            return { changeWrap: changeWrap, legacyWrap: legacyWrap };
+                        }
+                    }
+                } catch (e) {}
+                return null;
+            }
+
             /* ── Status Detector ───────────────────────────────────────────────── */
-            function hasLineThrough(el) {
+            function hasLineThrough(el, ignoreEl) {
                 try {
                     if (!el) return false;
-                    if (el.querySelector && el.querySelector('s, del, strike')) return true;
+                    if (ignoreEl && (el === ignoreEl || (ignoreEl.contains && ignoreEl.contains(el)))) {
+                        return false;
+                    }
+                    if (!ignoreEl && el.querySelector && el.querySelector('s, del, strike')) return true;
                     var st = window.getComputedStyle(el);
                     if (st && st.textDecorationLine && st.textDecorationLine.indexOf('line-through') !== -1) {
                         return true;
                     }
                     var children = el.querySelectorAll ? el.querySelectorAll('*') : [];
-                    for (var i = 0; i < Math.min(children.length, 15); i++) {
-                        var cst = window.getComputedStyle(children[i]);
+                    for (var i = 0; i < Math.min(children.length, 30); i++) {
+                        var child = children[i];
+                        if (ignoreEl && (child === ignoreEl || (ignoreEl.contains && ignoreEl.contains(child)))) {
+                            continue;
+                        }
+                        if (child.tagName === 'S' || child.tagName === 'DEL' || child.tagName === 'STRIKE') {
+                            return true;
+                        }
+                        var cst = window.getComputedStyle(child);
                         if (cst && cst.textDecorationLine && cst.textDecorationLine.indexOf('line-through') !== -1) {
                             return true;
                         }
@@ -733,16 +836,39 @@ object JsInjector {
                 return false;
             }
 
-            function getStatus(el, cleanText) {
-                var text = (cleanText || getCleanText(el)).toLowerCase();
+            function isPureRaumvertretung(el) {
+                try {
+                    if (!el || !el.querySelector) return false;
+                    var ctEl = el.querySelector('.changetype');
+                    if (!ctEl) return false;
+                    var ct = getCleanText(ctEl).toLowerCase().trim();
+                    if (!/\braumvertretung\b/.test(ct)) return false;
+                    var rest = ct.replace(/\braumvertretung\b/g, '').replace(/\bneu\b/g, '').replace(/[,;\s]+/g, '');
+                    return rest === '';
+                } catch (e) {}
+                return false;
+            }
+
+            function getStatus(el, cleanText, replacement) {
+                var ignoreEl = replacement ? replacement.legacyWrap : null;
+                var text = (ignoreEl ? getCleanTextExcluding(el, ignoreEl) : (cleanText || getCleanText(el))).toLowerCase();
                 var cls = (el && typeof el.className === 'string') ? el.className.toLowerCase() : '';
 
-                if (cls.indexOf('cancel') !== -1 || cls.indexOf('entfall') !== -1 || cls.indexOf('ausfall') !== -1 || hasLineThrough(el)) {
+                if (cls.indexOf('cancel') !== -1 || cls.indexOf('entfall') !== -1 || cls.indexOf('ausfall') !== -1 || hasLineThrough(el, ignoreEl)) {
                     return 'cancelled';
                 }
 
                 for (var i = 0; i < CANCEL_KW.length; i++) {
                     if (text.indexOf(CANCEL_KW[i]) !== -1) return 'cancelled';
+                }
+                if (replacement && isPureRaumvertretung(el)) {
+                    for (var e0 = 0; e0 < EVA_KW.length; e0++) {
+                        if (text.indexOf(EVA_KW[e0]) !== -1) return 'eva';
+                    }
+                    for (var v0 = 0; v0 < SHIFT_KW.length; v0++) {
+                        if (text.indexOf(SHIFT_KW[v0]) !== -1) return 'shifted';
+                    }
+                    return 'normal';
                 }
                 for (var s = 0; s < SUBST_KW.length; s++) {
                     if (text.indexOf(SUBST_KW[s]) !== -1) return 'substitution';
@@ -755,6 +881,9 @@ object JsInjector {
                 }
                 for (var v = 0; v < SHIFT_KW.length; v++) {
                     if (text.indexOf(SHIFT_KW[v]) !== -1) return 'shifted';
+                }
+                if (replacement) {
+                    return 'substitution';
                 }
                 return 'normal';
             }
@@ -1334,7 +1463,14 @@ object JsInjector {
                                             if (itemMatchesUserCourses(item, itemText)) {
                                                 cellHasMatch = true;
                                                 tblMatchedHere++;
-                                                var st = getStatus(item, itemText);
+                                                var repl = getSameCourseReplacement(item);
+                                                var st = getStatus(item, itemText, repl);
+                                                var displayText = repl
+                                                    ? (st === 'normal' ? getCleanText(repl.changeWrap) : getCleanTextExcluding(item, repl.legacyWrap))
+                                                    : itemText;
+                                                var displayRoom = repl
+                                                    ? extractRoomFromElement(repl.changeWrap, getCleanText(repl.changeWrap))
+                                                    : extractRoomFromElement(item, itemText);
                                                 markVisibleMatch(item, st);
                                                 addStatusBadge(item, st);
 
@@ -1346,10 +1482,10 @@ object JsInjector {
                                                     weeklyLessons.push({
                                                         day: dayName,
                                                         period: cellPeriodLabel || String(rowIdx),
-                                                        course: extractMatchedCourseName(itemText),
-                                                        room: extractRoomFromElement(item, itemText),
+                                                        course: extractMatchedCourseName(displayText),
+                                                        room: displayRoom,
                                                         status: st.toUpperCase(),
-                                                        info: itemText
+                                                        info: displayText
                                                     });
                                                 }
                                             } else {
@@ -1373,7 +1509,14 @@ object JsInjector {
                                     } else {
                                         if (itemMatchesUserCourses(td, tdText)) {
                                             tblMatchedHere++;
-                                            var st2 = getStatus(td, tdText);
+                                            var repl2 = getSameCourseReplacement(td);
+                                            var st2 = getStatus(td, tdText, repl2);
+                                            var displayText2 = repl2
+                                                ? (st2 === 'normal' ? getCleanText(repl2.changeWrap) : getCleanTextExcluding(td, repl2.legacyWrap))
+                                                : tdText;
+                                            var displayRoom2 = repl2
+                                                ? extractRoomFromElement(repl2.changeWrap, getCleanText(repl2.changeWrap))
+                                                : extractRoomFromElement(td, tdText);
                                             markVisibleMatch(td, st2);
                                             addStatusBadge(td, st2);
                                             if (!tblHidden) {
@@ -1384,10 +1527,10 @@ object JsInjector {
                                                 weeklyLessons.push({
                                                     day: dayName,
                                                     period: cellPeriodLabel || String(rowIdx),
-                                                    course: extractMatchedCourseName(tdText),
-                                                    room: extractRoomFromElement(td, tdText),
+                                                    course: extractMatchedCourseName(displayText2),
+                                                    room: displayRoom2,
                                                     status: st2.toUpperCase(),
-                                                    info: tdText
+                                                    info: displayText2
                                                 });
                                             }
                                         } else {
