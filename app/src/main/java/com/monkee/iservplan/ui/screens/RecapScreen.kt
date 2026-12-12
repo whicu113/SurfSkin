@@ -110,7 +110,7 @@ import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
-private const val STORY_DURATION_MS = 6000L
+private const val STORY_DURATION_MS = 9500L
 
 @Composable
 fun RecapFullScreenOverlay(
@@ -191,7 +191,7 @@ fun RecapFullScreenOverlay(
             .background(Brush.verticalGradient(colors = listOf(bgStart, bgEnd)))
             .statusBarsPadding()
             .navigationBarsPadding()
-            .pointerInput(cards.size) {
+            .pointerInput(stats) {
                 detectTapGestures(
                     onPress = {
                         isPaused = true
@@ -200,6 +200,9 @@ fun RecapFullScreenOverlay(
                         } finally {
                             isPaused = false
                         }
+                    },
+                    onLongPress = {
+                        // Long press only pauses; do not advance on release
                     },
                     onTap = { offset ->
                         if (offset.x < size.width * 0.30f) {
@@ -417,7 +420,7 @@ private fun IntroCardContent(
     coverageText: String,
     animationsDisabled: Boolean
 ) {
-    val progress = rememberCardProgress(card.id, durationMs = 1100, animationsDisabled = animationsDisabled)
+    val progress = rememberCardProgress(card.id, durationMs = 1700, animationsDisabled = animationsDisabled)
     val showEyebrow = animationsDisabled || progress > 0.05f
     val showTitle = animationsDisabled || progress > 0.20f
     val showSub = animationsDisabled || progress > 0.45f
@@ -510,7 +513,7 @@ private fun StatHighlightContent(
     animationsDisabled: Boolean
 ) {
     val context = LocalContext.current
-    val animProgress = rememberCardProgress(card.cardId, durationMs = 1050, animationsDisabled = animationsDisabled)
+    val animProgress = rememberCardProgress(card.cardId, durationMs = 1650, animationsDisabled = animationsDisabled)
 
     // Count-up with FastOutSlowInEasing (slower at the end) + subtle haptic tick at completion
     val easedCountProgress = remember(animProgress) { FastOutSlowInEasing.transform(animProgress) }
@@ -523,7 +526,7 @@ private fun StatHighlightContent(
 
     LaunchedEffect(card.cardId, animationsDisabled) {
         if (!animationsDisabled && card.numericTarget != null) {
-            delay(1020L)
+            delay(1600L)
             triggerShortVibration(context)
         }
     }
@@ -988,21 +991,21 @@ private fun SchoolTypeContent(
     LaunchedEffect(stats, animationsDisabled) {
         if (!animationsDisabled) {
             revealed = false
-            delay(900L)
+            delay(1300L)
             revealed = true
         }
     }
 
     val rotationY by animateFloatAsState(
         targetValue = if (revealed) 0f else 180f,
-        animationSpec = tween(durationMillis = if (animationsDisabled) 0 else 650, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = if (animationsDisabled) 0 else 900, easing = FastOutSlowInEasing),
         label = "SchoolTypeFlip"
     )
     val sheenProgress = remember { Animatable(0f) }
     LaunchedEffect(revealed, animationsDisabled) {
         if (revealed && !animationsDisabled) {
             sheenProgress.snapTo(0f)
-            sheenProgress.animateTo(1f, animationSpec = tween(800, easing = LinearEasing))
+            sheenProgress.animateTo(1f, animationSpec = tween(1100, easing = LinearEasing))
         }
     }
 
@@ -1128,7 +1131,7 @@ private fun SummaryShareContent(
     animationsDisabled: Boolean,
     onShareClick: () -> Unit
 ) {
-    val progress = rememberCardProgress("summary_share", durationMs = 1200, animationsDisabled = animationsDisabled)
+    val progress = rememberCardProgress("summary_share", durationMs = 1800, animationsDisabled = animationsDisabled)
     val showRow1 = animationsDisabled || progress >= 0.18f
     val showRow2 = animationsDisabled || progress >= 0.42f
     val showRow3 = animationsDisabled || progress >= 0.66f
