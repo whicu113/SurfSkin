@@ -19,6 +19,7 @@ Android app (`com.monkee.iservplan`) providing a personalized timetable viewer, 
 - **IServ WebView:** Skinned live IServ timetable using CSP-safe `adoptedStyleSheets` injection.
 - **Smart School Alarm & Break Reminders:** Exact `AlarmManager.setAlarmClock` wake-up alarms based on your actual first non-cancelled lesson, 22:00 evening confirmation, pre-alarm morning sync, and opt-in break notifications.
 - **Feed (`DoomscrollFeed`):** Endless German Wikipedia summary feed (`MediaWiki Action API` batch requests).
+- **SurfSkin Case Opening, Inventory, Collection, QR Trading & Backup:** Local-only collectible system (`Inventar` & `Sammlung` tabs) with 24h Daily Case, synthesized WAV sound effects, offline QR trading (`SECURE` 4-scan & `QUICK` 2-scan), and locker-only JSON backup/restore. See [docs/CASE_SYSTEM.md](docs/CASE_SYSTEM.md) for details and honest limitations.
 - **Developer Options:** Accessible via Settings (`Einstellungen` → `Developer Options`):
   - Toggle **Reddit-Memes im Feed** (off by default on fresh installs).
   - Add/remove custom subreddits (pre-selected defaults: `r/wholesomememes`, `r/memes`). Uses `old.reddit.com` with automatic fallback to `meme-api.com`.

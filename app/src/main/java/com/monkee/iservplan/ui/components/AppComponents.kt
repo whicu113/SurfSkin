@@ -9,7 +9,9 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
@@ -92,9 +94,11 @@ fun AppSegmentedSwitch(
         color = MaterialTheme.colorScheme.surfaceVariant,
         border = BorderStroke(AppSizes.borderThin, MaterialTheme.colorScheme.outline)
     ) {
+        val scrollable = options.size > 3
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .then(if (scrollable) Modifier.horizontalScroll(rememberScrollState()) else Modifier)
                 .padding(3.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
@@ -112,8 +116,7 @@ fun AppSegmentedSwitch(
                 )
 
                 Surface(
-                    modifier = Modifier
-                        .weight(1f)
+                    modifier = (if (scrollable) Modifier else Modifier.weight(1f))
                         .clip(RoundedCornerShape(AppRadius.sm))
                         .clickable(
                             role = Role.Tab,
@@ -126,8 +129,8 @@ fun AppSegmentedSwitch(
                 ) {
                     Row(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 8.dp, horizontal = 8.dp),
+                            .then(if (scrollable) Modifier else Modifier.fillMaxWidth())
+                            .padding(vertical = 8.dp, horizontal = if (scrollable) 12.dp else 8.dp),
                         horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically
                     ) {

@@ -2,6 +2,8 @@ package com.monkee.iservplan.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.provider.Settings
+import com.monkee.iservplan.cases.CaseSoundLogic
 import com.monkee.iservplan.model.CourseSuggestion
 import com.monkee.iservplan.model.Lesson
 import com.monkee.iservplan.model.WednesdayAbConfig
@@ -11,6 +13,7 @@ import com.monkee.iservplan.model.WednesdayAbConfig
  */
 class PrefsManager(context: Context) {
 
+    private val appContext: Context = context.applicationContext
     private val prefs: SharedPreferences =
         context.getSharedPreferences("iservplan_prefs", Context.MODE_PRIVATE)
 
@@ -104,6 +107,39 @@ class PrefsManager(context: Context) {
     var originalIservMode: Boolean
         get() = prefs.getBoolean(KEY_ORIGINAL_ISERV_MODE, false)
         set(value) = prefs.edit().putBoolean(KEY_ORIGINAL_ISERV_MODE, value).apply()
+
+    var caseReducedMotion: Boolean
+        get() {
+            if (prefs.contains(KEY_CASE_REDUCED_MOTION)) {
+                return prefs.getBoolean(KEY_CASE_REDUCED_MOTION, false)
+            }
+            return try {
+                Settings.Global.getFloat(
+                    appContext.contentResolver,
+                    Settings.Global.ANIMATOR_DURATION_SCALE,
+                    1f
+                ) == 0f
+            } catch (_: Exception) {
+                false
+            }
+        }
+        set(value) = prefs.edit().putBoolean(KEY_CASE_REDUCED_MOTION, value).apply()
+
+    var caseSoundEnabled: Boolean
+        get() = prefs.getBoolean(KEY_CASE_SOUND_ENABLED, true)
+        set(value) = prefs.edit().putBoolean(KEY_CASE_SOUND_ENABLED, value).apply()
+
+    var caseSoundVolume: Float
+        get() = CaseSoundLogic.clampVolume(prefs.getFloat(KEY_CASE_SOUND_VOLUME, DEFAULT_CASE_SOUND_VOLUME))
+        set(value) = prefs.edit().putFloat(KEY_CASE_SOUND_VOLUME, CaseSoundLogic.clampVolume(value)).apply()
+
+    var lastLockerBackupEpochMs: Long
+        get() = prefs.getLong(KEY_LAST_LOCKER_BACKUP_MS, 0L)
+        set(value) = prefs.edit().putLong(KEY_LAST_LOCKER_BACKUP_MS, value.coerceAtLeast(0L)).apply()
+
+    var backupReminderDismissedUntilMs: Long
+        get() = prefs.getLong(KEY_BACKUP_REMINDER_DISMISSED_UNTIL_MS, 0L)
+        set(value) = prefs.edit().putLong(KEY_BACKUP_REMINDER_DISMISSED_UNTIL_MS, value.coerceAtLeast(0L)).apply()
 
     var memeSubreddits: List<String>
         get() {
@@ -242,6 +278,12 @@ class PrefsManager(context: Context) {
         private const val KEY_REDDIT_MEMES_ENABLED = "reddit_memes_enabled"
         private const val KEY_REDDIT_WORD_FILTER_ENABLED = "reddit_word_filter_enabled"
         private const val KEY_ORIGINAL_ISERV_MODE = "original_iserv_mode"
+        private const val KEY_CASE_REDUCED_MOTION = "case_reduced_motion"
+        private const val KEY_CASE_SOUND_ENABLED = "case_sound_enabled"
+        private const val KEY_CASE_SOUND_VOLUME = "case_sound_volume"
+        const val DEFAULT_CASE_SOUND_VOLUME = 0.8f
+        private const val KEY_LAST_LOCKER_BACKUP_MS = "case_last_locker_backup_ms"
+        private const val KEY_BACKUP_REMINDER_DISMISSED_UNTIL_MS = "case_backup_reminder_dismissed_until_ms"
         private const val KEY_MEME_SUBREDDITS = "meme_subreddits"
         private const val KEY_WED_AB_ENABLED = "wednesday_ab_enabled"
         private const val KEY_WED_AB_WEEK_A = "wednesday_ab_week_a"

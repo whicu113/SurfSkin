@@ -126,4 +126,10 @@ app/src/main/
 ```
 
 - Always keep `usesCleartextTraffic="false"` and CSP-safe `adoptedStyleSheets` in `JsInjector.kt`.
-- When editing `MainScreen.kt` or `PlanParser.kt`, re-run `.\gradlew.bat testDebugUnitTest` to keep all 11 parser/alarm/break tests green.
+- When editing `MainScreen.kt` or `PlanParser.kt`, re-run `.\gradlew.bat testDebugUnitTest` to keep all parser/alarm/break tests green.
+
+---
+
+## 6. Implemented Case Opening, Inventory, Collection, QR Trading & Backup System
+- See [docs/CASE_SYSTEM.md](docs/CASE_SYSTEM.md) for the complete architecture, Schema 1–4 migrations (`filesDir/surfskin_case_v1.json` + `.bak` + `filesDir/locker_backups/`), `SECURE` (4-scan) and `QUICK` (2-scan) QR trading protocols, backup/restore merge rules, and honest security limitations.
+- See [docs/CASE_SYSTEM_PLAN.md](docs/CASE_SYSTEM_PLAN.md) for the original phased integration plan (`feat/case-system`).

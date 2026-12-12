@@ -62,6 +62,12 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.monkee.iservplan.alarm.BackgroundSyncManager
 import com.monkee.iservplan.alarm.SchoolAlarmScheduler
+import com.monkee.iservplan.cases.ItemCatalog
+import com.monkee.iservplan.cases.LockerBackup
+import com.monkee.iservplan.cases.Rarity
+import com.monkee.iservplan.cases.TradeScreenRoute
+import com.monkee.iservplan.cases.android.CaseViewModel
+import com.monkee.iservplan.cases.android.SoundPoolCaseSounds
 import com.monkee.iservplan.data.AbWeekCalendar
 import com.monkee.iservplan.data.DayWeekStatus
 import com.monkee.iservplan.data.HolidayKind
@@ -78,6 +84,7 @@ import com.monkee.iservplan.ui.components.AppSettingsToggleRow
 import com.monkee.iservplan.ui.components.AppSkeletonSchedule
 import com.monkee.iservplan.ui.components.AppStateCard
 import com.monkee.iservplan.ui.components.AppStatusPill
+import com.monkee.iservplan.ui.components.DebugQrTestSection
 import com.monkee.iservplan.ui.theme.*
 import kotlinx.coroutines.launch
 
@@ -85,6 +92,8 @@ private const val TAG = "IServPlan"
 private const val VIEW_MODE_NATIVE = 0
 private const val VIEW_MODE_WEB = 1
 private const val VIEW_MODE_FEED = 2
+private const val VIEW_MODE_INVENTORY = 3
+private const val VIEW_MODE_COLLECTION = 4
 
 /**
  * Main screen:
@@ -96,6 +105,7 @@ private const val VIEW_MODE_FEED = 2
 @Composable
 fun MainScreen(
     prefsManager: PrefsManager,
+    caseViewModel: CaseViewModel,
     onNavigateToSetup: () -> Unit
 ) {
     val context = LocalContext.current
@@ -120,7 +130,18 @@ fun MainScreen(
     var redditMemesEnabled by remember { mutableStateOf(prefsManager.redditMemesEnabled) }
     var redditWordFilterEnabled by remember { mutableStateOf(prefsManager.redditWordFilterEnabled) }
     var originalIservMode by remember { mutableStateOf(prefsManager.originalIservMode) }
+    var caseReducedMotion by remember { mutableStateOf(prefsManager.caseReducedMotion) }
+    var caseSoundEnabled by remember { mutableStateOf(prefsManager.caseSoundEnabled) }
+    var caseSoundVolume by remember { mutableFloatStateOf(prefsManager.caseSoundVolume) }
+    val caseSoundEvents = remember(prefsManager) { SoundPoolCaseSounds(context, prefsManager) }
+    DisposableEffect(caseSoundEvents) {
+        onDispose { caseSoundEvents.release() }
+    }
     val currentOriginalIservMode by rememberUpdatedState(originalIservMode)
+    val caseUiState by caseViewModel.uiState.collectAsState()
+    var activeTradeRoute by remember { mutableStateOf<TradeScreenRoute?>(null) }
+    var showBackupOverlay by remember { mutableStateOf(false) }
+    var backupReminderRefreshTick by remember { mutableIntStateOf(0) }
     var memeSubreddits by remember { mutableStateOf(prefsManager.memeSubreddits) }
     var wednesdayAbConfig by remember { mutableStateOf(prefsManager.wednesdayAbConfig) }
     var holidays by remember { mutableStateOf(prefsManager.holidays) }
@@ -279,7 +300,14 @@ fun MainScreen(
         webView?.goBack()
     }
 
-    BackHandler(enabled = !originalIservMode && (viewMode == VIEW_MODE_WEB || viewMode == VIEW_MODE_FEED)) {
+    BackHandler(
+        enabled = !originalIservMode && (
+            viewMode == VIEW_MODE_WEB ||
+                viewMode == VIEW_MODE_FEED ||
+                viewMode == VIEW_MODE_INVENTORY ||
+                viewMode == VIEW_MODE_COLLECTION
+            )
+    ) {
         if (viewMode == VIEW_MODE_WEB && canGoBack) {
             webView?.goBack()
         } else {
@@ -418,7 +446,7 @@ fun MainScreen(
                 .let { if (originalIservMode) it.statusBarsPadding().navigationBarsPadding() else it }
         ) {
             // ── Active Courses Strip ──
-            if (!originalIservMode && viewMode != VIEW_MODE_FEED) {
+            if (!originalIservMode && (viewMode == VIEW_MODE_NATIVE || viewMode == VIEW_MODE_WEB)) {
                 Surface(
                     color = MaterialTheme.colorScheme.surface,
                     modifier = Modifier.fillMaxWidth()
@@ -520,7 +548,9 @@ fun MainScreen(
                                 options = listOf(
                                     planLabel to Icons.Rounded.CalendarMonth,
                                     "IServ" to Icons.Rounded.Language,
-                                    "Feed" to Icons.Rounded.DynamicFeed
+                                    "Feed" to Icons.Rounded.DynamicFeed,
+                                    "Inventar" to Icons.Rounded.Inventory2,
+                                    "Sammlung" to Icons.Rounded.CollectionsBookmark
                                 ),
                                 onSelect = { idx ->
                                     if (idx == VIEW_MODE_NATIVE && weeklyLessons.isEmpty()) {
@@ -563,7 +593,7 @@ fun MainScreen(
 
             // ── Loading Indicator ──
             AnimatedVisibility(
-                visible = isLoading && viewMode != VIEW_MODE_FEED,
+                visible = isLoading && (viewMode == VIEW_MODE_NATIVE || viewMode == VIEW_MODE_WEB),
                 enter = fadeIn(tween(AppAnim.fastMs)),
                 exit = fadeOut(tween(AppAnim.fastMs))
             ) {
@@ -799,6 +829,36 @@ fun MainScreen(
                             .fillMaxSize()
                             .background(MaterialTheme.colorScheme.background)
                     )
+                } else if (!originalIservMode && viewMode == VIEW_MODE_INVENTORY && !isAuthPage) {
+                    val showBackupReminder = remember(
+                        backupReminderRefreshTick,
+                        caseUiState.data.instances.size
+                    ) {
+                        caseUiState.data.instances.isNotEmpty() &&
+                            LockerBackup.shouldShowBackupReminder(
+                                nowEpochMs = System.currentTimeMillis(),
+                                lastBackupEpochMs = prefsManager.lastLockerBackupEpochMs,
+                                dismissedUntilEpochMs = prefsManager.backupReminderDismissedUntilMs
+                            )
+                    }
+                    InventoryScreen(
+                        caseViewModel = caseViewModel,
+                        soundEvents = caseSoundEvents,
+                        onOpenTrade = { route -> activeTradeRoute = route },
+                        onOpenBackup = { showBackupOverlay = true },
+                        showBackupReminder = showBackupReminder,
+                        onDismissBackupReminder = {
+                            prefsManager.backupReminderDismissedUntilMs =
+                                System.currentTimeMillis() + LockerBackup.BACKUP_REMINDER_INTERVAL_MS
+                            backupReminderRefreshTick++
+                        },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else if (!originalIservMode && viewMode == VIEW_MODE_COLLECTION && !isAuthPage) {
+                    CollectionScreen(
+                        caseViewModel = caseViewModel,
+                        modifier = Modifier.fillMaxSize()
+                    )
                 } else if (loadErrorMessage != null && (!showingNativePlan || weeklyLessons.isEmpty())) {
                     Box(
                         modifier = Modifier
@@ -897,6 +957,46 @@ fun MainScreen(
         }
     }
 
+    val pendingRevealInstance = caseUiState.pendingReveal
+    if (!originalIservMode && pendingRevealInstance != null) {
+        val pendingDef = remember(pendingRevealInstance.itemId) {
+            ItemCatalog.findById(pendingRevealInstance.itemId)
+        }
+        if (pendingDef != null) {
+            CaseOpeningScreen(
+                awardedInstance = pendingRevealInstance,
+                awardedItem = pendingDef,
+                reducedMotion = caseReducedMotion,
+                soundEvents = caseSoundEvents,
+                onAcknowledge = { caseViewModel.acknowledgeReveal() }
+            )
+        } else {
+            LaunchedEffect(pendingRevealInstance.instanceId) {
+                caseViewModel.acknowledgeReveal()
+            }
+        }
+    }
+
+    val tradeRouteToShow = activeTradeRoute
+    if (!originalIservMode && tradeRouteToShow != null) {
+        TradeOverlay(
+            caseViewModel = caseViewModel,
+            initialRoute = tradeRouteToShow,
+            onClose = { activeTradeRoute = null }
+        )
+    }
+
+    if (!originalIservMode && showBackupOverlay) {
+        BackupOverlay(
+            caseViewModel = caseViewModel,
+            prefsManager = prefsManager,
+            onClose = {
+                showBackupOverlay = false
+                backupReminderRefreshTick++
+            }
+        )
+    }
+
     if (showSettingsSheet) {
         val effectiveLessons = remember(weeklyLessons) {
             weeklyLessons.ifEmpty { prefsManager.getCachedWeeklyLessons() }
@@ -943,6 +1043,13 @@ fun MainScreen(
         }
 
         SettingsSheet(
+            isDebuggable = isDebuggable,
+            debugUnlimitedMode = caseUiState.debugUnlimitedMode,
+            debugForcedRarity = caseUiState.debugForcedRarity,
+            debugSimulatedPartnerActive = caseUiState.simulatedPartnerData != null,
+            caseReducedMotion = caseReducedMotion,
+            caseSoundEnabled = caseSoundEnabled,
+            caseSoundVolume = caseSoundVolume,
             darkMode = darkMode,
             hideNav = hideNav,
             autoNav = autoNav,
@@ -1156,6 +1263,49 @@ fun MainScreen(
                 scope.launch {
                     snackbarHostState.currentSnackbarData?.dismiss()
                     snackbarHostState.showSnackbar("Test-Pausen-Info gesendet")
+                }
+            },
+            onDebugUnlimitedModeChange = { enabled ->
+                caseViewModel.setDebugUnlimitedMode(enabled)
+            },
+            onDebugForcedRarityChange = { rarity ->
+                caseViewModel.setDebugForcedRarity(rarity)
+            },
+            onCaseReducedMotionChange = { reduced ->
+                caseReducedMotion = reduced
+                prefsManager.caseReducedMotion = reduced
+            },
+            onCaseSoundEnabledChange = { enabled ->
+                caseSoundEnabled = enabled
+                prefsManager.caseSoundEnabled = enabled
+                if (!enabled) caseSoundEvents.stopAll()
+            },
+            onCaseSoundVolumeChange = { vol ->
+                caseSoundVolume = vol
+                prefsManager.caseSoundVolume = vol
+            },
+            onDebugResetTimer = {
+                caseViewModel.resetDailyTimer()
+                scope.launch {
+                    snackbarHostState.currentSnackbarData?.dismiss()
+                    snackbarHostState.showSnackbar("Täglicher Truhen-Timer zurückgesetzt")
+                }
+            },
+            onDebugDeleteItems = {
+                caseViewModel.deleteDebugItems()
+                scope.launch {
+                    snackbarHostState.currentSnackbarData?.dismiss()
+                    snackbarHostState.showSnackbar("Debug-Items gelöscht")
+                }
+            },
+            onDebugToggleSimulatedPartner = {
+                val active = caseViewModel.toggleSimulatedPartner()
+                scope.launch {
+                    snackbarHostState.currentSnackbarData?.dismiss()
+                    snackbarHostState.showSnackbar(
+                        if (active) "Simulierter Zweitspieler im Speicher aktiv"
+                        else "Simulierter Zweitspieler beendet"
+                    )
                 }
             },
             onDismiss = { showSettingsSheet = false },
@@ -1752,6 +1902,13 @@ private fun NativeLessonCard(lesson: Lesson) {
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun SettingsSheet(
+    isDebuggable: Boolean,
+    debugUnlimitedMode: Boolean,
+    debugForcedRarity: Rarity?,
+    debugSimulatedPartnerActive: Boolean,
+    caseReducedMotion: Boolean,
+    caseSoundEnabled: Boolean,
+    caseSoundVolume: Float,
     darkMode: Boolean,
     hideNav: Boolean,
     autoNav: Boolean,
@@ -1798,6 +1955,14 @@ private fun SettingsSheet(
     onTestRingAlarm: () -> Unit,
     onSendStatusNotificationNow: () -> Unit,
     onTestBreakNotification: () -> Unit,
+    onDebugUnlimitedModeChange: (Boolean) -> Unit,
+    onDebugForcedRarityChange: (Rarity?) -> Unit,
+    onCaseReducedMotionChange: (Boolean) -> Unit,
+    onCaseSoundEnabledChange: (Boolean) -> Unit,
+    onCaseSoundVolumeChange: (Float) -> Unit,
+    onDebugResetTimer: () -> Unit,
+    onDebugDeleteItems: () -> Unit,
+    onDebugToggleSimulatedPartner: () -> Unit,
     onDismiss: () -> Unit,
     onReload: () -> Unit,
     onEditCourses: () -> Unit
@@ -2178,6 +2343,48 @@ private fun SettingsSheet(
                             onWednesdayAbConfigChange(wednesdayAbConfig.copy(enabled = enabled))
                         }
                     )
+
+                    AppSettingsToggleRow(
+                        icon = Icons.Rounded.Animation,
+                        title = "Reduzierte Truhen-Animation",
+                        subtitle = "Zeigt beim Öffnen einer Truhe eine kurze Ansicht ohne Roulette/Partikel",
+                        checked = caseReducedMotion,
+                        onCheckedChange = onCaseReducedMotionChange
+                    )
+
+                    AppSettingsToggleRow(
+                        icon = Icons.Rounded.VolumeUp,
+                        title = "Truhen-Sounds",
+                        subtitle = "Spielt Soundeffekte beim Öffnen, Roulette und Inventar",
+                        checked = caseSoundEnabled,
+                        onCheckedChange = onCaseSoundEnabledChange
+                    )
+
+                    AnimatedVisibility(visible = caseSoundEnabled) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = AppSpacing.sm, vertical = AppSpacing.xs)
+                        ) {
+                            Row(modifier = Modifier.fillMaxWidth()) {
+                                Text(
+                                    text = "Sound-Lautstärke",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Text(
+                                    text = "${(caseSoundVolume * 100).toInt()} %",
+                                    style = MaterialTheme.typography.labelMedium
+                                )
+                            }
+                            Slider(
+                                value = caseSoundVolume,
+                                onValueChange = onCaseSoundVolumeChange,
+                                valueRange = 0f..1f
+                            )
+                        }
+                    }
 
                     AnimatedVisibility(
                         visible = wednesdayAbConfig.enabled,
@@ -2792,6 +2999,145 @@ private fun SettingsSheet(
                     }
 
                     Spacer(modifier = Modifier.height(AppSpacing.lg))
+
+                    if (isDebuggable) {
+                        var showDeleteDebugDialog by remember { mutableStateOf(false) }
+
+                        Text(
+                            text = "TRUHE-DEBUG (NUR DEBUG-BUILD)",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(AppSpacing.sm))
+
+                        AppSettingsToggleRow(
+                            icon = Icons.Rounded.CardGiftcard,
+                            title = "Truhen ohne Limit (Debug)",
+                            subtitle = "Hebt die 24h-Sperre im Inventar-Tab auf (echter Timer bleibt unberührt)",
+                            checked = debugUnlimitedMode,
+                            onCheckedChange = onDebugUnlimitedModeChange
+                        )
+
+                        AppSettingsToggleRow(
+                            icon = Icons.Rounded.AutoAwesome,
+                            title = "Seltenheit erzwingen",
+                            subtitle = "Zieht im Debug-Claim-Pfad gezielt eine bestimmte Seltenheit",
+                            checked = debugForcedRarity != null,
+                            onCheckedChange = { enabled ->
+                                onDebugForcedRarityChange(if (enabled) Rarity.SPECIAL else null)
+                            }
+                        )
+
+                        AnimatedVisibility(visible = debugForcedRarity != null) {
+                            FlowRow(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = AppSpacing.xs),
+                                horizontalArrangement = Arrangement.spacedBy(AppSpacing.xs),
+                                verticalArrangement = Arrangement.spacedBy(AppSpacing.xs)
+                            ) {
+                                Rarity.entries.forEach { rarity ->
+                                    FilterChip(
+                                        selected = debugForcedRarity == rarity,
+                                        onClick = { onDebugForcedRarityChange(rarity) },
+                                        label = { Text(rarity.defaultDisplayName) }
+                                    )
+                                }
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(AppSpacing.sm))
+
+                        OutlinedButton(
+                            onClick = onDebugResetTimer,
+                            shape = RoundedCornerShape(AppRadius.md),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(AppSizes.buttonHeight)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.RestartAlt,
+                                contentDescription = null,
+                                modifier = Modifier.size(AppSizes.iconMedium)
+                            )
+                            Spacer(modifier = Modifier.width(AppSpacing.sm))
+                            Text("Täglichen Timer zurücksetzen", style = MaterialTheme.typography.titleSmall)
+                        }
+
+                        Spacer(modifier = Modifier.height(AppSpacing.sm))
+
+                        OutlinedButton(
+                            onClick = { showDeleteDebugDialog = true },
+                            shape = RoundedCornerShape(AppRadius.md),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(AppSizes.buttonHeight)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.DeleteOutline,
+                                contentDescription = null,
+                                modifier = Modifier.size(AppSizes.iconMedium)
+                            )
+                            Spacer(modifier = Modifier.width(AppSpacing.sm))
+                            Text("Debug-Items löschen", style = MaterialTheme.typography.titleSmall)
+                        }
+
+                        if (showDeleteDebugDialog) {
+                            AlertDialog(
+                                onDismissRequest = { showDeleteDebugDialog = false },
+                                title = { Text("Debug-Items löschen?") },
+                                text = {
+                                    Text("Alle im Debug-Modus gezogenen Items werden entfernt. Normale Items bleiben erhalten.")
+                                },
+                                confirmButton = {
+                                    Button(
+                                        onClick = {
+                                            showDeleteDebugDialog = false
+                                            onDebugDeleteItems()
+                                        }
+                                    ) {
+                                        Text("Löschen")
+                                    }
+                                },
+                                dismissButton = {
+                                    TextButton(onClick = { showDeleteDebugDialog = false }) {
+                                        Text("Abbrechen")
+                                    }
+                                }
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(AppSpacing.lg))
+
+                        OutlinedButton(
+                            onClick = onDebugToggleSimulatedPartner,
+                            shape = RoundedCornerShape(AppRadius.md),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(AppSizes.buttonHeight)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.SwapHoriz,
+                                contentDescription = null,
+                                modifier = Modifier.size(AppSizes.iconMedium)
+                            )
+                            Spacer(modifier = Modifier.width(AppSpacing.sm))
+                            Text(
+                                text = if (debugSimulatedPartnerActive) {
+                                    "Zweiten Spieler beenden (Debug)"
+                                } else {
+                                    "Zweiten Spieler simulieren"
+                                },
+                                style = MaterialTheme.typography.titleSmall
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(AppSpacing.lg))
+
+                        DebugQrTestSection()
+
+                        Spacer(modifier = Modifier.height(AppSpacing.lg))
+                    }
 
                     Text(
                         text = "TEST-AUSLÖSER",
