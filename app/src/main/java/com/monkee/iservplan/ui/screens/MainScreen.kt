@@ -64,6 +64,7 @@ import com.monkee.iservplan.alarm.BackgroundSyncManager
 import com.monkee.iservplan.alarm.SchoolAlarmScheduler
 import com.monkee.iservplan.cases.ItemCatalog
 import com.monkee.iservplan.cases.Rarity
+import com.monkee.iservplan.cases.TradeScreenRoute
 import com.monkee.iservplan.cases.android.CaseViewModel
 import com.monkee.iservplan.cases.android.SoundPoolCaseSounds
 import com.monkee.iservplan.data.AbWeekCalendar
@@ -137,6 +138,7 @@ fun MainScreen(
     }
     val currentOriginalIservMode by rememberUpdatedState(originalIservMode)
     val caseUiState by caseViewModel.uiState.collectAsState()
+    var activeTradeRoute by remember { mutableStateOf<TradeScreenRoute?>(null) }
     var memeSubreddits by remember { mutableStateOf(prefsManager.memeSubreddits) }
     var wednesdayAbConfig by remember { mutableStateOf(prefsManager.wednesdayAbConfig) }
     var holidays by remember { mutableStateOf(prefsManager.holidays) }
@@ -828,6 +830,7 @@ fun MainScreen(
                     InventoryScreen(
                         caseViewModel = caseViewModel,
                         soundEvents = caseSoundEvents,
+                        onOpenTrade = { route -> activeTradeRoute = route },
                         modifier = Modifier.fillMaxSize()
                     )
                 } else if (!originalIservMode && viewMode == VIEW_MODE_COLLECTION && !isAuthPage) {
@@ -953,6 +956,15 @@ fun MainScreen(
         }
     }
 
+    val tradeRouteToShow = activeTradeRoute
+    if (!originalIservMode && tradeRouteToShow != null) {
+        TradeOverlay(
+            caseViewModel = caseViewModel,
+            initialRoute = tradeRouteToShow,
+            onClose = { activeTradeRoute = null }
+        )
+    }
+
     if (showSettingsSheet) {
         val effectiveLessons = remember(weeklyLessons) {
             weeklyLessons.ifEmpty { prefsManager.getCachedWeeklyLessons() }
@@ -1002,6 +1014,7 @@ fun MainScreen(
             isDebuggable = isDebuggable,
             debugUnlimitedMode = caseUiState.debugUnlimitedMode,
             debugForcedRarity = caseUiState.debugForcedRarity,
+            debugSimulatedPartnerActive = caseUiState.simulatedPartnerData != null,
             caseReducedMotion = caseReducedMotion,
             caseSoundEnabled = caseSoundEnabled,
             caseSoundVolume = caseSoundVolume,
@@ -1251,6 +1264,16 @@ fun MainScreen(
                 scope.launch {
                     snackbarHostState.currentSnackbarData?.dismiss()
                     snackbarHostState.showSnackbar("Debug-Items gelöscht")
+                }
+            },
+            onDebugToggleSimulatedPartner = {
+                val active = caseViewModel.toggleSimulatedPartner()
+                scope.launch {
+                    snackbarHostState.currentSnackbarData?.dismiss()
+                    snackbarHostState.showSnackbar(
+                        if (active) "Simulierter Zweitspieler im Speicher aktiv"
+                        else "Simulierter Zweitspieler beendet"
+                    )
                 }
             },
             onDismiss = { showSettingsSheet = false },
@@ -1850,6 +1873,7 @@ private fun SettingsSheet(
     isDebuggable: Boolean,
     debugUnlimitedMode: Boolean,
     debugForcedRarity: Rarity?,
+    debugSimulatedPartnerActive: Boolean,
     caseReducedMotion: Boolean,
     caseSoundEnabled: Boolean,
     caseSoundVolume: Float,
@@ -1906,6 +1930,7 @@ private fun SettingsSheet(
     onCaseSoundVolumeChange: (Float) -> Unit,
     onDebugResetTimer: () -> Unit,
     onDebugDeleteItems: () -> Unit,
+    onDebugToggleSimulatedPartner: () -> Unit,
     onDismiss: () -> Unit,
     onReload: () -> Unit,
     onEditCourses: () -> Unit
@@ -3047,6 +3072,31 @@ private fun SettingsSheet(
                                         Text("Abbrechen")
                                     }
                                 }
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(AppSpacing.lg))
+
+                        OutlinedButton(
+                            onClick = onDebugToggleSimulatedPartner,
+                            shape = RoundedCornerShape(AppRadius.md),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(AppSizes.buttonHeight)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.SwapHoriz,
+                                contentDescription = null,
+                                modifier = Modifier.size(AppSizes.iconMedium)
+                            )
+                            Spacer(modifier = Modifier.width(AppSpacing.sm))
+                            Text(
+                                text = if (debugSimulatedPartnerActive) {
+                                    "Zweiten Spieler beenden (Debug)"
+                                } else {
+                                    "Zweiten Spieler simulieren"
+                                },
+                                style = MaterialTheme.typography.titleSmall
                             )
                         }
 

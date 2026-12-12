@@ -27,7 +27,7 @@ data class PlayerData(
     val tradeHistory: List<TradeHistoryRecord> = emptyList()
 ) {
     companion object {
-        const val CURRENT_SCHEMA_VERSION = 2
+        const val CURRENT_SCHEMA_VERSION = 3
         const val MAX_PROCESSED_TRADE_IDS = 500
     }
 }
@@ -101,6 +101,11 @@ object PlayerDataSerializer {
                         put("createdAtEpochMs", trade.createdAtEpochMs)
                         put("expiresAtEpochMs", trade.expiresAtEpochMs)
                         put("lastMessageHash", trade.lastMessageHash)
+                        if (trade.lastOutgoingPayload != null) {
+                            put("lastOutgoingPayload", trade.lastOutgoingPayload)
+                        } else {
+                            put("lastOutgoingPayload", JSONObject.NULL)
+                        }
                     })
                 }
             })
@@ -117,6 +122,11 @@ object PlayerDataSerializer {
                         put("givenItems", encodeTradeItems(rec.givenItems))
                         put("receivedItems", encodeTradeItems(rec.receivedItems))
                         put("completedAtEpochMs", rec.completedAtEpochMs)
+                        if (rec.receiptPayload != null) {
+                            put("receiptPayload", rec.receiptPayload)
+                        } else {
+                            put("receiptPayload", JSONObject.NULL)
+                        }
                     })
                 }
             })
@@ -237,6 +247,11 @@ object PlayerDataSerializer {
             val responderItems = parseTradeItems(obj.optJSONArray("responderItems"))
             val createdAt = obj.optLong("createdAtEpochMs", 0L)
             val expiresAt = obj.optLong("expiresAtEpochMs", 0L)
+            val lastOutgoingPayload = if (obj.isNull("lastOutgoingPayload")) {
+                null
+            } else {
+                obj.optString("lastOutgoingPayload", "").trim().takeIf { it.isNotEmpty() }
+            }
             openTrades.add(
                 OpenTrade(
                     tradeId = tradeId,
@@ -247,7 +262,8 @@ object PlayerDataSerializer {
                     responderItems = responderItems,
                     createdAtEpochMs = createdAt,
                     expiresAtEpochMs = expiresAt,
-                    lastMessageHash = lastMessageHash
+                    lastMessageHash = lastMessageHash,
+                    lastOutgoingPayload = lastOutgoingPayload
                 )
             )
         }
@@ -270,6 +286,11 @@ object PlayerDataSerializer {
             val partnerId = obj.optString("partnerId", "").trim()
             val role = TradeRole.entries.firstOrNull { it.name == obj.optString("role", "") }
             if (tradeId.isEmpty() || partnerId.isEmpty() || role == null) continue
+            val receiptPayload = if (obj.isNull("receiptPayload")) {
+                null
+            } else {
+                obj.optString("receiptPayload", "").trim().takeIf { it.isNotEmpty() }
+            }
             tradeHistory.add(
                 TradeHistoryRecord(
                     tradeId = tradeId,
@@ -277,7 +298,8 @@ object PlayerDataSerializer {
                     role = role,
                     givenItems = parseTradeItems(obj.optJSONArray("givenItems")),
                     receivedItems = parseTradeItems(obj.optJSONArray("receivedItems")),
-                    completedAtEpochMs = obj.optLong("completedAtEpochMs", 0L)
+                    completedAtEpochMs = obj.optLong("completedAtEpochMs", 0L),
+                    receiptPayload = receiptPayload
                 )
             )
         }
@@ -307,6 +329,7 @@ object PlayerDataSerializer {
             current = when (version) {
                 0 -> migrateV0ToV1(current)
                 1 -> migrateV1ToV2(current)
+                2 -> migrateV2ToV3(current)
                 else -> throw IllegalStateException("No migration path from v$version")
             }
             version++
@@ -367,6 +390,34 @@ object PlayerDataSerializer {
         if (!out.has("openTrades")) out.put("openTrades", JSONArray())
         if (!out.has("processedTradeIds")) out.put("processedTradeIds", JSONArray())
         if (!out.has("tradeHistory")) out.put("tradeHistory", JSONArray())
+        return out
+    }
+
+    /**
+     * Migrates a v2 locker payload to v3 by adding nullable `lastOutgoingPayload` on openTrades
+     * and `receiptPayload` on tradeHistory so outgoing QR payloads can be re-displayed after restart.
+     */
+    private fun migrateV2ToV3(v2: JSONObject): JSONObject {
+        val out = JSONObject(v2.toString())
+        out.put("schemaVersion", 3)
+        val openTrades = out.optJSONArray("openTrades")
+        if (openTrades != null) {
+            for (i in 0 until openTrades.length()) {
+                val obj = openTrades.optJSONObject(i) ?: continue
+                if (!obj.has("lastOutgoingPayload")) {
+                    obj.put("lastOutgoingPayload", JSONObject.NULL)
+                }
+            }
+        }
+        val tradeHistory = out.optJSONArray("tradeHistory")
+        if (tradeHistory != null) {
+            for (i in 0 until tradeHistory.length()) {
+                val obj = tradeHistory.optJSONObject(i) ?: continue
+                if (!obj.has("receiptPayload")) {
+                    obj.put("receiptPayload", JSONObject.NULL)
+                }
+            }
+        }
         return out
     }
 

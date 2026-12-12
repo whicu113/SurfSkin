@@ -3,8 +3,15 @@ package com.monkee.iservplan.cases.android
 import com.monkee.iservplan.cases.CaseUiState
 import com.monkee.iservplan.cases.DailyClaim
 import com.monkee.iservplan.cases.DailyClaimResult
+import com.monkee.iservplan.cases.OpenTrade
 import com.monkee.iservplan.cases.PlayerData
 import com.monkee.iservplan.cases.Rarity
+import com.monkee.iservplan.cases.SimulatedTradePartner
+import com.monkee.iservplan.cases.TradeEngine
+import com.monkee.iservplan.cases.TradeHistoryRecord
+import com.monkee.iservplan.cases.TradeMessage
+import com.monkee.iservplan.cases.TradeProtocol
+import com.monkee.iservplan.cases.TradeResult
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -26,9 +33,11 @@ class CaseViewModel(
     val uiState: StateFlow<CaseUiState> = _uiState.asStateFlow()
 
     private val claiming = AtomicBoolean(false)
+    private val trading = AtomicBoolean(false)
     private val secureRandom = SecureRandom()
     private var debugUnlimitedEnabled = false
     private var debugForcedRarity: Rarity? = null
+    private var simulatedPartnerData: PlayerData? = null
 
     init {
         refresh()
@@ -36,7 +45,7 @@ class CaseViewModel(
 
     fun refresh(nowEpochMs: Long = System.currentTimeMillis()) {
         scope.launch {
-            val data = repository.load()
+            val data = repository.loadAndCleanupExpired(nowEpochMs)
             publish(data, nowEpochMs, isClaiming = false)
         }
     }
@@ -118,7 +127,136 @@ class CaseViewModel(
         }
     }
 
-    private fun publish(data: PlayerData, nowEpochMs: Long, isClaiming: Boolean) {
+    fun toggleSimulatedPartner(nowEpochMs: Long = System.currentTimeMillis()): Boolean {
+        if (!repository.isDebuggable) return false
+        simulatedPartnerData = if (simulatedPartnerData == null) {
+            SimulatedTradePartner.createInitialData(nowEpochMs)
+        } else {
+            null
+        }
+        publish(_uiState.value.data, nowEpochMs, isClaiming = _uiState.value.isClaiming)
+        return simulatedPartnerData != null
+    }
+
+    fun updateSimulatedPartnerData(
+        updated: PlayerData,
+        nowEpochMs: Long = System.currentTimeMillis()
+    ) {
+        if (!repository.isDebuggable) return
+        simulatedPartnerData = updated
+        publish(_uiState.value.data, nowEpochMs, isClaiming = _uiState.value.isClaiming)
+    }
+
+    suspend fun createTradeOffer(
+        instanceIds: List<String>,
+        nowEpochMs: Long = System.currentTimeMillis()
+    ): TradeRepoResult<Pair<TradeMessage, String>>? {
+        return runGuardedTrade(nowEpochMs) { data ->
+            when (val res = TradeEngine.createOffer(data, instanceIds, nowEpochMs)) {
+                is TradeResult.Error -> res
+                is TradeResult.Success -> TradeResult.Success(
+                    res.updatedData,
+                    res.value to TradeProtocol.encode(res.value)
+                )
+            }
+        }
+    }
+
+    suspend fun createCounterOffer(
+        offer: TradeMessage,
+        counterInstanceIds: List<String>,
+        nowEpochMs: Long = System.currentTimeMillis()
+    ): TradeRepoResult<Pair<TradeMessage, String>>? {
+        return runGuardedTrade(nowEpochMs) { data ->
+            when (val res = TradeEngine.createCounterOffer(data, offer, counterInstanceIds, nowEpochMs)) {
+                is TradeResult.Error -> res
+                is TradeResult.Success -> TradeResult.Success(
+                    res.updatedData,
+                    res.value to TradeProtocol.encode(res.value)
+                )
+            }
+        }
+    }
+
+    suspend fun acceptCounterOffer(
+        counter: TradeMessage,
+        nowEpochMs: Long = System.currentTimeMillis()
+    ): TradeRepoResult<Pair<TradeMessage, String>>? {
+        return runGuardedTrade(nowEpochMs) { data ->
+            when (val res = TradeEngine.acceptCounterOffer(data, counter, nowEpochMs)) {
+                is TradeResult.Error -> res
+                is TradeResult.Success -> TradeResult.Success(
+                    res.updatedData,
+                    res.value to TradeProtocol.encode(res.value)
+                )
+            }
+        }
+    }
+
+    suspend fun finalizeAsResponder(
+        accept: TradeMessage,
+        nowEpochMs: Long = System.currentTimeMillis()
+    ): TradeRepoResult<Pair<TradeMessage, String>>? {
+        return runGuardedTrade(nowEpochMs) { data ->
+            when (val res = TradeEngine.finalizeAsResponder(data, accept, nowEpochMs)) {
+                is TradeResult.Error -> res
+                is TradeResult.Success -> TradeResult.Success(
+                    res.updatedData,
+                    res.value to TradeProtocol.encode(res.value)
+                )
+            }
+        }
+    }
+
+    suspend fun finalizeAsInitiator(
+        receipt: TradeMessage,
+        nowEpochMs: Long = System.currentTimeMillis()
+    ): TradeRepoResult<TradeHistoryRecord>? {
+        return runGuardedTrade(nowEpochMs) { data ->
+            TradeEngine.finalizeAsInitiator(data, receipt, nowEpochMs)
+        }
+    }
+
+    suspend fun cancelTrade(
+        tradeId: String,
+        nowEpochMs: Long = System.currentTimeMillis()
+    ): TradeRepoResult<OpenTrade>? {
+        return runGuardedTrade(nowEpochMs) { data ->
+            TradeEngine.cancelTrade(data, tradeId)
+        }
+    }
+
+    suspend fun cleanupExpiredTrades(nowEpochMs: Long = System.currentTimeMillis()) {
+        val cleaned = repository.cleanupExpiredTrades(nowEpochMs)
+        publish(cleaned, nowEpochMs, isClaiming = _uiState.value.isClaiming)
+    }
+
+    private suspend fun <T> runGuardedTrade(
+        nowEpochMs: Long,
+        mutate: (PlayerData) -> TradeResult<T>
+    ): TradeRepoResult<T>? {
+        if (!trading.compareAndSet(false, true)) return null
+        publish(_uiState.value.data, nowEpochMs, isClaiming = _uiState.value.isClaiming, isTrading = true)
+        return try {
+            val repoResult = repository.runTradeMutation(mutate)
+            val nextData = when (repoResult) {
+                is TradeRepoResult.Success -> repoResult.updatedData
+                is TradeRepoResult.TradeFailed -> repoResult.currentData
+                is TradeRepoResult.SaveFailed -> repoResult.currentData
+            }
+            publish(nextData, nowEpochMs, isClaiming = _uiState.value.isClaiming, isTrading = false)
+            repoResult
+        } finally {
+            trading.set(false)
+        }
+    }
+
+    private fun publish(
+        data: PlayerData,
+        nowEpochMs: Long,
+        isClaiming: Boolean,
+        isTrading: Boolean = false
+    ) {
         val remaining = DailyClaim.remainingCooldownMs(nowEpochMs, data)
         val pending = data.pendingReveal?.let { id ->
             data.instances.firstOrNull { it.instanceId == id }
@@ -129,8 +267,10 @@ class CaseViewModel(
             millisUntilNextClaim = remaining,
             pendingReveal = pending,
             isClaiming = isClaiming,
+            isTrading = isTrading,
             debugUnlimitedMode = repository.isDebuggable && debugUnlimitedEnabled,
-            debugForcedRarity = if (repository.isDebuggable) debugForcedRarity else null
+            debugForcedRarity = if (repository.isDebuggable) debugForcedRarity else null,
+            simulatedPartnerData = if (repository.isDebuggable) simulatedPartnerData else null
         )
     }
 }

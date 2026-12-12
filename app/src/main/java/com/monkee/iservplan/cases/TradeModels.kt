@@ -44,7 +44,8 @@ data class OpenTrade(
     val responderItems: List<TradeItemRef> = emptyList(),
     val createdAtEpochMs: Long,
     val expiresAtEpochMs: Long,
-    val lastMessageHash: String
+    val lastMessageHash: String,
+    val lastOutgoingPayload: String? = null
 )
 
 data class TradeHistoryRecord(
@@ -53,5 +54,6 @@ data class TradeHistoryRecord(
     val role: TradeRole,
     val givenItems: List<TradeItemRef>,
     val receivedItems: List<TradeItemRef>,
-    val completedAtEpochMs: Long
+    val completedAtEpochMs: Long,
+    val receiptPayload: String? = null
 )

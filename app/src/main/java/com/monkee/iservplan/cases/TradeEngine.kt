@@ -94,6 +94,7 @@ object TradeEngine {
             prevHash = null
         )
         val offerHash = TradeProtocol.messageHash(offerMessage)
+        val offerPayload = TradeProtocol.encode(offerMessage)
 
         val lockedIds = offeredRefs.map { it.instanceId }.toHashSet()
         val updatedInstances = data.instances.map { inst ->
@@ -108,7 +109,8 @@ object TradeEngine {
             responderItems = emptyList(),
             createdAtEpochMs = nowEpochMs,
             expiresAtEpochMs = expiresAt,
-            lastMessageHash = offerHash
+            lastMessageHash = offerHash,
+            lastOutgoingPayload = offerPayload
         )
         val updatedData = data.copy(
             instances = updatedInstances,
@@ -194,6 +196,7 @@ object TradeEngine {
             prevHash = offerHash
         )
         val counterHash = TradeProtocol.messageHash(counterMessage)
+        val counterPayload = TradeProtocol.encode(counterMessage)
 
         val lockedIds = counterRefs.map { it.instanceId }.toHashSet()
         val updatedInstances = data.instances.map { inst ->
@@ -208,7 +211,8 @@ object TradeEngine {
             responderItems = counterRefs,
             createdAtEpochMs = nowEpochMs,
             expiresAtEpochMs = expiresAt,
-            lastMessageHash = counterHash
+            lastMessageHash = counterHash,
+            lastOutgoingPayload = counterPayload
         )
         val updatedData = data.copy(
             instances = updatedInstances,
@@ -271,6 +275,7 @@ object TradeEngine {
             prevHash = counterHash
         )
         val acceptHash = TradeProtocol.messageHash(acceptMessage)
+        val acceptPayload = TradeProtocol.encode(acceptMessage)
 
         val updatedOpenTrades = data.openTrades.map { trade ->
             if (trade.tradeId == openTrade.tradeId) {
@@ -279,7 +284,8 @@ object TradeEngine {
                     partnerId = counter.senderId,
                     responderItems = counter.responderItems,
                     expiresAtEpochMs = expiresAt,
-                    lastMessageHash = acceptHash
+                    lastMessageHash = acceptHash,
+                    lastOutgoingPayload = acceptPayload
                 )
             } else {
                 trade
@@ -329,15 +335,6 @@ object TradeEngine {
         val incomingCheck = validateIncomingItems(data, accept.initiatorItems, catalog)
         if (incomingCheck != null) return incomingCheck
 
-        val updatedData = applySwap(
-            data = data,
-            tradeId = openTrade.tradeId,
-            partnerId = accept.senderId,
-            role = TradeRole.RESPONDER,
-            givenItems = openTrade.responderItems,
-            receivedItems = accept.initiatorItems,
-            nowEpochMs = nowEpochMs
-        )
         val receipt = TradeMessage(
             version = TradeProtocol.PROTOCOL_VERSION,
             type = TradeMessageType.RECEIPT,
@@ -348,6 +345,18 @@ object TradeEngine {
             createdAtEpochMs = nowEpochMs,
             expiresAtEpochMs = accept.expiresAtEpochMs,
             prevHash = TradeProtocol.messageHash(accept)
+        )
+        val receiptPayload = TradeProtocol.encode(receipt)
+
+        val updatedData = applySwap(
+            data = data,
+            tradeId = openTrade.tradeId,
+            partnerId = accept.senderId,
+            role = TradeRole.RESPONDER,
+            givenItems = openTrade.responderItems,
+            receivedItems = accept.initiatorItems,
+            nowEpochMs = nowEpochMs,
+            receiptPayload = receiptPayload
         )
         return TradeResult.Success(updatedData, receipt)
     }
@@ -574,7 +583,8 @@ object TradeEngine {
         role: TradeRole,
         givenItems: List<TradeItemRef>,
         receivedItems: List<TradeItemRef>,
-        nowEpochMs: Long
+        nowEpochMs: Long,
+        receiptPayload: String? = null
     ): PlayerData {
         val givenIds = givenItems.map { it.instanceId }.toHashSet()
         val remainingInstances = data.instances.filterNot { it.instanceId in givenIds }
@@ -597,7 +607,8 @@ object TradeEngine {
             role = role,
             givenItems = givenItems,
             receivedItems = receivedItems,
-            completedAtEpochMs = nowEpochMs
+            completedAtEpochMs = nowEpochMs,
+            receiptPayload = receiptPayload
         )
         return data.copy(
             instances = remainingInstances + receivedInstances,

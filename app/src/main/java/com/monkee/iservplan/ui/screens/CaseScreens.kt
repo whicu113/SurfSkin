@@ -32,9 +32,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CardGiftcard
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -82,10 +84,13 @@ import com.monkee.iservplan.cases.InventorySortOrder
 import com.monkee.iservplan.cases.InventoryTypeFilter
 import com.monkee.iservplan.cases.ItemCatalog
 import com.monkee.iservplan.cases.ItemDef
+import com.monkee.iservplan.cases.ItemTradeability
 import com.monkee.iservplan.cases.ItemType
 import com.monkee.iservplan.cases.NoOpCaseSoundEvents
 import com.monkee.iservplan.cases.OwnedItemGroup
 import com.monkee.iservplan.cases.Rarity
+import com.monkee.iservplan.cases.TradeScreenRoute
+import com.monkee.iservplan.cases.TradeUiLogic
 import com.monkee.iservplan.cases.android.CaseViewModel
 import com.monkee.iservplan.cases.computeCollectionProgress
 import com.monkee.iservplan.cases.formatCountdown
@@ -225,6 +230,7 @@ internal fun ItemSilhouetteArt(
 fun InventoryScreen(
     caseViewModel: CaseViewModel,
     soundEvents: CaseSoundEvents = NoOpCaseSoundEvents,
+    onOpenTrade: (TradeScreenRoute) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val uiState by caseViewModel.uiState.collectAsState()
@@ -290,6 +296,28 @@ fun InventoryScreen(
                         }
                     },
                     onShowChances = { showChancesSheet = true }
+                )
+            }
+
+            item(span = { GridItemSpan(maxLineSpan) }, key = "trade_entry_bar") {
+                TradeActionBar(
+                    openTradeCount = uiState.data.openTrades.size,
+                    onOpenHub = {
+                        soundEvents.onButtonClick()
+                        onOpenTrade(TradeScreenRoute.Hub)
+                    },
+                    onCreateOffer = {
+                        soundEvents.onButtonClick()
+                        onOpenTrade(TradeScreenRoute.CreateOffer())
+                    },
+                    onScanOffer = {
+                        soundEvents.onButtonClick()
+                        onOpenTrade(TradeScreenRoute.ScanQr())
+                    },
+                    onOpenHistory = {
+                        soundEvents.onButtonClick()
+                        onOpenTrade(TradeScreenRoute.TradeHistory)
+                    }
                 )
             }
 
@@ -443,9 +471,23 @@ fun InventoryScreen(
                     )
                 }
 
-                OutlinedButton(
-                    onClick = {},
-                    enabled = false,
+                val tradeAvailability = remember(uiState.data.instances, group.item.id) {
+                    TradeUiLogic.evaluateItemTradeAvailability(uiState.data.instances, group.item.id)
+                }
+                val isTradeable = tradeAvailability.status == ItemTradeability.TRADEABLE
+
+                Button(
+                    onClick = {
+                        soundEvents.onButtonClick()
+                        val instanceId = TradeUiLogic.firstTradeableInstanceId(uiState.data.instances, group.item.id)
+                        selectedGroup = null
+                        if (instanceId != null) {
+                            onOpenTrade(TradeScreenRoute.CreateOffer(listOf(instanceId)))
+                        } else {
+                            onOpenTrade(TradeScreenRoute.Hub)
+                        }
+                    },
+                    enabled = isTradeable,
                     shape = RoundedCornerShape(AppRadius.md),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -457,7 +499,14 @@ fun InventoryScreen(
                         modifier = Modifier.size(AppSizes.iconMedium)
                     )
                     Spacer(modifier = Modifier.width(AppSpacing.sm))
-                    Text("Tauschen (bald verfügbar)")
+                    Text(if (isTradeable) "Tauschen" else "Nicht handelbar")
+                }
+                if (tradeAvailability.disabledReason != null) {
+                    Text(
+                        text = tradeAvailability.disabledReason!!,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
         }
@@ -513,6 +562,71 @@ fun InventoryScreen(
                             fontWeight = FontWeight.SemiBold
                         )
                     }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TradeActionBar(
+    openTradeCount: Int,
+    onOpenHub: () -> Unit,
+    onCreateOffer: () -> Unit,
+    onScanOffer: () -> Unit,
+    onOpenHistory: () -> Unit
+) {
+    Card(
+        shape = RoundedCornerShape(AppRadius.lg),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(AppSizes.borderThin, MaterialTheme.colorScheme.outline)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(AppSpacing.md),
+            verticalArrangement = Arrangement.spacedBy(AppSpacing.sm)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = "Tausch",
+                    style = MaterialTheme.typography.titleSmall,
+                    modifier = Modifier.weight(1f)
+                )
+                if (openTradeCount > 0) {
+                    TextButton(onClick = onOpenHub) {
+                        Text("Offen ($openTradeCount)")
+                    }
+                }
+            }
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(AppSpacing.xs),
+                verticalArrangement = Arrangement.spacedBy(AppSpacing.xs)
+            ) {
+                OutlinedButton(
+                    onClick = onCreateOffer,
+                    shape = RoundedCornerShape(AppRadius.md)
+                ) {
+                    Icon(Icons.Rounded.SwapHoriz, contentDescription = null, modifier = Modifier.size(AppSizes.iconSmall))
+                    Spacer(modifier = Modifier.width(AppSpacing.xs))
+                    Text("Angebot erstellen")
+                }
+                OutlinedButton(
+                    onClick = onScanOffer,
+                    shape = RoundedCornerShape(AppRadius.md)
+                ) {
+                    Icon(Icons.Rounded.QrCodeScanner, contentDescription = null, modifier = Modifier.size(AppSizes.iconSmall))
+                    Spacer(modifier = Modifier.width(AppSpacing.xs))
+                    Text("Angebot scannen")
+                }
+                OutlinedButton(
+                    onClick = onOpenHistory,
+                    shape = RoundedCornerShape(AppRadius.md)
+                ) {
+                    Icon(Icons.Rounded.History, contentDescription = null, modifier = Modifier.size(AppSizes.iconSmall))
+                    Spacer(modifier = Modifier.width(AppSpacing.xs))
+                    Text("Tauschverlauf")
                 }
             }
         }

@@ -141,7 +141,7 @@ class CasePersistenceAndDailyTest {
         val parsed = PlayerDataSerializer.fromJson(v1Json)
         assertTrue(parsed is LockerParseResult.Success)
         val data = (parsed as LockerParseResult.Success).data
-        assertEquals(2, data.schemaVersion)
+        assertEquals(PlayerData.CURRENT_SCHEMA_VERSION, data.schemaVersion)
         assertEquals("v1-player", data.playerId)
         assertEquals(1796550000000L, data.lastDailyClaimEpochMs)
         assertEquals("inst-1", data.pendingReveal)
@@ -261,5 +261,62 @@ class CasePersistenceAndDailyTest {
         assertTrue("done-525" in restored.processedTradeIds)
         assertTrue("done-1" !in restored.processedTradeIds)
         assertEquals(data.tradeHistory, restored.tradeHistory)
+    }
+
+    @Test
+    fun `v2 payload migrates cleanly to v3 preserving openTrades, processedTradeIds, and tradeHistory`() {
+        val v2Json = """
+            {
+              "schemaVersion": 2,
+              "playerId": "v2-trader",
+              "lastDailyClaimEpochMs": 1796600000000,
+              "pendingReveal": null,
+              "instances": [
+                {
+                  "instanceId": "inst-locked",
+                  "itemId": "wk_slate_01",
+                  "acquiredAtEpochMs": 1796590000000,
+                  "source": "DAILY_CASE",
+                  "reservedByTradeId": "open-v2-1"
+                }
+              ],
+              "openingHistory": [],
+              "openTrades": [
+                {
+                  "tradeId": "open-v2-1",
+                  "role": "INITIATOR",
+                  "status": "OFFER_SENT",
+                  "partnerId": null,
+                  "initiatorItems": [{"instanceId": "inst-locked", "itemId": "wk_slate_01"}],
+                  "responderItems": [],
+                  "createdAtEpochMs": 1796600000000,
+                  "expiresAtEpochMs": 1796600900000,
+                  "lastMessageHash": "abc123"
+                }
+              ],
+              "processedTradeIds": ["old-trade-9"],
+              "tradeHistory": [
+                {
+                  "tradeId": "old-trade-9",
+                  "partnerId": "friend-1",
+                  "role": "RESPONDER",
+                  "givenItems": [{"instanceId": "g-1", "itemId": "wk_drift_02"}],
+                  "receivedItems": [{"instanceId": "r-1", "itemId": "wk_cobalt_09"}],
+                  "completedAtEpochMs": 1796580000000
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val parsed = PlayerDataSerializer.fromJson(v2Json)
+        assertTrue(parsed is LockerParseResult.Success)
+        val data = (parsed as LockerParseResult.Success).data
+        assertEquals(3, data.schemaVersion)
+        assertEquals("open-v2-1", data.instances.single().reservedByTradeId)
+        assertEquals(1, data.openTrades.size)
+        assertNull(data.openTrades.single().lastOutgoingPayload)
+        assertEquals(setOf("old-trade-9"), data.processedTradeIds)
+        assertEquals(1, data.tradeHistory.size)
+        assertNull(data.tradeHistory.single().receiptPayload)
     }
 }

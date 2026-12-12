@@ -11,9 +11,16 @@ import com.monkee.iservplan.cases.ItemCatalog
 import com.monkee.iservplan.cases.ItemDef
 import com.monkee.iservplan.cases.LockerBackup
 import com.monkee.iservplan.cases.LockerParseResult
+import com.monkee.iservplan.cases.OpenTrade
 import com.monkee.iservplan.cases.PlayerData
 import com.monkee.iservplan.cases.PlayerDataSerializer
 import com.monkee.iservplan.cases.Rarity
+import com.monkee.iservplan.cases.TradeEngine
+import com.monkee.iservplan.cases.TradeError
+import com.monkee.iservplan.cases.TradeHistoryRecord
+import com.monkee.iservplan.cases.TradeMessage
+import com.monkee.iservplan.cases.TradeResult
+import com.monkee.iservplan.cases.TradeUiLogic
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -41,6 +48,55 @@ class CaseRepository(context: Context) {
     suspend fun load(): PlayerData = writeMutex.withLock {
         withContext(Dispatchers.IO) { loadUnlocked() }
     }
+
+    suspend fun loadAndCleanupExpired(
+        nowEpochMs: Long = System.currentTimeMillis()
+    ): PlayerData = writeMutex.withLock {
+        withContext(Dispatchers.IO) {
+            val current = loadUnlocked()
+            val cleaned = TradeEngine.cleanupExpired(current, nowEpochMs)
+            if (cleaned !== current) {
+                try {
+                    saveUnlocked(cleaned)
+                } catch (e: Exception) {
+                    Log.e(TAG, "Failed to persist expired trade cleanup: ${e.message}")
+                    return@withContext current
+                }
+            }
+            cleaned
+        }
+    }
+
+    suspend fun <T> runTradeMutation(
+        mutate: (PlayerData) -> TradeResult<T>
+    ): TradeRepoResult<T> = writeMutex.withLock {
+        withContext(Dispatchers.IO) {
+            val current = loadUnlocked()
+            when (val result = mutate(current)) {
+                is TradeResult.Error -> TradeRepoResult.TradeFailed(
+                    error = result.error,
+                    message = TradeUiLogic.tradeErrorMessage(result.error),
+                    currentData = current
+                )
+                is TradeResult.Success -> {
+                    try {
+                        saveUnlocked(result.updatedData)
+                        TradeRepoResult.Success(result.updatedData, result.value)
+                    } catch (e: Exception) {
+                        Log.e(TAG, "Failed to persist trade mutation: ${e.message}")
+                        TradeRepoResult.SaveFailed(
+                            message = "Speichern fehlgeschlagen (${e.localizedMessage ?: "I/O-Fehler"}). Es wurde kein QR-Code erzeugt.",
+                            currentData = current
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    suspend fun cleanupExpiredTrades(
+        nowEpochMs: Long = System.currentTimeMillis()
+    ): PlayerData = loadAndCleanupExpired(nowEpochMs)
 
     suspend fun save(data: PlayerData) = writeMutex.withLock {
         withContext(Dispatchers.IO) { saveUnlocked(data) }
@@ -203,4 +259,17 @@ class CaseRepository(context: Context) {
         const val MAIN_FILE_NAME = "surfskin_case_v1.json"
         const val BACKUP_FILE_NAME = "surfskin_case_v1.json.bak"
     }
+}
+
+sealed class TradeRepoResult<out T> {
+    data class Success<T>(val updatedData: PlayerData, val value: T) : TradeRepoResult<T>()
+    data class TradeFailed(
+        val error: TradeError,
+        val message: String,
+        val currentData: PlayerData
+    ) : TradeRepoResult<Nothing>()
+    data class SaveFailed(
+        val message: String,
+        val currentData: PlayerData
+    ) : TradeRepoResult<Nothing>()
 }
