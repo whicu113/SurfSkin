@@ -61,6 +61,11 @@ private fun AppNavigation(
                 initialCourses = prefsManager.courses,
                 isFirstSetup = !prefsManager.isSetupComplete,
                 suggestedEntries = prefsManager.getCourseSuggestions(),
+                onCancel = if (prefsManager.isSetupComplete && prefsManager.courses.isNotEmpty()) {
+                    { currentScreen = Screen.Main }
+                } else {
+                    null
+                },
                 onComplete = { courses ->
                     prefsManager.courses = courses
                     prefsManager.isSetupComplete = true

@@ -425,4 +425,81 @@ class PlanParserAndInjectorTest {
         assertEquals(java.time.LocalDate.of(2026, 11, 4), duringHoliday?.wakeDateTime?.toLocalDate())
         assertEquals("ek", duringHoliday?.firstCourse)
     }
+
+    @Test
+    fun `formatWeekDateRange builds clean range from lesson dates and falls back when empty`() {
+        val lessons = listOf(
+            com.monkee.iservplan.model.Lesson("Montag", "01", "s3", "s3", "", "SH1", LessonStatus.NORMAL, date = "07.12.2026"),
+            com.monkee.iservplan.model.Lesson("Freitag", "06", "ph", "ph", "", "2.26", LessonStatus.NORMAL, date = "11.12.2026")
+        )
+        assertEquals("07.12.–11.12.2026", PlanParser.formatWeekDateRange(lessons, "08.12"))
+        assertEquals("08.12", PlanParser.formatWeekDateRange(emptyList(), "08.12"))
+    }
+
+    @Test
+    fun `mergeConsecutiveLessonsForDisplay merges consecutive slots and respects Mittagspause`() {
+        val lessons = listOf(
+            com.monkee.iservplan.model.Lesson("Montag", "01 07:55 08:40", "s3", "s3", "", "SH1", LessonStatus.NORMAL, "12 s3 SH1"),
+            com.monkee.iservplan.model.Lesson("Montag", "02 08:45 09:30", "s3", "s3", "", "SH1", LessonStatus.NORMAL, "12 s3 SH1"),
+            com.monkee.iservplan.model.Lesson("Montag", "06 12:20 13:05", "ch2", "ch2", "", "2.22", LessonStatus.NORMAL, "12 ch2 2.22"),
+            com.monkee.iservplan.model.Lesson("Montag", "08 14:20 15:05", "ch2", "ch2", "", "2.22", LessonStatus.NORMAL, "12 ch2 2.22")
+        )
+        val merged = PlanParser.mergeConsecutiveLessonsForDisplay(lessons)
+        assertEquals(3, merged.size)
+        assertEquals("07:55", merged[0].startTime)
+        assertEquals("09:30", merged[0].endTime)
+        assertEquals("1.–2. Std.", merged[0].periodLabel)
+        assertEquals(2, merged[0].slots.size)
+        assertEquals("07:55", merged[0].slots[0].startTime)
+        assertEquals("08:40", merged[0].slots[0].endTime)
+        assertEquals("1. Std.", merged[0].slots[0].periodLabel)
+        assertEquals("08:45", merged[0].slots[1].startTime)
+        assertEquals("09:30", merged[0].slots[1].endTime)
+        assertEquals("2. Std.", merged[0].slots[1].periodLabel)
+        // Period 6 and Period 8 are separated by Mittagspause (7) -> must NOT merge!
+        assertEquals("6. Std.", merged[1].periodLabel)
+        assertEquals("8. Std.", merged[2].periodLabel)
+    }
+
+    @Test
+    fun `isRedundantLessonInfo hides course and room repeats but keeps extra details`() {
+        val plain = com.monkee.iservplan.model.Lesson("Montag", "01", "s3", "s3", "", "SH1", LessonStatus.NORMAL, "12 s3 SH1")
+        assertTrue(PlanParser.isRedundantLessonInfo(plain))
+
+        val extra = com.monkee.iservplan.model.Lesson(
+            "Mittwoch", "03", "d3", "d3", "", "3.12", LessonStatus.CANCELLED,
+            "12 d3 (Mc) 3.12 12 L (Mc) 2.12 Sondereinsatz Klausur"
+        )
+        assertFalse(PlanParser.isRedundantLessonInfo(extra))
+    }
+
+    @Test
+    fun `isBreakTargetCancelled detects cancelled lesson in updated cached plan`() {
+        val monMorning = java.time.LocalDateTime.of(2026, 11, 30, 11, 15)
+        val cancelledPlan = listOf(
+            com.monkee.iservplan.model.Lesson("Montag", "03 09:45 10:30", "E1", "E1", "", "2.11", LessonStatus.NORMAL),
+            com.monkee.iservplan.model.Lesson("Montag", "05 11:30 12:15", "d3", "d3", "", "1.29", LessonStatus.CANCELLED)
+        )
+        assertTrue(
+            PlanParser.isBreakTargetCancelled(
+                lessons = cancelledPlan,
+                nextStartTime = "11:30",
+                nextCourse = "d3",
+                now = monMorning
+            )
+        )
+
+        val activePlan = listOf(
+            com.monkee.iservplan.model.Lesson("Montag", "03 09:45 10:30", "E1", "E1", "", "2.11", LessonStatus.NORMAL),
+            com.monkee.iservplan.model.Lesson("Montag", "05 11:30 12:15", "d3", "d3", "", "1.29", LessonStatus.NORMAL)
+        )
+        assertFalse(
+            PlanParser.isBreakTargetCancelled(
+                lessons = activePlan,
+                nextStartTime = "11:30",
+                nextCourse = "d3",
+                now = monMorning
+            )
+        )
+    }
 }

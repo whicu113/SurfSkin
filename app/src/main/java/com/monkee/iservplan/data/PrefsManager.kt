@@ -137,6 +137,10 @@ class PrefsManager(context: Context) {
         get() = prefs.getLong(KEY_LAST_LOCKER_BACKUP_MS, 0L)
         set(value) = prefs.edit().putLong(KEY_LAST_LOCKER_BACKUP_MS, value.coerceAtLeast(0L)).apply()
 
+    var lastHistoryBackupEpochMs: Long
+        get() = prefs.getLong(KEY_LAST_HISTORY_BACKUP_MS, 0L)
+        set(value) = prefs.edit().putLong(KEY_LAST_HISTORY_BACKUP_MS, value.coerceAtLeast(0L)).apply()
+
     var backupReminderDismissedUntilMs: Long
         get() = prefs.getLong(KEY_BACKUP_REMINDER_DISMISSED_UNTIL_MS, 0L)
         set(value) = prefs.edit().putLong(KEY_BACKUP_REMINDER_DISMISSED_UNTIL_MS, value.coerceAtLeast(0L)).apply()
@@ -283,6 +287,7 @@ class PrefsManager(context: Context) {
         private const val KEY_CASE_SOUND_VOLUME = "case_sound_volume"
         const val DEFAULT_CASE_SOUND_VOLUME = 0.8f
         private const val KEY_LAST_LOCKER_BACKUP_MS = "case_last_locker_backup_ms"
+        private const val KEY_LAST_HISTORY_BACKUP_MS = "history_last_backup_ms"
         private const val KEY_BACKUP_REMINDER_DISMISSED_UNTIL_MS = "case_backup_reminder_dismissed_until_ms"
         private const val KEY_MEME_SUBREDDITS = "meme_subreddits"
         private const val KEY_WED_AB_ENABLED = "wednesday_ab_enabled"

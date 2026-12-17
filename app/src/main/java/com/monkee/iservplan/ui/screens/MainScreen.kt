@@ -1,6 +1,7 @@
 package com.monkee.iservplan.ui.screens
 
 import android.Manifest
+import android.provider.Settings
 import android.annotation.SuppressLint
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
@@ -12,12 +13,24 @@ import android.webkit.*
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.zIndex
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -61,6 +74,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.monkee.iservplan.alarm.BackgroundSyncManager
+import com.monkee.iservplan.alarm.HeadlessPlanFetcher
 import com.monkee.iservplan.alarm.SchoolAlarmScheduler
 import com.monkee.iservplan.cases.ItemCatalog
 import com.monkee.iservplan.cases.LockerBackup
@@ -74,6 +88,7 @@ import com.monkee.iservplan.data.HolidayKind
 import com.monkee.iservplan.data.HolidayPeriod
 import com.monkee.iservplan.data.HistoryEntry
 import com.monkee.iservplan.data.JsInjector
+import com.monkee.iservplan.data.LessonHistoryLogic
 import com.monkee.iservplan.data.LessonHistoryStore
 import com.monkee.iservplan.data.PlanParser
 import com.monkee.iservplan.data.PrefsManager
@@ -153,6 +168,17 @@ fun MainScreen(
 
     // View mode: VIEW_MODE_NATIVE (default) = Mein Plan, VIEW_MODE_WEB = IServ, VIEW_MODE_FEED = Feed
     var viewMode by remember { mutableIntStateOf(VIEW_MODE_NATIVE) }
+    val animationsDisabled = remember(context) {
+        try {
+            Settings.Global.getFloat(
+                context.contentResolver,
+                Settings.Global.ANIMATOR_DURATION_SCALE,
+                1f
+            ) == 0f
+        } catch (_: Exception) {
+            false
+        }
+    }
     val feedState = remember {
         DoomscrollFeedState(
             initialRedditMemesEnabled = redditMemesEnabled,
@@ -203,6 +229,75 @@ fun MainScreen(
     }
     var activeRecapStats by remember { mutableStateOf<RecapStats?>(null) }
     var activeRecapIsSample by remember { mutableStateOf(false) }
+    var lastHistoryBackupEpochMs by remember { mutableLongStateOf(prefsManager.lastHistoryBackupEpochMs) }
+
+    val exportHistoryLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                val json = historyStore.exportBackupJson()
+                context.contentResolver.openOutputStream(uri)?.use { out ->
+                    out.write(json.toByteArray(Charsets.UTF_8))
+                } ?: error("Ausgabedatei konnte nicht geöffnet werden")
+            }.onSuccess {
+                val nowMs = System.currentTimeMillis()
+                prefsManager.lastHistoryBackupEpochMs = nowMs
+                lastHistoryBackupEpochMs = nowMs
+                scope.launch {
+                    snackbarHostState.currentSnackbarData?.dismiss()
+                    snackbarHostState.showSnackbar("Verlauf gesichert")
+                }
+            }.onFailure { err ->
+                scope.launch {
+                    snackbarHostState.currentSnackbarData?.dismiss()
+                    snackbarHostState.showSnackbar("Sicherung fehlgeschlagen: ${err.message ?: "Fehler"}")
+                }
+            }
+        }
+    }
+
+    val importHistoryLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                val maxBytes = LessonHistoryLogic.MAX_BACKUP_BYTES
+                val rawBytes = context.contentResolver.openInputStream(uri)?.use { input ->
+                    val buffer = ByteArray(maxBytes + 1)
+                    var total = 0
+                    while (total < buffer.size) {
+                        val read = input.read(buffer, total, buffer.size - total)
+                        if (read <= 0) break
+                        total += read
+                    }
+                    if (total > maxBytes) {
+                        error("Datei ist größer als 2 MB")
+                    }
+                    buffer.copyOf(total)
+                } ?: error("Datei konnte nicht gelesen werden")
+
+                val rawJson = rawBytes.toString(Charsets.UTF_8)
+                historyStore.importBackupJson(rawJson).getOrThrow()
+            }.onSuccess { result ->
+                historyEntries = result.entries
+                scope.launch {
+                    snackbarHostState.currentSnackbarData?.dismiss()
+                    val msg = if (result.addedDaysCount > 0) {
+                        "Verlauf wiederhergestellt (+${result.addedDaysCount} Tage, +${result.addedEntriesCount} Std.)"
+                    } else {
+                        "Verlauf geprüft – keine neuen Tage hinzuzufügen"
+                    }
+                    snackbarHostState.showSnackbar(msg)
+                }
+            }.onFailure { err ->
+                scope.launch {
+                    snackbarHostState.currentSnackbarData?.dismiss()
+                    snackbarHostState.showSnackbar("Wiederherstellen fehlgeschlagen: ${err.message ?: "ungültige Datei"}")
+                }
+            }
+        }
+    }
 
     LaunchedEffect(courses) {
         if (courses.isNotEmpty()) {
@@ -338,16 +433,28 @@ fun MainScreen(
         }
     }
 
+    val weekDateRange = remember(weeklyLessons, planDate) {
+        PlanParser.formatWeekDateRange(weeklyLessons, planDate)
+    }
+
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         topBar = {
             if (!originalIservMode) {
+                val topBarTitle = when (viewMode) {
+                    VIEW_MODE_NATIVE -> "Mein Stundenplan"
+                    VIEW_MODE_WEB -> "IServ"
+                    VIEW_MODE_FEED -> "Feed"
+                    VIEW_MODE_INVENTORY -> "Inventar"
+                    VIEW_MODE_COLLECTION -> "Sammlung"
+                    else -> "Mein Stundenplan"
+                }
                 TopAppBar(
                 title = {
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            text = "Mein Stundenplan",
+                            text = topBarTitle,
                             style = MaterialTheme.typography.titleLarge,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -356,7 +463,7 @@ fun MainScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(AppSpacing.xs)
                         ) {
-                            if (planDate.isNotBlank()) {
+                            if (weekDateRange.isNotBlank()) {
                                 Icon(
                                     imageVector = Icons.Rounded.CalendarToday,
                                     contentDescription = null,
@@ -364,7 +471,7 @@ fun MainScreen(
                                     modifier = Modifier.size(12.dp)
                                 )
                                 Text(
-                                    text = planDate,
+                                    text = weekDateRange,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
@@ -395,7 +502,7 @@ fun MainScreen(
                                         icon = Icons.Rounded.CheckCircle
                                     )
                                 }
-                                planDate.isBlank() -> {
+                                weekDateRange.isBlank() -> {
                                     Text(
                                         text = "IServ amgsnet.de",
                                         style = MaterialTheme.typography.bodySmall,
@@ -425,14 +532,6 @@ fun MainScreen(
                     }
                 },
                 actions = {
-                    if (viewMode != VIEW_MODE_FEED) {
-                        IconButton(onClick = { triggerFilter(true) }) {
-                            Icon(
-                                imageVector = Icons.Rounded.FilterAlt,
-                                contentDescription = "Stundenplan-Filter erneut anwenden"
-                            )
-                        }
-                    }
                     IconButton(
                         onClick = {
                             if (viewMode == VIEW_MODE_FEED) {
@@ -440,6 +539,7 @@ fun MainScreen(
                             } else {
                                 loadErrorMessage = null
                                 webView?.reload()
+                                triggerFilter(true)
                             }
                         }
                     ) {
@@ -460,6 +560,45 @@ fun MainScreen(
                 )
             )
             }
+        },
+        bottomBar = {
+            if (!originalIservMode && !isAuthPage) {
+                NavigationBar(
+                    containerColor = MaterialTheme.colorScheme.surface
+                ) {
+                    val navItems = listOf(
+                        Triple(VIEW_MODE_NATIVE, "Plan", Icons.Rounded.CalendarMonth),
+                        Triple(VIEW_MODE_WEB, "IServ", Icons.Rounded.Language),
+                        Triple(VIEW_MODE_FEED, "Feed", Icons.Rounded.DynamicFeed),
+                        Triple(VIEW_MODE_INVENTORY, "Inventar", Icons.Rounded.Inventory2),
+                        Triple(VIEW_MODE_COLLECTION, "Sammlung", Icons.Rounded.CollectionsBookmark)
+                    )
+                    navItems.forEach { (mode, label, icon) ->
+                        NavigationBarItem(
+                            selected = viewMode == mode,
+                            onClick = {
+                                if (mode == VIEW_MODE_NATIVE && weeklyLessons.isEmpty()) {
+                                    triggerFilter(false)
+                                }
+                                viewMode = mode
+                            },
+                            icon = {
+                                Icon(
+                                    imageVector = icon,
+                                    contentDescription = label
+                                )
+                            },
+                            label = {
+                                Text(
+                                    text = label,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        )
+                    }
+                }
+            }
         }
     ) { padding ->
         Column(
@@ -468,151 +607,6 @@ fun MainScreen(
                 .padding(padding)
                 .let { if (originalIservMode) it.statusBarsPadding().navigationBarsPadding() else it }
         ) {
-            // ── Active Courses Strip ──
-            if (!originalIservMode && (viewMode == VIEW_MODE_NATIVE || viewMode == VIEW_MODE_WEB)) {
-                Surface(
-                    color = MaterialTheme.colorScheme.surface,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState())
-                                .padding(horizontal = AppSpacing.md, vertical = AppSpacing.xxs),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(AppSpacing.xs)
-                        ) {
-                            Text(
-                                text = "Kurse",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-
-                            courses.forEach { c ->
-                                InputChip(
-                                    selected = true,
-                                    onClick = {},
-                                    shape = RoundedCornerShape(AppRadius.sm),
-                                    label = {
-                                        Text(
-                                            text = c,
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.SemiBold
-                                        )
-                                    },
-                                    trailingIcon = {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Close,
-                                            contentDescription = "Kurs $c entfernen",
-                                            modifier = Modifier
-                                                .size(16.dp)
-                                                .clickable {
-                                                    prefsManager.removeCourse(c)
-                                                    courses = prefsManager.courses
-                                                    triggerFilter(false)
-                                                    scope.launch {
-                                                        snackbarHostState.currentSnackbarData?.dismiss()
-                                                        snackbarHostState.showSnackbar(
-                                                            message = "Kurs „$c“ entfernt",
-                                                            duration = SnackbarDuration.Short
-                                                        )
-                                                    }
-                                                }
-                                        )
-                                    }
-                                )
-                            }
-
-                            AssistChip(
-                                onClick = onNavigateToSetup,
-                                shape = RoundedCornerShape(AppRadius.sm),
-                                label = {
-                                    Text(
-                                        text = "Verwalten",
-                                        style = MaterialTheme.typography.labelMedium
-                                    )
-                                },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Add,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(AppSizes.iconSmall)
-                                    )
-                                }
-                            )
-                        }
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
-                    }
-                }
-            }
-
-            // ── Mode Switch Bar (shown once off login screen) ──
-            if (!originalIservMode && !isAuthPage) {
-                Surface(
-                    color = MaterialTheme.colorScheme.surface,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = AppSpacing.md, vertical = AppSpacing.sm),
-                            horizontalArrangement = Arrangement.spacedBy(AppSpacing.sm),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            val planLabel = if (weeklyLessons.isNotEmpty()) {
-                                "Plan (${weeklyLessons.size})"
-                            } else {
-                                "Mein Plan"
-                            }
-                            AppSegmentedSwitch(
-                                selectedIndex = viewMode,
-                                options = listOf(
-                                    planLabel to Icons.Rounded.CalendarMonth,
-                                    "IServ" to Icons.Rounded.Language,
-                                    "Feed" to Icons.Rounded.DynamicFeed,
-                                    "Inventar" to Icons.Rounded.Inventory2,
-                                    "Sammlung" to Icons.Rounded.CollectionsBookmark
-                                ),
-                                onSelect = { idx ->
-                                    if (idx == VIEW_MODE_NATIVE && weeklyLessons.isEmpty()) {
-                                        triggerFilter(false)
-                                    }
-                                    viewMode = idx
-                                },
-                                modifier = Modifier.weight(1f)
-                            )
-
-                            if (scannedSlots == 0 && viewMode == VIEW_MODE_WEB) {
-                                FilledTonalButton(
-                                    onClick = { jumpToPlanInWeb() },
-                                    shape = RoundedCornerShape(AppRadius.sm),
-                                    contentPadding = PaddingValues(
-                                        horizontal = AppSpacing.md,
-                                        vertical = 0.dp
-                                    ),
-                                    modifier = Modifier.height(AppSizes.compactButtonHeight)
-                                ) {
-                                    Text(
-                                        text = "Zum Plan",
-                                        style = MaterialTheme.typography.labelMedium
-                                    )
-                                    Spacer(modifier = Modifier.width(AppSpacing.xxs))
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                }
-                            }
-                        }
-                        HorizontalDivider(
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
-                        )
-                    }
-                }
-            }
 
             // ── Loading Indicator ──
             AnimatedVisibility(
@@ -651,6 +645,7 @@ fun MainScreen(
                                 useWideViewPort = true
                                 cacheMode = WebSettings.LOAD_DEFAULT
                                 mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                                userAgentString = HeadlessPlanFetcher.sanitizeUserAgent(userAgentString)
                             }
 
                             val cookieManager = CookieManager.getInstance()
@@ -773,6 +768,7 @@ fun MainScreen(
 
                                 override fun onPageFinished(view: WebView, url: String) {
                                     super.onPageFinished(view, url)
+                                    CookieManager.getInstance().flush()
                                     isLoading = false
                                     currentUrl = url
                                     canGoBack = view.canGoBack()
@@ -844,55 +840,63 @@ fun MainScreen(
                                 }
                             }
 
-                            loadUrl("$baseUrl/iserv/login")
+                            loadUrl("$baseUrl/iserv/")
                             webView = this
+                        }
+                    },
+                    update = { wv ->
+                        wv.visibility = if (originalIservMode || isAuthPage || viewMode == VIEW_MODE_WEB) {
+                            android.view.View.VISIBLE
+                        } else {
+                            android.view.View.INVISIBLE
                         }
                     },
                     modifier = Modifier.fillMaxSize()
                 )
 
-                if (!originalIservMode && viewMode == VIEW_MODE_FEED && !isAuthPage) {
-                    DoomscrollFeed(
-                        state = feedState,
-                        listState = feedListState,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(MaterialTheme.colorScheme.background)
+                val overlayTab = if (originalIservMode || isAuthPage) VIEW_MODE_WEB else viewMode
+                val tabFadeMs = if (animationsDisabled) 0 else 180
+
+                @Composable
+                fun SmoothTabLayer(
+                    tabMode: Int,
+                    content: @Composable () -> Unit
+                ) {
+                    val isSelected = overlayTab == tabMode
+                    var hasBeenOpened by remember { mutableStateOf(isSelected) }
+                    if (isSelected) hasBeenOpened = true
+                    if (!hasBeenOpened) return
+
+                    val tabAlpha by animateFloatAsState(
+                        targetValue = if (isSelected) 1f else 0f,
+                        animationSpec = tween(durationMillis = tabFadeMs),
+                        label = "TabAlpha_$tabMode"
                     )
-                } else if (!originalIservMode && viewMode == VIEW_MODE_INVENTORY && !isAuthPage) {
-                    val showBackupReminder = remember(
-                        backupReminderRefreshTick,
-                        caseUiState.data.instances.size
-                    ) {
-                        caseUiState.data.instances.isNotEmpty() &&
-                            LockerBackup.shouldShowBackupReminder(
-                                nowEpochMs = System.currentTimeMillis(),
-                                lastBackupEpochMs = prefsManager.lastLockerBackupEpochMs,
-                                dismissedUntilEpochMs = prefsManager.backupReminderDismissedUntilMs
-                            )
-                    }
-                    InventoryScreen(
-                        caseViewModel = caseViewModel,
-                        soundEvents = caseSoundEvents,
-                        onOpenTrade = { route -> activeTradeRoute = route },
-                        onOpenBackup = { showBackupOverlay = true },
-                        showBackupReminder = showBackupReminder,
-                        onDismissBackupReminder = {
-                            prefsManager.backupReminderDismissedUntilMs =
-                                System.currentTimeMillis() + LockerBackup.BACKUP_REMINDER_INTERVAL_MS
-                            backupReminderRefreshTick++
-                        },
-                        modifier = Modifier.fillMaxSize()
-                    )
-                } else if (!originalIservMode && viewMode == VIEW_MODE_COLLECTION && !isAuthPage) {
-                    CollectionScreen(
-                        caseViewModel = caseViewModel,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                } else if (loadErrorMessage != null && (!showingNativePlan || weeklyLessons.isEmpty())) {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
+                            .zIndex(if (isSelected) 2f else 1f)
+                            .layout { measurable, constraints ->
+                                if (tabAlpha <= 0.001f) {
+                                    layout(0, 0) {}
+                                } else {
+                                    val placeable = measurable.measure(constraints)
+                                    layout(placeable.width, placeable.height) {
+                                        placeable.place(0, 0)
+                                    }
+                                }
+                            }
+                            .graphicsLayer { alpha = tabAlpha }
+                    ) {
+                        content()
+                    }
+                }
+
+                if (loadErrorMessage != null && overlayTab == VIEW_MODE_WEB && !originalIservMode && !isAuthPage) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .zIndex(3f)
                             .background(MaterialTheme.colorScheme.background)
                             .padding(AppSpacing.xl),
                         contentAlignment = Alignment.Center
@@ -920,7 +924,9 @@ fun MainScreen(
                             modifier = Modifier.widthIn(max = AppSizes.maxContentWidth)
                         )
                     }
-                } else if (showingNativePlan) {
+                }
+
+                SmoothTabLayer(VIEW_MODE_NATIVE) {
                     NativeWeeklyPlanView(
                         lessons = weeklyLessons,
                         isLoading = isLoading || autoNavPending,
@@ -930,6 +936,7 @@ fun MainScreen(
                         wednesdayAbConfig = wednesdayAbConfig,
                         holidays = holidays,
                         availableRecaps = availableRecaps,
+                        animationsDisabled = animationsDisabled,
                         onOpenRecap = { period ->
                             activeRecapIsSample = false
                             activeRecapStats = RecapCalculator.calculateRecapStats(
@@ -955,7 +962,7 @@ fun MainScreen(
                             webView?.evaluateJavascript(
                                 """
                                 (function(){
-                                    var btns = document.querySelectorAll('a, button');
+                                    var btns = document.querySelectorAll('a, button, label');
                                     for (var i = 0; i < btns.length; i++) {
                                         if ((btns[i].textContent || '').trim().toLowerCase().indexOf('${label.lowercase()}') !== -1) {
                                             btns[i].click();
@@ -968,6 +975,68 @@ fun MainScreen(
                                 null
                             )
                         }
+                    )
+                }
+
+                SmoothTabLayer(VIEW_MODE_FEED) {
+                    DoomscrollFeed(
+                        state = feedState,
+                        listState = feedListState,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(MaterialTheme.colorScheme.background)
+                    )
+                }
+
+                SmoothTabLayer(VIEW_MODE_INVENTORY) {
+                    val showBackupReminder = remember(
+                        backupReminderRefreshTick,
+                        caseUiState.data.instances.size
+                    ) {
+                        caseUiState.data.instances.isNotEmpty() &&
+                            LockerBackup.shouldShowBackupReminder(
+                                nowEpochMs = System.currentTimeMillis(),
+                                lastBackupEpochMs = prefsManager.lastLockerBackupEpochMs,
+                                dismissedUntilEpochMs = prefsManager.backupReminderDismissedUntilMs
+                            )
+                    }
+                    InventoryScreen(
+                        caseViewModel = caseViewModel,
+                        soundEvents = caseSoundEvents,
+                        onOpenTrade = { route -> activeTradeRoute = route },
+                        onOpenBackup = { showBackupOverlay = true },
+                        showBackupReminder = showBackupReminder,
+                        onDismissBackupReminder = {
+                            prefsManager.backupReminderDismissedUntilMs =
+                                System.currentTimeMillis() + LockerBackup.BACKUP_REMINDER_INTERVAL_MS
+                            backupReminderRefreshTick++
+                        },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+
+                SmoothTabLayer(VIEW_MODE_COLLECTION) {
+                    CollectionScreen(
+                        caseViewModel = caseViewModel,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+
+                if (!originalIservMode && !isAuthPage && viewMode == VIEW_MODE_WEB && scannedSlots == 0) {
+                    ExtendedFloatingActionButton(
+                        onClick = { jumpToPlanInWeb() },
+                        icon = {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                                contentDescription = null
+                            )
+                        },
+                        text = { Text("Zum Plan") },
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(AppSpacing.lg)
                     )
                 }
 
@@ -1112,6 +1181,13 @@ fun MainScreen(
             fullScreenAllowed = SchoolAlarmScheduler.canUseFullScreenIntent(context),
             batteryUnrestricted = SchoolAlarmScheduler.isIgnoringBatteryOptimizations(context),
             lastBgSyncLabel = bgSyncLabel,
+            lastHistoryBackupEpochMs = lastHistoryBackupEpochMs,
+            onExportHistory = {
+                exportHistoryLauncher.launch("surfskin_verlauf_${java.time.LocalDate.now()}.json")
+            },
+            onImportHistory = {
+                importHistoryLauncher.launch(arrayOf("application/json", "*/*"))
+            },
             onDarkModeChange = {
                 darkMode = it
                 prefsManager.darkModeSkin = it
@@ -1405,6 +1481,7 @@ private fun NativeWeeklyPlanView(
     wednesdayAbConfig: WednesdayAbConfig,
     holidays: List<HolidayPeriod>,
     availableRecaps: List<RecapPeriod>,
+    animationsDisabled: Boolean,
     onOpenRecap: (RecapPeriod) -> Unit,
     onSwitchToWeb: () -> Unit,
     onJumpToPlan: () -> Unit,
@@ -1428,6 +1505,7 @@ private fun NativeWeeklyPlanView(
 
     var hasUserPickedDay by remember { mutableStateOf(false) }
     var selectedDay by remember { mutableStateOf(preferredDay) }
+    var daySlideDirection by remember { mutableIntStateOf(1) }
 
     LaunchedEffect(availableDays, preferredDay) {
         if (!hasUserPickedDay || selectedDay !in availableDays) {
@@ -1451,6 +1529,9 @@ private fun NativeWeeklyPlanView(
 
     val dayStartSummary = remember(dayLessons) {
         PlanParser.summarizeDayStart(dayLessons)
+    }
+    val mergedDayBlocks = remember(dayLessons) {
+        PlanParser.mergeConsecutiveLessonsForDisplay(dayLessons)
     }
 
     Box(
@@ -1517,57 +1598,6 @@ private fun NativeWeeklyPlanView(
                 }
             }
 
-            // Cancellation Callout Card
-            if (cancelledCount > 0) {
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = AppSpacing.md),
-                    shape = RoundedCornerShape(AppRadius.lg),
-                    color = StatusCancelled.copy(alpha = 0.12f),
-                    border = BorderStroke(AppSizes.borderAccent, StatusCancelled.copy(alpha = 0.65f))
-                ) {
-                    Row(
-                        modifier = Modifier.padding(AppSpacing.md),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(36.dp)
-                                .clip(CircleShape)
-                                .background(StatusCancelled),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Warning,
-                                contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(AppSizes.iconMedium)
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(AppSpacing.md))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = if (cancelledCount == 1) {
-                                    "1 Ausfall im aktuellen Plan"
-                                } else {
-                                    "$cancelledCount Ausfälle im aktuellen Plan"
-                                },
-                                style = MaterialTheme.typography.titleSmall,
-                                color = StatusCancelled
-                            )
-                            if (planDate.isNotBlank()) {
-                                Text(
-                                    text = planDate,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
             // Weekday Selector Tabs (Equal width up to 5 days, scrollable if more)
             Surface(
                 modifier = Modifier.fillMaxWidth(),
@@ -1603,6 +1633,9 @@ private fun NativeWeeklyPlanView(
                             modifier = (if (useEqualWidth) Modifier.weight(1f) else Modifier.widthIn(min = 56.dp))
                                 .clip(RoundedCornerShape(AppRadius.sm))
                                 .clickable {
+                                    val oldIdx = availableDays.indexOf(selectedDay)
+                                    val newIdx = availableDays.indexOf(day)
+                                    daySlideDirection = if (newIdx >= oldIdx) 1 else -1
                                     hasUserPickedDay = true
                                     selectedDay = day
                                 }
@@ -1681,93 +1714,141 @@ private fun NativeWeeklyPlanView(
                 ) {
                     Text("Nächste Woche", style = MaterialTheme.typography.labelMedium)
                 }
-                Spacer(modifier = Modifier.weight(1f))
-                TextButton(
-                    onClick = onSwitchToWeb,
-                    contentPadding = PaddingValues(horizontal = AppSpacing.sm, vertical = 0.dp),
-                    modifier = Modifier.height(AppSizes.compactButtonHeight)
-                ) {
-                    Text("Web-Ansicht", style = MaterialTheme.typography.labelMedium)
-                }
             }
 
             Spacer(modifier = Modifier.height(AppSpacing.sm))
 
-            when {
-                isLoading && lessons.isEmpty() -> {
-                    AppSkeletonSchedule(modifier = Modifier.padding(top = AppSpacing.sm))
-                }
-                lessons.isEmpty() -> {
-                    AppStateCard(
-                        icon = Icons.AutoMirrored.Rounded.EventNote,
-                        title = "Noch kein Stundenplan geladen",
-                        subtitle = "Aktive Kurse: ${courses.joinToString(", ")}. Öffne in IServ den Punkt „Stundenplan“, damit deine Stunden automatisch extrahiert werden.",
-                        actionLabel = "Stundenplan in IServ öffnen",
-                        onAction = onJumpToPlan,
-                        secondaryActionLabel = "Kurse bearbeiten",
-                        onSecondaryAction = onEditCourses,
-                        modifier = Modifier.padding(top = AppSpacing.md)
-                    )
-                }
-                dayLessons.isEmpty() -> {
-                    AppStateCard(
-                        icon = Icons.Rounded.EventAvailable,
-                        title = "Keine Stunden am $selectedDay",
-                        subtitle = "Für deine ausgewählten Kurse stehen an diesem Wochentag keine Einträge im aktuellen Plan.",
-                        actionLabel = "In IServ-Ansicht prüfen",
-                        onAction = onSwitchToWeb,
-                        modifier = Modifier.padding(top = AppSpacing.md)
-                    )
-                }
-                else -> {
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        verticalArrangement = Arrangement.spacedBy(AppSpacing.sm),
-                        contentPadding = PaddingValues(bottom = AppSpacing.lg)
-                    ) {
-                        if (selectedDay.startsWith("Mittwoch", ignoreCase = true)) {
-                            item(key = "wednesday_ab_badge") {
-                                val badgeText = when (wednesdayStatus) {
-                                    is DayWeekStatus.Holiday ->
-                                        "Ferien (${wednesdayStatus.period.kind.label}) · kein regulärer Unterricht"
-                                    is DayWeekStatus.SchoolWeek -> {
-                                        val weekLabel = "Woche ${wednesdayStatus.weekType.name}"
-                                        if (wednesdayAbConfig.enabled) {
-                                            val course = if (wednesdayStatus.weekType == SchoolWeekType.A) {
-                                                wednesdayAbConfig.weekACourse.ifBlank { "Kein Unterricht" }
-                                            } else {
-                                                wednesdayAbConfig.weekBCourse.ifBlank { "Kein Unterricht" }
-                                            }
-                                            "$weekLabel · 1./2. Std.: $course"
-                                        } else {
-                                            "$weekLabel (A/B-Filter in Einstellungen konfigurierbar)"
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .pointerInput(availableDays, selectedDay) {
+                        var totalDragX = 0f
+                        var handled = false
+                        detectHorizontalDragGestures(
+                            onDragStart = {
+                                totalDragX = 0f
+                                handled = false
+                            },
+                            onHorizontalDrag = { _, dragAmount ->
+                                totalDragX += dragAmount
+                                if (!handled && kotlin.math.abs(totalDragX) > 90f) {
+                                    val curIdx = availableDays.indexOf(selectedDay)
+                                    if (curIdx >= 0) {
+                                        if (totalDragX < 0 && curIdx < availableDays.lastIndex) {
+                                            daySlideDirection = 1
+                                            hasUserPickedDay = true
+                                            selectedDay = availableDays[curIdx + 1]
+                                            handled = true
+                                        } else if (totalDragX > 0 && curIdx > 0) {
+                                            daySlideDirection = -1
+                                            hasUserPickedDay = true
+                                            selectedDay = availableDays[curIdx - 1]
+                                            handled = true
                                         }
                                     }
                                 }
-                                Surface(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    shape = RoundedCornerShape(AppRadius.md),
-                                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f)
-                                ) {
-                                    Text(
-                                        text = badgeText,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                        modifier = Modifier.padding(horizontal = AppSpacing.md, vertical = AppSpacing.xs)
+                            }
+                        )
+                    }
+            ) {
+                AnimatedContent(
+                    targetState = selectedDay,
+                    transitionSpec = {
+                        if (animationsDisabled) {
+                            fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                        } else {
+                            (slideInHorizontally(tween(220)) { w -> daySlideDirection * (w / 4) } + fadeIn(tween(200)))
+                                .togetherWith(
+                                    slideOutHorizontally(tween(180)) { w -> -daySlideDirection * (w / 4) } + fadeOut(tween(150))
+                                )
+                        }
+                    },
+                    modifier = Modifier.fillMaxSize(),
+                    label = "DaySlideTransition"
+                ) { activeDay ->
+                    val _unused = activeDay
+                    when {
+                        isLoading && lessons.isEmpty() -> {
+                            AppSkeletonSchedule(modifier = Modifier.padding(top = AppSpacing.sm))
+                        }
+                        lessons.isEmpty() -> {
+                            AppStateCard(
+                                icon = Icons.AutoMirrored.Rounded.EventNote,
+                                title = "Noch kein Stundenplan geladen",
+                                subtitle = "Aktive Kurse: ${courses.joinToString(", ")}. Öffne in IServ den Punkt „Stundenplan“, damit deine Stunden automatisch extrahiert werden.",
+                                actionLabel = "Stundenplan in IServ öffnen",
+                                onAction = onJumpToPlan,
+                                secondaryActionLabel = "Kurse bearbeiten",
+                                onSecondaryAction = onEditCourses,
+                                modifier = Modifier.padding(top = AppSpacing.md)
+                            )
+                        }
+                        dayLessons.isEmpty() -> {
+                            AppStateCard(
+                                icon = Icons.Rounded.EventAvailable,
+                                title = "Keine Stunden am $selectedDay",
+                                subtitle = "Für deine ausgewählten Kurse stehen an diesem Wochentag keine Einträge im aktuellen Plan.",
+                                actionLabel = "In IServ-Ansicht prüfen",
+                                onAction = onSwitchToWeb,
+                                modifier = Modifier.padding(top = AppSpacing.md)
+                            )
+                        }
+                        else -> {
+                            LazyColumn(
+                                modifier = Modifier.fillMaxSize(),
+                                verticalArrangement = Arrangement.spacedBy(AppSpacing.sm),
+                                contentPadding = PaddingValues(bottom = AppSpacing.lg)
+                            ) {
+                                if (selectedDay.startsWith("Mittwoch", ignoreCase = true)) {
+                                    item(key = "wednesday_ab_badge") {
+                                        val badgeText = when (wednesdayStatus) {
+                                            is DayWeekStatus.Holiday ->
+                                                "Ferien (${wednesdayStatus.period.kind.label}) · kein regulärer Unterricht"
+                                            is DayWeekStatus.SchoolWeek -> {
+                                                val weekLabel = "Woche ${wednesdayStatus.weekType.name}"
+                                                if (wednesdayAbConfig.enabled) {
+                                                    val course = if (wednesdayStatus.weekType == SchoolWeekType.A) {
+                                                        wednesdayAbConfig.weekACourse.ifBlank { "Kein Unterricht" }
+                                                    } else {
+                                                        wednesdayAbConfig.weekBCourse.ifBlank { "Kein Unterricht" }
+                                                    }
+                                                    "$weekLabel · 1./2. Std.: $course"
+                                                } else {
+                                                    "$weekLabel (A/B-Filter in Einstellungen konfigurierbar)"
+                                                }
+                                            }
+                                        }
+                                        Surface(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            shape = RoundedCornerShape(AppRadius.md),
+                                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f)
+                                        ) {
+                                            Text(
+                                                text = badgeText,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                modifier = Modifier.padding(horizontal = AppSpacing.md, vertical = AppSpacing.xs)
+                                            )
+                                        }
+                                    }
+                                }
+                                if (dayStartSummary != null) {
+                                    item(key = "day_start_summary") {
+                                        DayStartSummaryCard(
+                                            day = selectedDay,
+                                            summary = dayStartSummary
+                                        )
+                                    }
+                                }
+                                items(mergedDayBlocks.size) { index ->
+                                    NativeLessonCard(
+                                        block = mergedDayBlocks[index],
+                                        index = index,
+                                        animationsDisabled = animationsDisabled
                                     )
                                 }
                             }
-                        }
-                        if (dayStartSummary != null) {
-                            item(key = "day_start_summary") {
-                                DayStartSummaryCard(
-                                    day = selectedDay,
-                                    summary = dayStartSummary
-                                )
-                            }
-                        }
-                        items(dayLessons) { lesson ->
-                            NativeLessonCard(lesson)
                         }
                     }
                 }
@@ -1846,7 +1927,29 @@ private fun formatLeadTimeLabel(minutes: Int): String {
 }
 
 @Composable
-private fun NativeLessonCard(lesson: Lesson) {
+private fun NativeLessonCard(
+    block: PlanParser.MergedLessonBlock,
+    index: Int = 0,
+    animationsDisabled: Boolean = false
+) {
+    val lesson = block.lesson
+    val reveal = remember(lesson, index, animationsDisabled) {
+        Animatable(if (animationsDisabled) 1f else 0f)
+    }
+    LaunchedEffect(lesson, index, animationsDisabled) {
+        if (animationsDisabled) {
+            reveal.snapTo(1f)
+        } else {
+            reveal.snapTo(0f)
+            reveal.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(
+                    durationMillis = 150,
+                    delayMillis = (index * 20).coerceAtMost(90)
+                )
+            )
+        }
+    }
     val isCancelled = lesson.status == LessonStatus.CANCELLED
     val isSubst = lesson.status == LessonStatus.SUBSTITUTION
     val isEva = lesson.status == LessonStatus.EVA
@@ -1874,20 +1977,26 @@ private fun NativeLessonCard(lesson: Lesson) {
         accent.copy(alpha = 0.55f)
     }
 
-    val timeInfo = remember(lesson.period) {
-        PlanParser.resolvePeriodTime(lesson.period)
-    }
     val cleanedRoom = remember(lesson.room) {
         lesson.room.replace("(???)", "").replace("???", "").trim()
     }
-    val cleanedInfo = remember(lesson.info) {
-        lesson.info.replace("(???)", "")
-            .replace(Regex("\\s{2,}"), " ")
-            .trim()
+    val cleanedInfo = remember(lesson) {
+        if (PlanParser.isRedundantLessonInfo(lesson)) {
+            ""
+        } else {
+            lesson.info.replace("(???)", "")
+                .replace(Regex("\\s{2,}"), " ")
+                .trim()
+        }
     }
 
     Surface(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .alpha(reveal.value)
+            .graphicsLayer {
+                translationY = (1f - reveal.value) * 14f
+            },
         shape = RoundedCornerShape(AppRadius.md),
         color = bg,
         border = BorderStroke(
@@ -1901,56 +2010,83 @@ private fun NativeLessonCard(lesson: Lesson) {
                 .padding(AppSpacing.md),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Surface(
+            val slots = remember(block) {
+                block.slots.ifEmpty {
+                    listOf(
+                        PlanParser.PeriodTimeInfo(
+                            startTime = block.startTime,
+                            endTime = block.endTime,
+                            periodLabel = block.periodLabel,
+                            sortMinutes = block.sortMinutes
+                        )
+                    )
+                }
+            }
+            Column(
                 modifier = Modifier.width(78.dp),
-                shape = RoundedCornerShape(AppRadius.sm),
-                color = accent.copy(alpha = 0.14f)
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Column(
-                    modifier = Modifier.padding(
-                        horizontal = AppSpacing.xs,
-                        vertical = AppSpacing.sm
-                    ),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(1.dp)
-                ) {
-                    if (timeInfo.startTime.isNotBlank()) {
-                        Text(
-                            text = timeInfo.startTime,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            textDecoration = if (isCancelled) TextDecoration.LineThrough else TextDecoration.None,
-                            color = accent,
-                            maxLines = 1
+                slots.forEachIndexed { slotIdx, slot ->
+                    if (slotIdx > 0) {
+                        Box(
+                            modifier = Modifier
+                                .width(3.dp)
+                                .height(10.dp)
+                                .background(accent.copy(alpha = 0.65f))
                         )
-                        if (timeInfo.endTime.isNotBlank()) {
-                            Text(
-                                text = "bis ${timeInfo.endTime}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1
-                            )
+                    }
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(AppRadius.sm),
+                        color = accent.copy(alpha = 0.14f)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(
+                                horizontal = AppSpacing.xs,
+                                vertical = AppSpacing.sm
+                            ),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(1.dp)
+                        ) {
+                            if (slot.startTime.isNotBlank()) {
+                                Text(
+                                    text = slot.startTime,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    textDecoration = if (isCancelled) TextDecoration.LineThrough else TextDecoration.None,
+                                    color = accent,
+                                    maxLines = 1
+                                )
+                                if (slot.endTime.isNotBlank()) {
+                                    Text(
+                                        text = "bis ${slot.endTime}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1
+                                    )
+                                }
+                                if (slot.periodLabel.isNotBlank()) {
+                                    Text(
+                                        text = slot.periodLabel,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = accent.copy(alpha = 0.9f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            } else {
+                                Text(
+                                    text = slot.periodLabel.ifBlank { lesson.period.ifBlank { "-" } },
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = accent,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
                         }
-                        if (timeInfo.periodLabel.isNotBlank()) {
-                            Text(
-                                text = timeInfo.periodLabel,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = accent.copy(alpha = 0.9f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    } else {
-                        Text(
-                            text = timeInfo.periodLabel.ifBlank { lesson.period.ifBlank { "-" } },
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = accent,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            textAlign = TextAlign.Center
-                        )
                     }
                 }
             }
@@ -2059,6 +2195,9 @@ private fun SettingsSheet(
     fullScreenAllowed: Boolean,
     batteryUnrestricted: Boolean,
     lastBgSyncLabel: String,
+    lastHistoryBackupEpochMs: Long,
+    onExportHistory: () -> Unit,
+    onImportHistory: () -> Unit,
     onDarkModeChange: (Boolean) -> Unit,
     onHideNavChange: (Boolean) -> Unit,
     onAutoNavChange: (Boolean) -> Unit,
@@ -2166,6 +2305,27 @@ private fun SettingsSheet(
 
                     Spacer(modifier = Modifier.height(AppSpacing.lg))
 
+                    OutlinedButton(
+                        onClick = onEditCourses,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(AppSizes.buttonHeight),
+                        shape = RoundedCornerShape(AppRadius.md)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Edit,
+                            contentDescription = null,
+                            modifier = Modifier.size(AppSizes.iconMedium)
+                        )
+                        Spacer(modifier = Modifier.width(AppSpacing.sm))
+                        Text(
+                            text = "Meine Kurse verwalten (${courses.size})",
+                            style = MaterialTheme.typography.titleSmall
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(AppSpacing.lg))
+
                     Text(
                         text = "DARSTELLUNG & NAVIGATION",
                         style = MaterialTheme.typography.labelSmall,
@@ -2179,14 +2339,6 @@ private fun SettingsSheet(
                         subtitle = "Dunkler Hintergrund für die IServ-Website",
                         checked = darkMode,
                         onCheckedChange = onDarkModeChange
-                    )
-
-                    AppSettingsToggleRow(
-                        icon = Icons.Rounded.VisibilityOff,
-                        title = "IServ-Sidebar ausblenden",
-                        subtitle = "Mehr Platz für den Plan auf kleineren Bildschirmen",
-                        checked = hideNav,
-                        onCheckedChange = onHideNavChange
                     )
 
                     AppSettingsToggleRow(
@@ -2611,26 +2763,53 @@ private fun SettingsSheet(
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     Spacer(modifier = Modifier.height(AppSpacing.lg))
 
-                    OutlinedButton(
-                        onClick = onEditCourses,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(AppSizes.buttonHeight),
-                        shape = RoundedCornerShape(AppRadius.md)
+                    Text(
+                        text = "SICHERUNG",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(AppSpacing.xs))
+                    val lastBackupText = remember(lastHistoryBackupEpochMs) {
+                        if (lastHistoryBackupEpochMs <= 0L) {
+                            "Noch nie"
+                        } else {
+                            java.time.Instant.ofEpochMilli(lastHistoryBackupEpochMs)
+                                .atZone(java.time.ZoneId.systemDefault())
+                                .toLocalDateTime()
+                                .format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy, HH:mm")) + " Uhr"
+                        }
+                    }
+                    Text(
+                        text = "Zuletzt gesichert: $lastBackupText",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(AppSpacing.sm))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(AppSpacing.sm)
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Edit,
-                            contentDescription = null,
-                            modifier = Modifier.size(AppSizes.iconMedium)
-                        )
-                        Spacer(modifier = Modifier.width(AppSpacing.sm))
-                        Text(
-                            text = "Meine Kurse verwalten",
-                            style = MaterialTheme.typography.titleSmall
-                        )
+                        OutlinedButton(
+                            onClick = onExportHistory,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(AppSizes.buttonHeight),
+                            shape = RoundedCornerShape(AppRadius.md)
+                        ) {
+                            Text("Verlauf sichern", style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        OutlinedButton(
+                            onClick = onImportHistory,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(AppSizes.buttonHeight),
+                            shape = RoundedCornerShape(AppRadius.md)
+                        ) {
+                            Text("Verlauf wiederherstellen", style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                     }
 
-                    Spacer(modifier = Modifier.height(AppSpacing.sm))
+                    Spacer(modifier = Modifier.height(AppSpacing.lg))
 
                     Button(
                         onClick = onReload,
