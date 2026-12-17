@@ -1015,12 +1015,11 @@ fun MainScreen(
                     val displayedPlanDate = remember(activeProfile, planDate, allPlanDate) {
                         if (activeProfile.isOwn) planDate else allPlanDate.ifBlank { planDate }
                     }
-                    val activeFriendForLane = remember(profiles, activeProfileId) {
-                        profiles.firstOrNull { !it.isOwn && it.id == activeProfileId }
+                    val laneFriends = remember(profiles, activeProfile.id) {
+                        profiles.filter { !it.isOwn && it.id != activeProfile.id }
                     }
-                    val friendLaneLessons = remember(activeFriendForLane, allExtractedLessons) {
-                        if (activeFriendForLane == null) emptyList()
-                        else PlanParser.filterLessonsForCourses(allExtractedLessons, activeFriendForLane.courses)
+                    val friendColorMap = remember(profiles) {
+                        prefsManager.ensureFriendColors()
                     }
                     TagesbandPlanScreen(
                         lessons = displayedLessons,
@@ -1031,8 +1030,9 @@ fun MainScreen(
                         holidays = holidays,
                         isLoading = isLoading || autoNavPending,
                         isOfflineError = loadErrorMessage != null,
-                        activeFriendProfile = activeFriendForLane,
-                        friendLessons = friendLaneLessons,
+                        friendProfiles = laneFriends,
+                        friendColorMap = friendColorMap,
+                        allExtractedLessons = allExtractedLessons,
                         onOpenIserv = {
                             viewMode = VIEW_MODE_WEB
                             jumpToPlanInWeb()

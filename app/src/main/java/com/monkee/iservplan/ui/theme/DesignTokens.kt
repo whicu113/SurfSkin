@@ -120,8 +120,10 @@ object TagesbandDimens {
     val railX = 55.dp
     val railWidth = 2.dp
     val blocksStartX = 72.dp
-    val friendLaneWidth = 12.dp
-    val blockToFriendLaneGap = 10.dp
+
+    val avatarSize = 20.dp
+    val avatarOverlap = 6.dp
+    val avatarRingWidth = 2.dp
 
     val nowPillWidth = 46.dp
     val nowPillHeight = 22.dp
@@ -153,8 +155,8 @@ data class TagesbandPalette(
     val cancelStripeFg: Color,
     val cancelText: Color,
     val pauseBorder: Color,
-    val friendLesson: Color,
-    val mutualFreeYellow: Color,
+    val avatarFreeBg: Color,
+    val avatarFreeFg: Color,
     val activeTabAccent: Color
 )
 
@@ -172,8 +174,8 @@ val LightTagesbandPalette = TagesbandPalette(
     cancelStripeFg = TagesbandCancelStripeFgLight,
     cancelText = TagesbandCancelTextLight,
     pauseBorder = TagesbandPauseBorderLight,
-    friendLesson = TagesbandInkLight,
-    mutualFreeYellow = FriendMutualFreeYellow,
+    avatarFreeBg = Color(0xFFDAD8CF),
+    avatarFreeFg = Color(0xFF5C5F66),
     activeTabAccent = SubjectOrange
 )
 
@@ -191,8 +193,8 @@ val DarkTagesbandPalette = TagesbandPalette(
     cancelStripeFg = TagesbandCancelStripeFgDark,
     cancelText = TagesbandCancelTextDark,
     pauseBorder = TagesbandPauseBorderDark,
-    friendLesson = TagesbandFriendLessonDark,
-    mutualFreeYellow = FriendMutualFreeYellow,
+    avatarFreeBg = Color(0xFF2C3038),
+    avatarFreeFg = Color(0xFF9BA0AA),
     activeTabAccent = SubjectOrange
 )
 

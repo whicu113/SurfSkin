@@ -72,8 +72,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.monkee.iservplan.data.BlockVisualState
 import com.monkee.iservplan.data.DayTimelineLayout
-import com.monkee.iservplan.data.FriendLaneSegment
-import com.monkee.iservplan.data.FriendLaneState
+import com.monkee.iservplan.data.FriendOverlap
 import com.monkee.iservplan.data.SubjectColorManager
 import com.monkee.iservplan.data.TagesbandCopy
 import com.monkee.iservplan.data.TagesbandLayout
@@ -86,6 +85,7 @@ import com.monkee.iservplan.model.WednesdayAbConfig
 import com.monkee.iservplan.data.AbWeekCalendar
 import com.monkee.iservplan.data.HolidayPeriod
 import com.monkee.iservplan.data.PlanParser
+import com.monkee.iservplan.ui.theme.FriendColorPalette
 import com.monkee.iservplan.ui.theme.InterFontFamily
 import com.monkee.iservplan.ui.theme.SpaceGroteskFontFamily
 import com.monkee.iservplan.ui.theme.SubjectPalette
@@ -96,12 +96,6 @@ import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
 import kotlin.math.ceil
-
-/**
- * Feature flag for the right-hand friend sharing lane.
- * Kept false until explicit friend schedule-sharing consent is implemented.
- */
-const val ENABLE_FRIEND_SHARE_LANE = false
 
 enum class TagesbandTab {
     PLAN,
@@ -120,8 +114,9 @@ fun TagesbandPlanScreen(
     holidays: List<HolidayPeriod>,
     isLoading: Boolean,
     isOfflineError: Boolean,
-    activeFriendProfile: UserProfile? = null,
-    friendLessons: List<Lesson> = emptyList(),
+    friendProfiles: List<UserProfile> = emptyList(),
+    friendColorMap: Map<String, Int> = emptyMap(),
+    allExtractedLessons: List<Lesson> = emptyList(),
     onOpenIserv: () -> Unit,
     onRetryLoad: () -> Unit,
     modifier: Modifier = Modifier
@@ -210,25 +205,35 @@ fun TagesbandPlanScreen(
         }
     }
 
-    val showFriendLane = ENABLE_FRIEND_SHARE_LANE && activeFriendProfile != null && !activeFriendProfile.isOwn
-    val dayFriendLessons = remember(showFriendLane, friendLessons, selectedTab) {
-        if (!showFriendLane) emptyList()
-        else friendLessons.filter { it.day.trim().equals(selectedTab.dayName, ignoreCase = true) }
-    }
-
-    val timeline = remember(dayLessons, selectedTab.isToday, nowTime, showFriendLane, dayFriendLessons, activeFriendProfile) {
+    val timeline = remember(dayLessons, selectedTab.isToday, nowTime) {
         TagesbandLayout.buildDayTimeline(
             lessons = dayLessons,
             isToday = selectedTab.isToday,
-            nowTime = nowTime,
-            friendLessons = dayFriendLessons,
-            friendName = if (showFriendLane) activeFriendProfile?.name else null
+            nowTime = nowTime
         )
     }
 
-    val friendSegments = remember(showFriendLane, timeline, dayFriendLessons) {
-        if (!showFriendLane) emptyList()
-        else TagesbandLayout.buildFriendLaneSegments(timeline, dayFriendLessons)
+    val multiFriendTimeline = remember(
+        timeline,
+        dayLessons,
+        friendProfiles,
+        allExtractedLessons,
+        friendColorMap,
+        selectedTab,
+        wednesdayAbConfig,
+        holidays
+    ) {
+        FriendOverlap.computeMultiFriendTimeline(
+            timeline = timeline,
+            myDayLessons = dayLessons,
+            friends = friendProfiles,
+            allExtractedLessons = allExtractedLessons,
+            friendColorMap = friendColorMap,
+            dayName = selectedTab.dayName,
+            date = selectedTab.date,
+            myWednesdayAbConfig = wednesdayAbConfig,
+            holidays = holidays
+        )
     }
 
     val subtitle = remember(dayLessons, selectedTab.isToday, nowTime) {
@@ -306,13 +311,7 @@ fun TagesbandPlanScreen(
                 maxLines = 2
             )
 
-            if (showFriendLane && activeFriendProfile != null) {
-                Spacer(modifier = Modifier.height(14.dp))
-                FriendLaneLegend(friendName = activeFriendProfile.name)
-                Spacer(modifier = Modifier.height(12.dp))
-            } else {
-                Spacer(modifier = Modifier.height(TagesbandDimens.subtitleToBandGap))
-            }
+            Spacer(modifier = Modifier.height(TagesbandDimens.subtitleToBandGap))
 
             // 4. Body: Empty / Loading / Offline / Timeline
             when {
@@ -352,8 +351,9 @@ fun TagesbandPlanScreen(
                     TagesbandTimelineCanvas(
                         timeline = timeline,
                         colorAssignments = colorAssignments,
-                        showFriendLane = showFriendLane,
-                        friendSegments = friendSegments
+                        multiFriendTimeline = multiFriendTimeline,
+                        isToday = selectedTab.isToday,
+                        nowMinutes = nowTime.hour * 60 + nowTime.minute
                     )
                 }
             }
@@ -440,70 +440,21 @@ private fun WeekDayBar(
 }
 
 @Composable
-private fun FriendLaneLegend(friendName: String) {
-    val colors = TagesbandTheme.colors
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.End,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(
-            modifier = Modifier
-                .size(width = 6.dp, height = 10.dp)
-                .clip(CircleShape)
-                .background(colors.friendLesson)
-        )
-        Spacer(modifier = Modifier.width(5.dp))
-        Text(
-            text = TagesbandCopy.friendLegendHasClass(friendName),
-            style = TextStyle(
-                fontFamily = InterFontFamily,
-                fontWeight = FontWeight.Medium,
-                fontSize = 12.sp,
-                lineHeight = 14.sp
-            ),
-            color = colors.textSecondary
-        )
-        Spacer(modifier = Modifier.width(12.dp))
-        Box(
-            modifier = Modifier
-                .size(width = 6.dp, height = 10.dp)
-                .clip(CircleShape)
-                .background(colors.mutualFreeYellow)
-        )
-        Spacer(modifier = Modifier.width(5.dp))
-        Text(
-            text = TagesbandCopy.FRIEND_LEGEND_BOTH_FREE,
-            style = TextStyle(
-                fontFamily = InterFontFamily,
-                fontWeight = FontWeight.Medium,
-                fontSize = 12.sp,
-                lineHeight = 14.sp
-            ),
-            color = colors.textSecondary
-        )
-    }
-}
-
-@Composable
 fun TagesbandTimelineCanvas(
     timeline: DayTimelineLayout,
     colorAssignments: Map<String, Int>,
-    showFriendLane: Boolean,
-    friendSegments: List<FriendLaneSegment>,
+    multiFriendTimeline: FriendOverlap.MultiFriendTimelineResult,
+    isToday: Boolean,
+    nowMinutes: Int,
     modifier: Modifier = Modifier
 ) {
     val colors = TagesbandTheme.colors
+    val friendAvatars = multiFriendTimeline.displayedFriends
 
     BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
         val totalWidth = maxWidth
         val blocksLeft = TagesbandDimens.blocksStartX
-        val rightReserved = if (showFriendLane) {
-            TagesbandDimens.friendLaneWidth + TagesbandDimens.blockToFriendLaneGap
-        } else {
-            0.dp
-        }
-        val blocksAreaWidth = (totalWidth - blocksLeft - rightReserved).coerceAtLeast(120.dp)
+        val blocksAreaWidth = (totalWidth - blocksLeft).coerceAtLeast(120.dp)
 
         // Collision-free vertical Layout: honors 1.25 dp/min nominal positions while
         // automatically pushing subsequent blocks/ticks down if a block grows (e.g. 45-min card or large font).
@@ -528,6 +479,8 @@ fun TagesbandTimelineCanvas(
                             fontFeatureSettings = "tnum"
                         ),
                         color = colors.textSecondary,
+                        maxLines = 1,
+                        softWrap = false,
                         modifier = Modifier.width(TagesbandDimens.timeAxisWidth)
                     )
                 }
@@ -536,7 +489,7 @@ fun TagesbandTimelineCanvas(
                 timeline.blocks.forEach { block ->
                     when (block) {
                         is TimelineBlock.LessonBlock -> {
-                            val laneWidth = if (block.laneCount > 1) {
+                            val colWidth = if (block.laneCount > 1) {
                                 (blocksAreaWidth - 6.dp * (block.laneCount - 1)) / block.laneCount
                             } else {
                                 blocksAreaWidth
@@ -547,7 +500,7 @@ fun TagesbandTimelineCanvas(
                                 block = block,
                                 subjectColor = SubjectColorManager.getSubjectColor(block.courseCode, colorAssignments),
                                 modifier = Modifier
-                                    .width(laneWidth + extra * 2)
+                                    .width(colWidth + extra * 2)
                                     .heightIn(min = block.heightDp.dp)
                             )
                         }
@@ -562,21 +515,19 @@ fun TagesbandTimelineCanvas(
                     }
                 }
 
-                // Optional Friend Lane segments
-                if (showFriendLane) {
-                    friendSegments.forEach { seg ->
-                        val segColor = when (seg.state) {
-                            FriendLaneState.FRIEND_LESSON -> colors.friendLesson
-                            FriendLaneState.MUTUAL_FREE -> colors.mutualFreeYellow
-                            FriendLaneState.IDLE -> Color.Transparent
-                        }
-                        Box(
-                            modifier = Modifier
-                                .width(TagesbandDimens.friendLaneWidth)
-                                .height(seg.heightDp.dp)
-                                .clip(CircleShape)
-                                .background(segColor)
+                // Friend avatar rows for each non-final tick
+                val nonFinalTickCount = (timeline.ticks.size - 1).coerceAtLeast(0)
+                for (tIdx in 0 until nonFinalTickCount) {
+                    val tick = timeline.ticks[tIdx]
+                    if (friendAvatars.isNotEmpty()) {
+                        LeftRailAvatarCluster(
+                            tickMinutes = tick.minutes,
+                            friends = friendAvatars,
+                            overflowCount = if (tIdx == 0) multiFriendTimeline.overflowCount else 0,
+                            colorAssignments = colorAssignments
                         )
+                    } else {
+                        Spacer(modifier = Modifier.size(0.dp))
                     }
                 }
 
@@ -617,14 +568,15 @@ fun TagesbandTimelineCanvas(
             val railMeasurable = measurables[idx++]
             val tickMeasurables = timeline.ticks.map { measurables[idx++] }
             val blockMeasurables = timeline.blocks.map { measurables[idx++] }
-            val friendMeasurables = if (showFriendLane) friendSegments.map { measurables[idx++] } else emptyList()
+            val nonFinalTickCount = (timeline.ticks.size - 1).coerceAtLeast(0)
+            val avatarClusterMeasurables = (0 until nonFinalTickCount).map { measurables[idx++] }
             val hasNow = timeline.nowMarkerYDp != null && timeline.nowTimeText != null
             val nowPillMeasurable = if (hasNow) measurables[idx++] else null
             val nowLineMeasurable = if (hasNow) measurables[idx++] else null
 
             val tickPlaceables = tickMeasurables.map { it.measure(loose) }
             val blockPlaceables = blockMeasurables.map { it.measure(loose) }
-            val friendPlaceables = friendMeasurables.map { it.measure(loose) }
+            val avatarClusterPlaceables = avatarClusterMeasurables.map { it.measure(loose) }
             val nowPillPlaceable = nowPillMeasurable?.measure(loose)
             val nowLinePlaceable = nowLineMeasurable?.measure(loose)
 
@@ -667,11 +619,24 @@ fun TagesbandTimelineCanvas(
                 }
             }
 
-            val totalHeightPx = (timeline.totalHeightDp.dp.roundToPx() + extraShiftPx)
-                .coerceAtLeast(
-                    if (blockPlaceables.isEmpty()) 0
-                    else timeline.blocks.indices.maxOf { blockY[it] + blockPlaceables[it].height }
-                )
+            // Build piecewise-linear time->Y mapping from actual placed blocks
+            val densityVal = density
+            val placedTopDp = timeline.blocks.indices.map { blockY[it].toFloat() / densityVal }
+            val placedHeightDp = timeline.blocks.indices.map { idxB ->
+                maxOf(blockPlaceables[idxB].height.toFloat() / densityVal, timeline.blocks[idxB].heightDp)
+            }
+            val ySegments = TagesbandLayout.buildTimeToYSegments(
+                blocks = timeline.blocks,
+                placedTopDp = placedTopDp,
+                placedHeightDp = placedHeightDp
+            )
+
+            val blocksBottomPx = if (blockPlaceables.isEmpty()) 0
+            else timeline.blocks.indices.maxOf { blockY[it] + blockPlaceables[it].height }
+            val totalHeightPx = maxOf(
+                timeline.totalHeightDp.dp.roundToPx() + extraShiftPx,
+                blocksBottomPx
+            )
 
             val railPlaceable = railMeasurable.measure(
                 loose.copy(minHeight = totalHeightPx, maxHeight = totalHeightPx)
@@ -680,12 +645,12 @@ fun TagesbandTimelineCanvas(
             val blocksLeftPx = blocksLeft.roundToPx()
             val railXPx = TagesbandDimens.railX.roundToPx()
             val totalWidthPx = totalWidth.roundToPx()
-            val friendLaneXPx = totalWidthPx - TagesbandDimens.friendLaneWidth.roundToPx()
+            val avatarGapPx = 3.dp.roundToPx()
 
             layout(totalWidthPx, totalHeightPx + 16.dp.roundToPx()) {
                 railPlaceable.placeRelative(railXPx, 0)
 
-                // Place ticks aligned to their matching block top (or end-of-day bottom)
+                // Place ticks aligned to their matching block top (or end-of-day bottom) + friend avatars directly under non-final ticks
                 tickPlaceables.forEachIndexed { tIdx, tp ->
                     val tick = timeline.ticks[tIdx]
                     val isLast = tIdx == timeline.ticks.lastIndex
@@ -696,6 +661,10 @@ fun TagesbandTimelineCanvas(
                         if (matchIdx >= 0) blockY[matchIdx] else tick.yDp.dp.roundToPx()
                     }
                     tp.placeRelative(0, y)
+
+                    if (!isLast && tIdx < avatarClusterPlaceables.size && friendAvatars.isNotEmpty()) {
+                        avatarClusterPlaceables[tIdx].placeRelative(0, y + tp.height + avatarGapPx)
+                    }
                 }
 
                 // Place blocks
@@ -703,7 +672,7 @@ fun TagesbandTimelineCanvas(
                     val p = blockPlaceables[idxB]
                     val x = when (b) {
                         is TimelineBlock.LessonBlock -> {
-                            val laneWidthPx = if (b.laneCount > 1) {
+                            val colWidthPx = if (b.laneCount > 1) {
                                 ((blocksAreaWidth - 6.dp * (b.laneCount - 1)) / b.laneCount).roundToPx()
                             } else {
                                 blocksAreaWidth.roundToPx()
@@ -711,34 +680,125 @@ fun TagesbandTimelineCanvas(
                             val extraPx = if (b.visualState == BlockVisualState.CURRENT) {
                                 TagesbandDimens.currentBlockExtraWidthPerSide.roundToPx()
                             } else 0
-                            blocksLeftPx + (laneWidthPx + 6.dp.roundToPx()) * b.laneIndex - extraPx
+                            blocksLeftPx + (colWidthPx + 6.dp.roundToPx()) * b.laneIndex - extraPx
                         }
                         is TimelineBlock.PauseBlock -> blocksLeftPx
                     }
                     p.placeRelative(x, blockY[idxB])
                 }
 
-                // Place friend lane segments
-                friendPlaceables.forEachIndexed { fIdx, fp ->
-                    val seg = friendSegments[fIdx]
-                    if (seg.state != FriendLaneState.IDLE) {
-                        fp.placeRelative(friendLaneXPx, seg.topDp.dp.roundToPx())
+                // Place Now-Marker via time->Y mapping
+                if (isToday && ySegments.isNotEmpty() && nowPillPlaceable != null && nowLinePlaceable != null) {
+                    val rawNowY = timeline.nowMarkerYDp
+                    if (rawNowY != null) {
+                        val nowYPx = TagesbandLayout.mapMinuteToYDp(nowMinutes, ySegments)
+                            .dp.roundToPx()
+                            .coerceIn(0, totalHeightPx)
+                        nowPillPlaceable.placeRelative(
+                            0,
+                            (nowYPx - nowPillPlaceable.height / 2).coerceAtLeast(0)
+                        )
+                        nowLinePlaceable.placeRelative(
+                            TagesbandDimens.nowPillWidth.roundToPx(),
+                            nowYPx - nowLinePlaceable.height / 2
+                        )
                     }
                 }
+            }
+        }
+    }
+}
 
-                // Place Now-Marker
-                val rawNowY = timeline.nowMarkerYDp
-                if (rawNowY != null && nowPillPlaceable != null && nowLinePlaceable != null) {
-                    val nowYPx = (rawNowY.dp.roundToPx() + extraShiftPx / 2).coerceIn(0, totalHeightPx)
-                    nowPillPlaceable.placeRelative(
-                        0,
-                        (nowYPx - nowPillPlaceable.height / 2).coerceAtLeast(0)
-                    )
-                    nowLinePlaceable.placeRelative(
-                        TagesbandDimens.nowPillWidth.roundToPx(),
-                        nowYPx - nowLinePlaceable.height / 2
+@Composable
+private fun LeftRailAvatarCluster(
+    tickMinutes: Int,
+    friends: List<FriendOverlap.FriendAvatarTimeline>,
+    overflowCount: Int,
+    colorAssignments: Map<String, Int>
+) {
+    val colors = TagesbandTheme.colors
+    val avatarSize = TagesbandDimens.avatarSize
+    val step = avatarSize - TagesbandDimens.avatarOverlap
+
+    Column(
+        modifier = Modifier.width(TagesbandDimens.timeAxisWidth + 4.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .height(avatarSize)
+                .fillMaxWidth()
+        ) {
+            friends.forEachIndexed { idx, friendTimeline ->
+                val entry = friendTimeline.tickStates.firstOrNull { it.tickMinutes == tickMinutes }
+                val isBusy = entry?.state == FriendOverlap.FriendTickState.HAS_LESSON
+                val bg = if (isBusy) {
+                    FriendColorPalette[friendTimeline.colorIndex % FriendColorPalette.size]
+                } else {
+                    colors.avatarFreeBg
+                }
+                val fg = if (isBusy) {
+                    SubjectColorManager.contrastTextColor(bg)
+                } else {
+                    colors.avatarFreeFg
+                }
+                val ringModifier = if (entry?.sameCourse == true && !entry.blockCourseCode.isNullOrBlank()) {
+                    val ringColor = SubjectColorManager.getSubjectColor(entry.blockCourseCode, colorAssignments)
+                    Modifier.border(TagesbandDimens.avatarRingWidth, ringColor, CircleShape)
+                } else {
+                    Modifier.border(1.dp, colors.background, CircleShape)
+                }
+                val stateSpeech = if (isBusy) {
+                    if (entry?.sameCourse == true) "im gleichen Kurs" else "hat Unterricht"
+                } else {
+                    "hat frei"
+                }
+
+                Box(
+                    modifier = Modifier
+                        .offset(x = step * idx)
+                        .size(avatarSize)
+                        .clip(CircleShape)
+                        .background(bg)
+                        .then(ringModifier)
+                        .semantics {
+                            contentDescription = "${friendTimeline.friend.name} $stateSpeech"
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = friendTimeline.initials,
+                        style = TextStyle(
+                            fontFamily = SpaceGroteskFontFamily,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 9.sp,
+                            lineHeight = 10.sp
+                        ),
+                        color = fg,
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
+            }
+        }
+        if (overflowCount > 0) {
+            Box(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(colors.dayInactive)
+                    .padding(horizontal = 5.dp, vertical = 1.dp)
+            ) {
+                Text(
+                    text = "+$overflowCount",
+                    style = TextStyle(
+                        fontFamily = InterFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 9.sp,
+                        lineHeight = 11.sp
+                    ),
+                    color = colors.ink,
+                    maxLines = 1
+                )
             }
         }
     }
@@ -845,7 +905,7 @@ fun LessonBlockCard(
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.Bottom
                 ) {
                     Text(
@@ -856,7 +916,10 @@ fun LessonBlockCard(
                             fontSize = 14.sp,
                             lineHeight = 18.sp
                         ),
-                        color = colors.cancelText
+                        color = colors.cancelText,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
                     )
                     Text(
                         text = "${block.startTimeText}–${block.endTimeText}",
@@ -867,7 +930,9 @@ fun LessonBlockCard(
                             lineHeight = 18.sp,
                             fontFeatureSettings = "tnum"
                         ),
-                        color = colors.cancelText
+                        color = colors.cancelText,
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
             }
@@ -977,21 +1042,21 @@ fun LessonBlockCard(
                     }
                 }
 
-                val midLine = if (block.room.isNotBlank()) {
-                    "${block.subjectFullName} · ${TagesbandCopy.LABEL_ROOM} ${block.room}"
-                } else {
-                    block.subjectFullName
-                }
-                Text(
-                    text = midLine,
-                    style = TextStyle(
-                        fontFamily = InterFontFamily,
-                        fontWeight = FontWeight.Medium,
-                        fontSize = 14.sp,
-                        lineHeight = 18.sp
-                    ),
-                    color = textColor
-                )
+                    val midLine = if (block.room.isNotBlank()) {
+                        "${block.subjectFullName} · ${TagesbandCopy.LABEL_ROOM} ${block.room}"
+                    } else {
+                        block.subjectFullName
+                    }
+                    Text(
+                        text = midLine,
+                        style = TextStyle(
+                            fontFamily = InterFontFamily,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 14.sp,
+                            lineHeight = 18.sp
+                        ),
+                        color = textColor
+                    )
 
                 // Progress Bar (6dp track Ink 22%, fill Ink, white knob with 3dp Ink border)
                 val barInk = textColor
@@ -1068,10 +1133,10 @@ fun LessonBlockCard(
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.Top
                 ) {
-                    Column {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = block.courseCode,
                             style = TextStyle(
@@ -1144,7 +1209,9 @@ fun LessonBlockCard(
                                     fontSize = 12.sp,
                                     lineHeight = 14.sp
                                 ),
-                                color = textColor.copy(alpha = 0.78f)
+                                color = textColor.copy(alpha = 0.78f),
+                                maxLines = 1,
+                                softWrap = false
                             )
                             Text(
                                 text = block.room,
@@ -1155,7 +1222,9 @@ fun LessonBlockCard(
                                     lineHeight = 24.sp,
                                     fontFeatureSettings = "tnum"
                                 ),
-                                color = textColor
+                                color = textColor,
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
                     }
@@ -1165,7 +1234,7 @@ fun LessonBlockCard(
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.Bottom
                 ) {
                     Text(
@@ -1176,7 +1245,10 @@ fun LessonBlockCard(
                             fontSize = 14.sp,
                             lineHeight = 18.sp
                         ),
-                        color = textColor
+                        color = textColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
                     )
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
@@ -1188,7 +1260,9 @@ fun LessonBlockCard(
                                 lineHeight = 18.sp,
                                 fontFeatureSettings = "tnum"
                             ),
-                            color = textColor
+                            color = textColor,
+                            maxLines = 1,
+                            softWrap = false
                         )
                         if (block.visualState == BlockVisualState.PAST) {
                             Spacer(modifier = Modifier.width(4.dp))
@@ -1263,47 +1337,6 @@ fun PauseBlockCard(
                     ),
                     color = colors.textSecondary
                 )
-            }
-
-            if (block.friendAlsoFreeName != null) {
-                Row(
-                    modifier = Modifier
-                        .height(TagesbandDimens.friendChipHeight)
-                        .clip(CircleShape)
-                        .background(colors.mutualFreeYellow)
-                        .padding(start = 4.dp, end = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(18.dp)
-                            .clip(CircleShape)
-                            .background(colors.ink),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = block.friendAlsoFreeName.take(1).uppercase(),
-                            style = TextStyle(
-                                fontFamily = SpaceGroteskFontFamily,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 12.sp,
-                                lineHeight = 12.sp
-                            ),
-                            color = colors.background
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = TagesbandCopy.friendAlsoFreeChip(block.friendAlsoFreeName),
-                        style = TextStyle(
-                            fontFamily = InterFontFamily,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 13.sp,
-                            lineHeight = 16.sp
-                        ),
-                        color = colors.ink
-                    )
-                }
             }
         }
     }

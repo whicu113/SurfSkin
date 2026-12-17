@@ -44,6 +44,22 @@ object TagesbandCopy {
     fun friendLegendHasClass(name: String): String = "$name hat Unterricht"
     const val FRIEND_LEGEND_BOTH_FREE = "Ihr beide frei"
     fun friendAlsoFreeChip(name: String): String = "$name ist auch frei"
+    fun friendAlsoHereChip(name: String): String = "$name auch hier"
+    fun friendsCountFreeChip(count: Int): String = "$count Freunde auch frei"
+    fun friendsAlsoFreeList(names: List<String>): String = when {
+        names.isEmpty() -> ""
+        names.size == 1 -> "${names[0]} ist auch frei"
+        names.size == 2 -> "${names[0]} und ${names[1]} auch frei"
+        else -> "${names[0]} +${names.size - 1} auch frei"
+    }
+
+    fun subtitleFriendsFreeAddon(names: List<String>, earliestStart: String): String = when {
+        names.isEmpty() -> ""
+        names.size == 1 && earliestStart.isNotBlank() -> " ${names[0]} ab $earliestStart."
+        names.size == 1 -> " ${names[0]} auch."
+        names.size == 2 -> " ${names[0]} und ${names[1]}."
+        else -> " ${names.size} Freunde."
+    }
 
     const val EMPTY_NO_PLAN_TITLE = "Noch kein Plan geladen."
     const val EMPTY_NO_PLAN_BODY = "Öffne einmal IServ, dann ziehen wir deine Stunden direkt ins Band."

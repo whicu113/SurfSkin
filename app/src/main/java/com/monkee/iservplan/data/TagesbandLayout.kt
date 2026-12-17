@@ -55,8 +55,7 @@ sealed interface TimelineBlock {
         override val topDp: Float,
         override val heightDp: Float,
         val title: String,
-        val durationMinutes: Int,
-        val friendAlsoFreeName: String? = null
+        val durationMinutes: Int
     ) : TimelineBlock
 }
 
@@ -66,24 +65,19 @@ data class TimeAxisTick(
     val yDp: Float
 )
 
+data class TimelineYSegment(
+    val startMinutes: Int,
+    val endMinutes: Int,
+    val startYDp: Float,
+    val endYDp: Float
+)
+
 data class DayTimelineLayout(
     val blocks: List<TimelineBlock>,
     val ticks: List<TimeAxisTick>,
     val totalHeightDp: Float,
     val nowMarkerYDp: Float?,
     val nowTimeText: String?
-)
-
-enum class FriendLaneState {
-    FRIEND_LESSON,
-    MUTUAL_FREE,
-    IDLE
-}
-
-data class FriendLaneSegment(
-    val topDp: Float,
-    val heightDp: Float,
-    val state: FriendLaneState
 )
 
 data class DaySubtitle(
@@ -254,9 +248,7 @@ object TagesbandLayout {
         nowTime: LocalTime = LocalTime.now(),
         scaleDpPerMin: Float = DEFAULT_SCALE_DP_PER_MIN,
         minBlockHeightDp: Float = MIN_BLOCK_HEIGHT_DP,
-        maxPauseHeightDp: Float = MAX_PAUSE_HEIGHT_DP,
-        friendLessons: List<Lesson> = emptyList(),
-        friendName: String? = null
+        maxPauseHeightDp: Float = MAX_PAUSE_HEIGHT_DP
     ): DayTimelineLayout {
         val sorted = mergeConsecutiveSameCourse(toTimedLessons(lessons))
         if (sorted.isEmpty()) {
@@ -270,12 +262,6 @@ object TagesbandLayout {
         }
 
         val nowMin = nowTime.hour * 60 + nowTime.minute
-        val friendTimed = if (friendName != null) {
-            mergeConsecutiveSameCourse(toTimedLessons(friendLessons))
-                .filter { it.lesson.status != LessonStatus.CANCELLED }
-        } else {
-            emptyList()
-        }
 
         val blocks = ArrayList<TimelineBlock>()
         val ticks = ArrayList<TimeAxisTick>()
@@ -303,16 +289,6 @@ object TagesbandLayout {
                 if (gapMin >= PAUSE_THRESHOLD_MINUTES) {
                     ticks.add(TimeAxisTick(formatMinutes(cursorMin), cursorMin, cursorY))
                     val pauseHeight = min(gapMin * scaleDpPerMin, maxPauseHeightDp)
-                    val freeName = if (friendName != null) {
-                        val overlapFreeMin = computeFriendFreeOverlapMinutes(
-                            windowStart = cursorMin,
-                            windowEnd = item.startMin,
-                            friendLessons = friendTimed
-                        )
-                        if (overlapFreeMin > MUTUAL_FREE_CHIP_THRESHOLD_MINUTES) friendName else null
-                    } else {
-                        null
-                    }
                     blocks.add(
                         TimelineBlock.PauseBlock(
                             id = "pause_${cursorMin}_${item.startMin}",
@@ -327,8 +303,7 @@ object TagesbandLayout {
                             } else {
                                 TagesbandCopy.PAUSE_FREE
                             },
-                            durationMinutes = gapMin,
-                            friendAlsoFreeName = freeName
+                            durationMinutes = gapMin
                         )
                     )
                     cursorY += pauseHeight
@@ -466,64 +441,61 @@ object TagesbandLayout {
         return totalHeightDp
     }
 
-    private fun computeFriendFreeOverlapMinutes(
-        windowStart: Int,
-        windowEnd: Int,
-        friendLessons: List<TimedLesson>
-    ): Int {
-        var busyMinutes = 0
-        for (fl in friendLessons) {
-            val oStart = max(windowStart, fl.startMin)
-            val oEnd = min(windowEnd, fl.endMin)
-            if (oEnd > oStart) {
-                busyMinutes += (oEnd - oStart)
+    /**
+     * Builds a piecewise-linear time -> Y (in dp) mapping from placed blocks and gaps,
+     * preserving exact alignment even when blocks grow beyond nominal height (e.g. 45-min card or large font).
+     */
+    fun buildTimeToYSegments(
+        blocks: List<TimelineBlock>,
+        placedTopDp: List<Float>,
+        placedHeightDp: List<Float>,
+        scaleDpPerMin: Float = DEFAULT_SCALE_DP_PER_MIN
+    ): List<TimelineYSegment> {
+        if (blocks.isEmpty()) return emptyList()
+        val out = ArrayList<TimelineYSegment>(blocks.size * 2)
+        for (i in blocks.indices) {
+            val b = blocks[i]
+            val top = placedTopDp[i]
+            val h = placedHeightDp[i]
+            if (i > 0) {
+                val prev = blocks[i - 1]
+                val prevBottom = placedTopDp[i - 1] + placedHeightDp[i - 1]
+                if (b.startMinutes > prev.endMinutes) {
+                    out.add(TimelineYSegment(prev.endMinutes, b.startMinutes, prevBottom, top))
+                }
+            }
+            // Skip duplicate segment if an A/B cluster shares the exact same time window
+            val prevSeg = out.lastOrNull()
+            if (prevSeg == null || prevSeg.startMinutes != b.startMinutes || prevSeg.endMinutes != b.endMinutes) {
+                out.add(TimelineYSegment(b.startMinutes, b.endMinutes, top, top + h))
             }
         }
-        return ((windowEnd - windowStart) - busyMinutes).coerceAtLeast(0)
+        return out
     }
 
     /**
-     * Computes the vertical segments for the right-hand friend lane.
+     * Maps any [minute] to its exact Y position in dp using [segments], extrapolating linearly
+     * before the first or after the last segment at [scaleDpPerMin].
      */
-    fun buildFriendLaneSegments(
-        timeline: DayTimelineLayout,
-        friendLessons: List<Lesson>
-    ): List<FriendLaneSegment> {
-        if (timeline.blocks.isEmpty()) return emptyList()
-        val friendTimed = mergeConsecutiveSameCourse(toTimedLessons(friendLessons))
-            .filter { it.lesson.status != LessonStatus.CANCELLED }
-
-        val segments = ArrayList<FriendLaneSegment>()
-        for (block in timeline.blocks) {
-            when (block) {
-                is TimelineBlock.LessonBlock -> {
-                    val friendBusy = friendTimed.any {
-                        max(block.startMinutes, it.startMin) < min(block.endMinutes, it.endMin)
-                    }
-                    val state = when {
-                        friendBusy -> FriendLaneState.FRIEND_LESSON
-                        block.visualState == BlockVisualState.CANCELLED -> FriendLaneState.MUTUAL_FREE
-                        else -> FriendLaneState.IDLE
-                    }
-                    if (state != FriendLaneState.IDLE) {
-                        segments.add(FriendLaneSegment(block.topDp, block.heightDp, state))
-                    }
-                }
-                is TimelineBlock.PauseBlock -> {
-                    val friendBusy = friendTimed.any {
-                        max(block.startMinutes, it.startMin) < min(block.endMinutes, it.endMin)
-                    }
-                    segments.add(
-                        FriendLaneSegment(
-                            topDp = block.topDp,
-                            heightDp = block.heightDp,
-                            state = if (friendBusy) FriendLaneState.FRIEND_LESSON else FriendLaneState.MUTUAL_FREE
-                        )
-                    )
-                }
+    fun mapMinuteToYDp(
+        minute: Int,
+        segments: List<TimelineYSegment>,
+        scaleDpPerMin: Float = DEFAULT_SCALE_DP_PER_MIN
+    ): Float {
+        if (segments.isEmpty()) return 0f
+        val first = segments.first()
+        if (minute <= first.startMinutes) {
+            return first.startYDp - (first.startMinutes - minute) * scaleDpPerMin
+        }
+        for (seg in segments) {
+            if (minute in seg.startMinutes..seg.endMinutes) {
+                val span = (seg.endMinutes - seg.startMinutes).coerceAtLeast(1)
+                val frac = (minute - seg.startMinutes).toFloat() / span.toFloat()
+                return seg.startYDp + frac * (seg.endYDp - seg.startYDp)
             }
         }
-        return segments
+        val last = segments.last()
+        return last.endYDp + (minute - last.endMinutes) * scaleDpPerMin
     }
 
     /**

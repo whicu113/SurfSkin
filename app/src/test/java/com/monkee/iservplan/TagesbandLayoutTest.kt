@@ -1,7 +1,6 @@
 package com.monkee.iservplan
 
 import com.monkee.iservplan.data.BlockVisualState
-import com.monkee.iservplan.data.FriendLaneState
 import com.monkee.iservplan.data.SubjectColorManager
 import com.monkee.iservplan.data.TagesbandCopy
 import com.monkee.iservplan.data.TagesbandLayout
@@ -168,30 +167,6 @@ class TagesbandLayoutTest {
                 assertEquals(TagesbandInkLight, txt)
             }
         }
-    }
-
-    @Test
-    fun `friend lane shows mutual free chip when overlap exceeds 30 minutes`() {
-        val myLessons = listOf(
-            lesson("03 09:45 11:15", "g1"),
-            lesson("08 14:20 15:50", "d3")
-        )
-        val friendLessons = listOf(
-            lesson("03 09:45 11:15", "E1"),
-            lesson("08 14:20 15:50", "M3")
-        )
-        val timeline = TagesbandLayout.buildDayTimeline(
-            lessons = myLessons,
-            isToday = false,
-            friendLessons = friendLessons,
-            friendName = "Mia"
-        )
-        val pause = timeline.blocks.filterIsInstance<TimelineBlock.PauseBlock>().first()
-        assertEquals("Mia", pause.friendAlsoFreeName)
-
-        val segments = TagesbandLayout.buildFriendLaneSegments(timeline, friendLessons)
-        assertTrue(segments.any { it.state == FriendLaneState.MUTUAL_FREE })
-        assertTrue(segments.any { it.state == FriendLaneState.FRIEND_LESSON })
     }
 
     @Test

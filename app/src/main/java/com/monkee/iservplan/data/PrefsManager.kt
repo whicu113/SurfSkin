@@ -423,6 +423,41 @@ class PrefsManager(context: Context) {
         return ensured
     }
 
+    // ── Friend Avatar Colors (Deterministic & Persistent) ─────────────────
+
+    var friendColorMap: Map<String, Int>
+        get() {
+            val raw = prefs.getString(KEY_FRIEND_COLORS_JSON, "{}") ?: "{}"
+            return parseSubjectColorsJson(raw)
+        }
+        set(value) {
+            prefs.edit().putString(KEY_FRIEND_COLORS_JSON, subjectColorsToJson(value)).apply()
+        }
+
+    fun ensureFriendColors(): Map<String, Int> {
+        val friends = profiles.filter { !it.isOwn }
+        val current = friendColorMap
+        val updated = LinkedHashMap<String, Int>(current)
+        val paletteSize = 7
+        val usedCounts = IntArray(paletteSize)
+        for ((_, idx) in updated) {
+            if (idx in 0 until paletteSize) usedCounts[idx]++
+        }
+        var changed = false
+        for (friend in friends) {
+            if (!updated.containsKey(friend.id)) {
+                val chosen = (0 until paletteSize).minByOrNull { usedCounts[it] } ?: 0
+                updated[friend.id] = chosen
+                usedCounts[chosen]++
+                changed = true
+            }
+        }
+        if (changed) {
+            friendColorMap = updated
+        }
+        return updated
+    }
+
     companion object {
         private const val KEY_COURSES = "courses_list"
         private const val KEY_PROFILES_JSON = "user_profiles_json"
@@ -432,6 +467,7 @@ class PrefsManager(context: Context) {
         private const val KEY_CACHED_ALL_PLAN_DATE = "cached_all_plan_date"
         private const val KEY_CACHED_ALL_UPDATED_MILLIS = "cached_all_plan_updated_millis"
         private const val KEY_SUBJECT_COLORS_JSON = "subject_colors_json"
+        private const val KEY_FRIEND_COLORS_JSON = "friend_colors_json"
         private const val KEY_DISCOVERED = "discovered_courses_list"
         private const val KEY_DISCOVERED_RICH = "discovered_suggestions_json"
         private const val KEY_SETUP_DONE = "setup_complete"
