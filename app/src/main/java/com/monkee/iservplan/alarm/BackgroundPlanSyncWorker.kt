@@ -2,7 +2,6 @@ package com.monkee.iservplan.alarm
 
 import android.annotation.SuppressLint
 import android.content.Context
-import android.graphics.Bitmap
 import android.util.Log
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
@@ -99,6 +98,14 @@ object HeadlessPlanFetcher {
 
     private const val TAG = "IServPlanBgSync"
 
+    fun sanitizeUserAgent(ua: String): String {
+        return ua
+            .replace("; wv", "")
+            .replace(Regex("""Version/\S+\s*"""), "")
+            .replace(Regex("""\s{2,}"""), " ")
+            .trim()
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     suspend fun fetchLatestPlan(
         context: Context,
@@ -126,6 +133,7 @@ object HeadlessPlanFetcher {
                     mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                     loadsImagesAutomatically = false
                     blockNetworkImage = true
+                    userAgentString = sanitizeUserAgent(userAgentString)
                 }
 
                 val cookieManager = CookieManager.getInstance()
@@ -168,19 +176,19 @@ object HeadlessPlanFetcher {
                 }, "AndroidBridge")
 
                 webView.webViewClient = object : WebViewClient() {
-                    override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
-                        super.onPageStarted(view, url, favicon)
-                        if (url.contains("/login") || url.contains("/auth/auth")) {
-                            recordStatus(prefs, "Login abgelaufen")
-                            resultDeferred.complete(false)
-                        }
-                    }
-
                     override fun onPageFinished(view: WebView, url: String) {
                         super.onPageFinished(view, url)
                         if (url.contains("/login") || url.contains("/auth/auth")) {
-                            recordStatus(prefs, "Login abgelaufen")
-                            resultDeferred.complete(false)
+                            // /auth/auth can be an automatic OIDC redirect while session is still valid;
+                            // only treat it as expired if an actual login form is present.
+                            view.evaluateJavascript(
+                                "(function(){return !!document.querySelector('#login-form, #password_login, input[name=\"_password\"]');})()"
+                            ) { res ->
+                                if (res == "true" && !resultDeferred.isCompleted) {
+                                    recordStatus(prefs, "Login abgelaufen")
+                                    resultDeferred.complete(false)
+                                }
+                            }
                             return
                         }
                         val script = JsInjector.buildFilterScript(
@@ -222,6 +230,10 @@ object HeadlessPlanFetcher {
                 recordStatus(prefs, "Fehler: ${e.javaClass.simpleName}")
                 false
             } finally {
+                try {
+                    CookieManager.getInstance().flush()
+                } catch (_: Exception) {
+                }
                 try {
                     webView.stopLoading()
                     webView.removeJavascriptInterface("AndroidBridge")

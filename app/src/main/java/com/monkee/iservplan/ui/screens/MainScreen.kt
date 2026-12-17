@@ -16,6 +16,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -28,6 +29,8 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.zIndex
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -71,6 +74,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.monkee.iservplan.alarm.BackgroundSyncManager
+import com.monkee.iservplan.alarm.HeadlessPlanFetcher
 import com.monkee.iservplan.alarm.SchoolAlarmScheduler
 import com.monkee.iservplan.cases.ItemCatalog
 import com.monkee.iservplan.cases.LockerBackup
@@ -641,6 +645,7 @@ fun MainScreen(
                                 useWideViewPort = true
                                 cacheMode = WebSettings.LOAD_DEFAULT
                                 mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                                userAgentString = HeadlessPlanFetcher.sanitizeUserAgent(userAgentString)
                             }
 
                             val cookieManager = CookieManager.getInstance()
@@ -763,6 +768,7 @@ fun MainScreen(
 
                                 override fun onPageFinished(view: WebView, url: String) {
                                     super.onPageFinished(view, url)
+                                    CookieManager.getInstance().flush()
                                     isLoading = false
                                     currentUrl = url
                                     canGoBack = view.canGoBack()
@@ -834,144 +840,186 @@ fun MainScreen(
                                 }
                             }
 
-                            loadUrl("$baseUrl/iserv/login")
+                            loadUrl("$baseUrl/iserv/")
                             webView = this
+                        }
+                    },
+                    update = { wv ->
+                        wv.visibility = if (originalIservMode || isAuthPage || viewMode == VIEW_MODE_WEB) {
+                            android.view.View.VISIBLE
+                        } else {
+                            android.view.View.INVISIBLE
                         }
                     },
                     modifier = Modifier.fillMaxSize()
                 )
 
                 val overlayTab = if (originalIservMode || isAuthPage) VIEW_MODE_WEB else viewMode
-                AnimatedContent(
-                    targetState = overlayTab,
-                    transitionSpec = {
-                        val inMs = if (animationsDisabled) 0 else 200
-                        val outMs = if (animationsDisabled) 0 else 150
-                        fadeIn(tween(inMs)) togetherWith fadeOut(tween(outMs))
-                    },
-                    modifier = Modifier.fillMaxSize(),
-                    label = "MainTabTransition"
-                ) { activeTab ->
-                    if (activeTab == VIEW_MODE_FEED) {
-                        DoomscrollFeed(
-                            state = feedState,
-                            listState = feedListState,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(MaterialTheme.colorScheme.background)
-                        )
-                    } else if (activeTab == VIEW_MODE_INVENTORY) {
-                        val showBackupReminder = remember(
-                            backupReminderRefreshTick,
-                            caseUiState.data.instances.size
-                        ) {
-                            caseUiState.data.instances.isNotEmpty() &&
-                                LockerBackup.shouldShowBackupReminder(
-                                    nowEpochMs = System.currentTimeMillis(),
-                                    lastBackupEpochMs = prefsManager.lastLockerBackupEpochMs,
-                                    dismissedUntilEpochMs = prefsManager.backupReminderDismissedUntilMs
-                                )
-                        }
-                        InventoryScreen(
-                            caseViewModel = caseViewModel,
-                            soundEvents = caseSoundEvents,
-                            onOpenTrade = { route -> activeTradeRoute = route },
-                            onOpenBackup = { showBackupOverlay = true },
-                            showBackupReminder = showBackupReminder,
-                            onDismissBackupReminder = {
-                                prefsManager.backupReminderDismissedUntilMs =
-                                    System.currentTimeMillis() + LockerBackup.BACKUP_REMINDER_INTERVAL_MS
-                                backupReminderRefreshTick++
-                            },
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    } else if (activeTab == VIEW_MODE_COLLECTION) {
-                        CollectionScreen(
-                            caseViewModel = caseViewModel,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    } else if (loadErrorMessage != null && (activeTab != VIEW_MODE_NATIVE || weeklyLessons.isEmpty())) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(MaterialTheme.colorScheme.background)
-                                .padding(AppSpacing.xl),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            AppStateCard(
-                                icon = Icons.Rounded.WifiOff,
-                                title = "IServ konnte nicht geladen werden",
-                                subtitle = loadErrorMessage.orEmpty(),
-                                actionLabel = "Erneut versuchen",
-                                onAction = {
-                                    loadErrorMessage = null
-                                    webView?.reload()
-                                },
-                                secondaryActionLabel = if (weeklyLessons.isNotEmpty()) {
-                                    "Zu Mein Plan"
+                val tabFadeMs = if (animationsDisabled) 0 else 180
+
+                @Composable
+                fun SmoothTabLayer(
+                    tabMode: Int,
+                    content: @Composable () -> Unit
+                ) {
+                    val isSelected = overlayTab == tabMode
+                    var hasBeenOpened by remember { mutableStateOf(isSelected) }
+                    if (isSelected) hasBeenOpened = true
+                    if (!hasBeenOpened) return
+
+                    val tabAlpha by animateFloatAsState(
+                        targetValue = if (isSelected) 1f else 0f,
+                        animationSpec = tween(durationMillis = tabFadeMs),
+                        label = "TabAlpha_$tabMode"
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .zIndex(if (isSelected) 2f else 1f)
+                            .layout { measurable, constraints ->
+                                if (tabAlpha <= 0.001f) {
+                                    layout(0, 0) {}
                                 } else {
-                                    null
-                                },
-                                onSecondaryAction = if (weeklyLessons.isNotEmpty()) {
-                                    { viewMode = VIEW_MODE_NATIVE }
-                                } else {
-                                    null
-                                },
-                                isError = true,
-                                modifier = Modifier.widthIn(max = AppSizes.maxContentWidth)
-                            )
-                        }
-                    } else if (activeTab == VIEW_MODE_NATIVE) {
-                        NativeWeeklyPlanView(
-                            lessons = weeklyLessons,
-                            isLoading = isLoading || autoNavPending,
-                            planDate = planDate,
-                            cancelledCount = cancelledEntries,
-                            courses = courses,
-                            wednesdayAbConfig = wednesdayAbConfig,
-                            holidays = holidays,
-                            availableRecaps = availableRecaps,
-                            animationsDisabled = animationsDisabled,
-                            onOpenRecap = { period ->
-                                activeRecapIsSample = false
-                                activeRecapStats = RecapCalculator.calculateRecapStats(
-                                    entries = historyEntries,
-                                    period = period,
-                                    today = java.time.LocalDate.now()
-                                )
-                            },
-                            onSwitchToWeb = { viewMode = VIEW_MODE_WEB },
-                            onJumpToPlan = {
-                                viewMode = VIEW_MODE_WEB
-                                jumpToPlanInWeb()
-                            },
-                            onEditCourses = onNavigateToSetup,
-                            onClickWebButton = { label ->
-                                scope.launch {
-                                    snackbarHostState.currentSnackbarData?.dismiss()
-                                    snackbarHostState.showSnackbar(
-                                        message = "Lade „$label“...",
-                                        duration = SnackbarDuration.Short
-                                    )
+                                    val placeable = measurable.measure(constraints)
+                                    layout(placeable.width, placeable.height) {
+                                        placeable.place(0, 0)
+                                    }
                                 }
-                                webView?.evaluateJavascript(
-                                    """
-                                    (function(){
-                                        var btns = document.querySelectorAll('a, button, label');
-                                        for (var i = 0; i < btns.length; i++) {
-                                            if ((btns[i].textContent || '').trim().toLowerCase().indexOf('${label.lowercase()}') !== -1) {
-                                                btns[i].click();
-                                                return true;
-                                            }
-                                        }
-                                        return false;
-                                    })();
-                                    """.trimIndent(),
-                                    null
-                                )
                             }
+                            .graphicsLayer { alpha = tabAlpha }
+                    ) {
+                        content()
+                    }
+                }
+
+                if (loadErrorMessage != null && overlayTab == VIEW_MODE_WEB && !originalIservMode && !isAuthPage) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .zIndex(3f)
+                            .background(MaterialTheme.colorScheme.background)
+                            .padding(AppSpacing.xl),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        AppStateCard(
+                            icon = Icons.Rounded.WifiOff,
+                            title = "IServ konnte nicht geladen werden",
+                            subtitle = loadErrorMessage.orEmpty(),
+                            actionLabel = "Erneut versuchen",
+                            onAction = {
+                                loadErrorMessage = null
+                                webView?.reload()
+                            },
+                            secondaryActionLabel = if (weeklyLessons.isNotEmpty()) {
+                                "Zu Mein Plan"
+                            } else {
+                                null
+                            },
+                            onSecondaryAction = if (weeklyLessons.isNotEmpty()) {
+                                { viewMode = VIEW_MODE_NATIVE }
+                            } else {
+                                null
+                            },
+                            isError = true,
+                            modifier = Modifier.widthIn(max = AppSizes.maxContentWidth)
                         )
                     }
+                }
+
+                SmoothTabLayer(VIEW_MODE_NATIVE) {
+                    NativeWeeklyPlanView(
+                        lessons = weeklyLessons,
+                        isLoading = isLoading || autoNavPending,
+                        planDate = planDate,
+                        cancelledCount = cancelledEntries,
+                        courses = courses,
+                        wednesdayAbConfig = wednesdayAbConfig,
+                        holidays = holidays,
+                        availableRecaps = availableRecaps,
+                        animationsDisabled = animationsDisabled,
+                        onOpenRecap = { period ->
+                            activeRecapIsSample = false
+                            activeRecapStats = RecapCalculator.calculateRecapStats(
+                                entries = historyEntries,
+                                period = period,
+                                today = java.time.LocalDate.now()
+                            )
+                        },
+                        onSwitchToWeb = { viewMode = VIEW_MODE_WEB },
+                        onJumpToPlan = {
+                            viewMode = VIEW_MODE_WEB
+                            jumpToPlanInWeb()
+                        },
+                        onEditCourses = onNavigateToSetup,
+                        onClickWebButton = { label ->
+                            scope.launch {
+                                snackbarHostState.currentSnackbarData?.dismiss()
+                                snackbarHostState.showSnackbar(
+                                    message = "Lade „$label“...",
+                                    duration = SnackbarDuration.Short
+                                )
+                            }
+                            webView?.evaluateJavascript(
+                                """
+                                (function(){
+                                    var btns = document.querySelectorAll('a, button, label');
+                                    for (var i = 0; i < btns.length; i++) {
+                                        if ((btns[i].textContent || '').trim().toLowerCase().indexOf('${label.lowercase()}') !== -1) {
+                                            btns[i].click();
+                                            return true;
+                                        }
+                                    }
+                                    return false;
+                                })();
+                                """.trimIndent(),
+                                null
+                            )
+                        }
+                    )
+                }
+
+                SmoothTabLayer(VIEW_MODE_FEED) {
+                    DoomscrollFeed(
+                        state = feedState,
+                        listState = feedListState,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(MaterialTheme.colorScheme.background)
+                    )
+                }
+
+                SmoothTabLayer(VIEW_MODE_INVENTORY) {
+                    val showBackupReminder = remember(
+                        backupReminderRefreshTick,
+                        caseUiState.data.instances.size
+                    ) {
+                        caseUiState.data.instances.isNotEmpty() &&
+                            LockerBackup.shouldShowBackupReminder(
+                                nowEpochMs = System.currentTimeMillis(),
+                                lastBackupEpochMs = prefsManager.lastLockerBackupEpochMs,
+                                dismissedUntilEpochMs = prefsManager.backupReminderDismissedUntilMs
+                            )
+                    }
+                    InventoryScreen(
+                        caseViewModel = caseViewModel,
+                        soundEvents = caseSoundEvents,
+                        onOpenTrade = { route -> activeTradeRoute = route },
+                        onOpenBackup = { showBackupOverlay = true },
+                        showBackupReminder = showBackupReminder,
+                        onDismissBackupReminder = {
+                            prefsManager.backupReminderDismissedUntilMs =
+                                System.currentTimeMillis() + LockerBackup.BACKUP_REMINDER_INTERVAL_MS
+                            backupReminderRefreshTick++
+                        },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+
+                SmoothTabLayer(VIEW_MODE_COLLECTION) {
+                    CollectionScreen(
+                        caseViewModel = caseViewModel,
+                        modifier = Modifier.fillMaxSize()
+                    )
                 }
 
                 if (!originalIservMode && !isAuthPage && viewMode == VIEW_MODE_WEB && scannedSlots == 0) {
@@ -1962,56 +2010,83 @@ private fun NativeLessonCard(
                 .padding(AppSpacing.md),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Surface(
+            val slots = remember(block) {
+                block.slots.ifEmpty {
+                    listOf(
+                        PlanParser.PeriodTimeInfo(
+                            startTime = block.startTime,
+                            endTime = block.endTime,
+                            periodLabel = block.periodLabel,
+                            sortMinutes = block.sortMinutes
+                        )
+                    )
+                }
+            }
+            Column(
                 modifier = Modifier.width(78.dp),
-                shape = RoundedCornerShape(AppRadius.sm),
-                color = accent.copy(alpha = 0.14f)
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Column(
-                    modifier = Modifier.padding(
-                        horizontal = AppSpacing.xs,
-                        vertical = AppSpacing.sm
-                    ),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(1.dp)
-                ) {
-                    if (block.startTime.isNotBlank()) {
-                        Text(
-                            text = block.startTime,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            textDecoration = if (isCancelled) TextDecoration.LineThrough else TextDecoration.None,
-                            color = accent,
-                            maxLines = 1
+                slots.forEachIndexed { slotIdx, slot ->
+                    if (slotIdx > 0) {
+                        Box(
+                            modifier = Modifier
+                                .width(3.dp)
+                                .height(10.dp)
+                                .background(accent.copy(alpha = 0.65f))
                         )
-                        if (block.endTime.isNotBlank()) {
-                            Text(
-                                text = "bis ${block.endTime}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1
-                            )
+                    }
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(AppRadius.sm),
+                        color = accent.copy(alpha = 0.14f)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(
+                                horizontal = AppSpacing.xs,
+                                vertical = AppSpacing.sm
+                            ),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(1.dp)
+                        ) {
+                            if (slot.startTime.isNotBlank()) {
+                                Text(
+                                    text = slot.startTime,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    textDecoration = if (isCancelled) TextDecoration.LineThrough else TextDecoration.None,
+                                    color = accent,
+                                    maxLines = 1
+                                )
+                                if (slot.endTime.isNotBlank()) {
+                                    Text(
+                                        text = "bis ${slot.endTime}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1
+                                    )
+                                }
+                                if (slot.periodLabel.isNotBlank()) {
+                                    Text(
+                                        text = slot.periodLabel,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = accent.copy(alpha = 0.9f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            } else {
+                                Text(
+                                    text = slot.periodLabel.ifBlank { lesson.period.ifBlank { "-" } },
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = accent,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
                         }
-                        if (block.periodLabel.isNotBlank()) {
-                            Text(
-                                text = block.periodLabel,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = accent.copy(alpha = 0.9f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    } else {
-                        Text(
-                            text = block.periodLabel.ifBlank { lesson.period.ifBlank { "-" } },
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = accent,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            textAlign = TextAlign.Center
-                        )
                     }
                 }
             }

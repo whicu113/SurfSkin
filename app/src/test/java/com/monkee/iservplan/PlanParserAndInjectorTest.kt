@@ -449,6 +449,13 @@ class PlanParserAndInjectorTest {
         assertEquals("07:55", merged[0].startTime)
         assertEquals("09:30", merged[0].endTime)
         assertEquals("1.–2. Std.", merged[0].periodLabel)
+        assertEquals(2, merged[0].slots.size)
+        assertEquals("07:55", merged[0].slots[0].startTime)
+        assertEquals("08:40", merged[0].slots[0].endTime)
+        assertEquals("1. Std.", merged[0].slots[0].periodLabel)
+        assertEquals("08:45", merged[0].slots[1].startTime)
+        assertEquals("09:30", merged[0].slots[1].endTime)
+        assertEquals("2. Std.", merged[0].slots[1].periodLabel)
         // Period 6 and Period 8 are separated by Mittagspause (7) -> must NOT merge!
         assertEquals("6. Std.", merged[1].periodLabel)
         assertEquals("8. Std.", merged[2].periodLabel)
@@ -464,5 +471,35 @@ class PlanParserAndInjectorTest {
             "12 d3 (Mc) 3.12 12 L (Mc) 2.12 Sondereinsatz Klausur"
         )
         assertFalse(PlanParser.isRedundantLessonInfo(extra))
+    }
+
+    @Test
+    fun `isBreakTargetCancelled detects cancelled lesson in updated cached plan`() {
+        val monMorning = java.time.LocalDateTime.of(2026, 11, 30, 11, 15)
+        val cancelledPlan = listOf(
+            com.monkee.iservplan.model.Lesson("Montag", "03 09:45 10:30", "E1", "E1", "", "2.11", LessonStatus.NORMAL),
+            com.monkee.iservplan.model.Lesson("Montag", "05 11:30 12:15", "d3", "d3", "", "1.29", LessonStatus.CANCELLED)
+        )
+        assertTrue(
+            PlanParser.isBreakTargetCancelled(
+                lessons = cancelledPlan,
+                nextStartTime = "11:30",
+                nextCourse = "d3",
+                now = monMorning
+            )
+        )
+
+        val activePlan = listOf(
+            com.monkee.iservplan.model.Lesson("Montag", "03 09:45 10:30", "E1", "E1", "", "2.11", LessonStatus.NORMAL),
+            com.monkee.iservplan.model.Lesson("Montag", "05 11:30 12:15", "d3", "d3", "", "1.29", LessonStatus.NORMAL)
+        )
+        assertFalse(
+            PlanParser.isBreakTargetCancelled(
+                lessons = activePlan,
+                nextStartTime = "11:30",
+                nextCourse = "d3",
+                now = monMorning
+            )
+        )
     }
 }
