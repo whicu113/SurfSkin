@@ -35,6 +35,17 @@ data class UserCourse(
 )
 
 /**
+ * Local profile for viewing either the user's own timetable ("Ich") or a friend's timetable.
+ * Only the own profile ([isOwn] == true) drives alarms, background sync, history, and recaps.
+ */
+data class UserProfile(
+    val id: String,
+    val name: String,
+    val isOwn: Boolean,
+    val courses: List<String> = emptyList()
+)
+
+/**
  * Rich course option discovered from the IServ timetable for live autocomplete.
  */
 data class CourseSuggestion(

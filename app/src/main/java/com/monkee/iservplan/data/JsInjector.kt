@@ -42,7 +42,8 @@ object JsInjector {
                     observers: new WeakMap(),
                     hookedFrames: new WeakSet(),
                     autoNavAttemptedUrl: '',
-                    lastExtractedHash: ''
+                    lastExtractedHash: '',
+                    lastAllExtractedHash: ''
                 };
             } else {
                 window.__isp.config = NEW_CONFIG;
@@ -785,6 +786,45 @@ object JsInjector {
                 return matched;
             }
 
+            function extractStructuredSubject(el) {
+                try {
+                    if (!el || !el.querySelectorAll) return '';
+                    var subEls = el.querySelectorAll('.subject, .substitutionSubject');
+                    var parts = [];
+                    for (var i = 0; i < subEls.length; i++) {
+                        var st = getCleanText(subEls[i]);
+                        if (st && parts.indexOf(st) === -1) parts.push(st);
+                    }
+                    return parts.join(' ');
+                } catch (e) {
+                    return '';
+                }
+            }
+
+            function getAnySameCourseReplacement(el) {
+                try {
+                    if (!el || !el.querySelector) return null;
+                    var changeWrap = el.querySelector('.change-wrapper');
+                    var legacyWrap = el.querySelector('.legacy-wrapper');
+                    if (!changeWrap || !legacyWrap) return null;
+
+                    var cSub = extractStructuredSubject(changeWrap) || getCleanText(changeWrap);
+                    var lSub = extractStructuredSubject(legacyWrap) || getCleanText(legacyWrap);
+                    if (!cSub || !lSub) return null;
+
+                    var cTokens = tokenizeCandidateText(cSub);
+                    var lTokens = tokenizeCandidateText(lSub);
+                    for (var i = 0; i < cTokens.length; i++) {
+                        for (var j = 0; j < lTokens.length; j++) {
+                            if (checkSubjectMatch(cTokens[i], lTokens[j])) {
+                                return { changeWrap: changeWrap, legacyWrap: legacyWrap };
+                            }
+                        }
+                    }
+                } catch (e) {}
+                return null;
+            }
+
             function getSameCourseReplacement(el) {
                 try {
                     if (!el || !el.querySelector) return null;
@@ -1356,6 +1396,7 @@ object JsInjector {
                 var scannedSlotsCount = 0;
                 var planDate = extractPlanDate(allDocs);
                 var weeklyLessons = [];
+                var allLessons = [];
                 var hasPlanGridOrList = false;
                 matchCountsByCourse = {};
                 var cellHtmlSample = '';
@@ -1514,6 +1555,30 @@ object JsInjector {
                                         var cellHasMatch = false;
                                         lessonItems.forEach(function(item) {
                                             var itemText = getCleanText(item);
+                                            if (!tblHidden) {
+                                                var rawRepl = getAnySameCourseReplacement(item);
+                                                var rawSt = getStatus(item, itemText, rawRepl);
+                                                var rawDisplayText = rawRepl
+                                                    ? (rawSt === 'normal' ? getCleanText(rawRepl.changeWrap) : getCleanTextExcluding(item, rawRepl.legacyWrap))
+                                                    : itemText;
+                                                var rawDisplayRoom = rawRepl
+                                                    ? extractRoomFromElement(rawRepl.changeWrap, getCleanText(rawRepl.changeWrap))
+                                                    : extractRoomFromElement(item, itemText);
+                                                var rawSubjTarget = rawRepl ? rawRepl.changeWrap : item;
+                                                var rawSubj = extractStructuredSubject(rawSubjTarget);
+                                                var rawTeacher = extractTeacherFromElement(rawSubjTarget) || extractTeacherFromElement(item);
+                                                allLessons.push({
+                                                    day: dayName,
+                                                    date: dayDate,
+                                                    period: cellPeriodLabel || String(rowIdx),
+                                                    course: rawSubj || rawDisplayText,
+                                                    subject: rawSubj,
+                                                    teacher: rawTeacher,
+                                                    room: rawDisplayRoom,
+                                                    status: rawSt.toUpperCase(),
+                                                    info: rawDisplayText
+                                                });
+                                            }
                                             if (itemMatchesUserCourses(item, itemText)) {
                                                 cellHasMatch = true;
                                                 tblMatchedHere++;
@@ -1562,6 +1627,30 @@ object JsInjector {
                                             td.classList.add('isp-hidden-slot');
                                         }
                                     } else {
+                                        if (!tblHidden) {
+                                            var rawRepl2 = getAnySameCourseReplacement(td);
+                                            var rawSt2 = getStatus(td, tdText, rawRepl2);
+                                            var rawDisplayText2 = rawRepl2
+                                                ? (rawSt2 === 'normal' ? getCleanText(rawRepl2.changeWrap) : getCleanTextExcluding(td, rawRepl2.legacyWrap))
+                                                : tdText;
+                                            var rawDisplayRoom2 = rawRepl2
+                                                ? extractRoomFromElement(rawRepl2.changeWrap, getCleanText(rawRepl2.changeWrap))
+                                                : extractRoomFromElement(td, tdText);
+                                            var rawSubjTarget2 = rawRepl2 ? rawRepl2.changeWrap : td;
+                                            var rawSubj2 = extractStructuredSubject(rawSubjTarget2);
+                                            var rawTeacher2 = extractTeacherFromElement(rawSubjTarget2) || extractTeacherFromElement(td);
+                                            allLessons.push({
+                                                day: dayName,
+                                                date: dayDate,
+                                                period: cellPeriodLabel || String(rowIdx),
+                                                course: rawSubj2 || rawDisplayText2,
+                                                subject: rawSubj2,
+                                                teacher: rawTeacher2,
+                                                room: rawDisplayRoom2,
+                                                status: rawSt2.toUpperCase(),
+                                                info: rawDisplayText2
+                                            });
+                                        }
                                         if (itemMatchesUserCourses(td, tdText)) {
                                             tblMatchedHere++;
                                             var repl2 = getSameCourseReplacement(td);
@@ -1634,6 +1723,36 @@ object JsInjector {
                                     }
                                 }
 
+                                if (!tblHidden) {
+                                    var rawRowText = getCleanText(row);
+                                    var rawSt3 = getStatus(row, rawRowText);
+                                    var rawSubj3 = '';
+                                    if (colMap.fach !== -1 && cells.length > colMap.fach) {
+                                        rawSubj3 = getCleanText(cells[colMap.fach]);
+                                    } else if (colMap.klasse !== -1 && cells.length > colMap.klasse) {
+                                        rawSubj3 = getCleanText(cells[colMap.klasse]);
+                                    } else {
+                                        rawSubj3 = extractStructuredSubject(row);
+                                    }
+                                    var rawPeriod3 = (colMap.stunde !== -1 && cells[colMap.stunde])
+                                        ? getCleanText(cells[colMap.stunde])
+                                        : getCleanText(cells[0]);
+                                    var rawRoom3 = (colMap.raum !== -1 && cells[colMap.raum])
+                                        ? getCleanText(cells[colMap.raum])
+                                        : extractRoom(rawRowText);
+                                    var rawTeacher3 = extractTeacherFromElement(row);
+                                    allLessons.push({
+                                        day: planDate || 'Vertretungsplan',
+                                        period: rawPeriod3,
+                                        course: rawSubj3 || rawRowText,
+                                        subject: rawSubj3,
+                                        teacher: rawTeacher3,
+                                        room: rawRoom3,
+                                        status: rawSt3.toUpperCase(),
+                                        info: rawRowText
+                                    });
+                                }
+
                                 if (matchesUser) {
                                     tblMatchedHere++;
                                     var rowText = getCleanText(row);
@@ -1690,6 +1809,19 @@ object JsInjector {
                         if (cText.length < 1) return;
                         scannedSlotsCount++;
                         collectDiscoveredSubjects(cText);
+                        var rawSt4 = getStatus(card, cText);
+                        var rawSubj4 = extractStructuredSubject(card);
+                        var rawTeacher4 = extractTeacherFromElement(card);
+                        allLessons.push({
+                            day: planDate || 'Stundenplan',
+                            period: '',
+                            course: rawSubj4 || cText,
+                            subject: rawSubj4,
+                            teacher: rawTeacher4,
+                            room: extractRoom(cText),
+                            status: rawSt4.toUpperCase(),
+                            info: cText
+                        });
                         if (textMatchesUserCourses(cText)) {
                             total++;
                             var st4 = getStatus(card, cText);
@@ -1815,6 +1947,14 @@ object JsInjector {
                                     cellSample: cellHtmlSample,
                                     firstLessons: weeklyLessons.slice(0, 12)
                                 }));
+                            }
+                        }
+
+                        var allLessonsJson = JSON.stringify(allLessons);
+                        if (allLessonsJson !== STATE.lastAllExtractedHash) {
+                            STATE.lastAllExtractedHash = allLessonsJson;
+                            if (window.AndroidBridge.onAllPlanLessonsExtracted) {
+                                window.AndroidBridge.onAllPlanLessonsExtracted(allLessonsJson);
                             }
                         }
                     }

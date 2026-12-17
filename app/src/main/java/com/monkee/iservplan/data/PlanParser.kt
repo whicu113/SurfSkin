@@ -402,6 +402,8 @@ object PlanParser {
                     put("day", l.day)
                     put("period", l.period)
                     put("course", l.course)
+                    if (l.subject.isNotBlank()) put("subject", l.subject)
+                    if (l.teacher.isNotBlank()) put("teacher", l.teacher)
                     put("room", l.room)
                     put("status", l.status.name)
                     put("info", l.info)
@@ -644,13 +646,15 @@ object PlanParser {
                     "SHIFTED" -> LessonStatus.SHIFTED
                     else -> LessonStatus.NORMAL
                 }
+                val courseStr = obj.optString("course", "")
+                val subjectStr = obj.optString("subject", "").ifBlank { courseStr }
                 result.add(
                     Lesson(
                         day = obj.optString("day", ""),
                         period = obj.optString("period", ""),
-                        course = obj.optString("course", ""),
-                        subject = obj.optString("course", ""),
-                        teacher = "",
+                        course = courseStr,
+                        subject = subjectStr,
+                        teacher = obj.optString("teacher", "").trim(),
                         room = obj.optString("room", ""),
                         status = status,
                         info = obj.optString("info", ""),
@@ -743,5 +747,237 @@ object PlanParser {
                 { it.second.teacher.lowercase() }
             )
         ).map { it.second }
+    }
+
+    // ── Profile Course Filtering (mirrors JsInjector.kt) ─────────────────
+
+    private data class NormalizedCourseToken(
+        val raw: String,
+        val base: String,
+        val num: String
+    )
+
+    data class ParsedCourseEntry(
+        val subjectPart: String,
+        val teacherPart: String
+    )
+
+    private val ABSENT_MARKER_PAREN_RE = Regex("""\([a-zA-Z]\)""")
+    private val ABSENT_WORDS_RE = Regex("""\b(fehlt|entfall|ausfall|fällt aus|faellt aus|entfällt|abwesend)\b""", RegexOption.IGNORE_CASE)
+    private val ROOM_CODE_CLEAN_RE = Regex("""(^|[^0-9])[rR]?\d{1,2}\.\d{2}[a-zA-Z]?(?=[^0-9]|$)""")
+    private val TIME_SPAN_CLEAN_RE = Regex("""\b\d{1,2}:\d{2}\b""")
+    private val PUNCT_CLEAN_RE = Regex("""[,;()\[\]|]""")
+    private val WHITESPACE_RE = Regex("""\s+""")
+    private val PURE_DIGITS_RE = Regex("""^\d+$""")
+    private val SINGLE_DIGIT_RE = Regex("""^\d$""")
+    private val SHORT_ALPHA_RE = Regex("""^[a-zA-Zäöüß]{1,5}$""")
+    private val GRADE_PREFIX_TOKEN_RE = Regex("""^(?:10|11|12|13|[jkqJKQ][12]|ef|EF)([a-zA-Zäöüß]+\d*)$""")
+    private val GRADE_PREFIX_JOINED_RE = Regex("""^(?:10|11|12|13|[jkqJKQ][12]|ef|EF)([a-zA-Zäöüß]+)""")
+    private val GRADE_PREFIX_LEAD_RE = Regex("""^(?:10|11|12|13|[jkqJKQ][12]|ef|EF)\s+""")
+    private val PAREN_TEACHER_RE = Regex("""^(.+?)\s*\(([^)]+)\)\s*$""")
+    private val NORM_SPLIT_RE = Regex("""^([a-zA-Zäöüß]+?)(\d+)?$""")
+
+    private fun canonicalizeBase(base: String): String = when (base) {
+        "m", "mat", "math", "mathe", "mathematik" -> "m"
+        "d", "deu", "deutsch" -> "d"
+        "e", "eng", "engl", "englisch" -> "e"
+        "f", "franz", "französisch", "franzoesisch" -> "f"
+        "l", "lat", "latein" -> "l"
+        "spa", "span", "spanisch" -> "spa"
+        "ph", "phy", "phys", "physik" -> "ph"
+        "ch", "che", "chem", "chemie" -> "ch"
+        "bio", "biol", "biologie" -> "bio"
+        "g", "ges", "gesch", "geschichte" -> "g"
+        "gk", "gem", "gemeinschaftskunde", "pol", "politik" -> "gk"
+        "geo", "ek", "erd", "erdkunde", "geographie" -> "geo"
+        "bk", "ku", "kunst", "bildendekunst" -> "bk"
+        "mu", "mus", "musik" -> "mu"
+        "s", "sp", "spo", "sport" -> "spo"
+        "et", "eth", "ethik" -> "eth"
+        "re", "ev", "evr", "rk", "rkr", "rel", "religion" -> "rel"
+        "inf", "info", "informatik" -> "inf"
+        "nwt" -> "nwt"
+        "wbs", "wir", "wipö", "wirtschaft" -> "wir"
+        "ast", "astro", "astronomie" -> "ast"
+        "psy", "psych", "psychologie" -> "psy"
+        "lit", "literatur" -> "lit"
+        "phil", "philosophie" -> "phil"
+        else -> base
+    }
+
+    private fun normalizeCourseToken(str: String): NormalizedCourseToken {
+        if (str.isBlank()) return NormalizedCourseToken("", "", "")
+        var s = str.trim().lowercase()
+            .replace("-", "")
+            .replace("_", "")
+            .replace(".", "")
+            .replace("/", "")
+        s = GRADE_PREFIX_JOINED_RE.replace(s) { it.groupValues[1] }
+        val m = NORM_SPLIT_RE.matchEntire(s) ?: return NormalizedCourseToken(s, s, "")
+        val base = m.groupValues[1]
+        val num = m.groupValues[2]
+        return NormalizedCourseToken(raw = s, base = canonicalizeBase(base), num = num)
+    }
+
+    fun tokenizeCandidateText(text: String): List<String> {
+        if (text.isBlank()) return emptyList()
+        val cleaned = text
+            .replace(ABSENT_MARKER_PAREN_RE, " ")
+            .replace(ABSENT_WORDS_RE, " ")
+            .replace(ROOM_CODE_CLEAN_RE) { "${it.groupValues[1]} " }
+            .replace(TIME_SPAN_CLEAN_RE, " ")
+            .replace(PUNCT_CLEAN_RE, " ")
+            .trim()
+        if (cleaned.isEmpty()) return emptyList()
+
+        val rawParts = cleaned.split(WHITESPACE_RE)
+        val tokens = ArrayList<String>(rawParts.size * 2)
+        for (i in rawParts.indices) {
+            val part = rawParts[i]
+            if (part.isEmpty()) continue
+            if (i + 1 < rawParts.size &&
+                SHORT_ALPHA_RE.matches(part) &&
+                SINGLE_DIGIT_RE.matches(rawParts[i + 1])
+            ) {
+                tokens.add(part + rawParts[i + 1])
+            }
+            val sub = part.split('-', '/')
+            for (s in sub) {
+                if (s.isEmpty()) continue
+                tokens.add(s)
+                val gm = GRADE_PREFIX_TOKEN_RE.matchEntire(s)
+                if (gm != null && gm.groupValues[1].isNotEmpty()) {
+                    tokens.add(gm.groupValues[1])
+                }
+            }
+        }
+        return tokens
+    }
+
+    fun checkSubjectMatch(candidateToken: String, courseInput: String): Boolean {
+        val cTrim = candidateToken.trim()
+        val uTrim = courseInput.trim()
+        if (cTrim.isEmpty() || uTrim.isEmpty()) return false
+        if (PURE_DIGITS_RE.matches(cTrim)) return false
+
+        // Enforce Leistungsfach (UPPERCASE, e.g. E1/M3/PH/EK) vs Basisfach (lowercase, e.g. e1/e 1/ph/d3)
+        val cLetters = cTrim.filter { it.isLetter() }
+        val uLetters = uTrim.filter { it.isLetter() }
+        if (cLetters.isNotEmpty() && uLetters.isNotEmpty()) {
+            val cAllUpper = cLetters == cLetters.uppercase()
+            val cAllLower = cLetters == cLetters.lowercase()
+            val uAllUpper = uLetters == uLetters.uppercase()
+            val uAllLower = uLetters == uLetters.lowercase()
+            if ((uAllUpper || uAllLower) && (cAllUpper || cAllLower)) {
+                if (uAllUpper != cAllUpper) return false
+            }
+        }
+
+        val cRaw = cTrim.lowercase()
+        val uRaw = uTrim.lowercase()
+        if (cRaw == uRaw) return true
+
+        val uClean = uRaw.replace(Regex("""[-_\s]+"""), "")
+        val cClean = cRaw.replace(Regex("""[-_\s]+"""), "")
+        if (cClean == uClean) return true
+
+        val cNorm = normalizeCourseToken(cTrim)
+        val uNorm = normalizeCourseToken(uTrim)
+        if (cNorm.base.isEmpty() || uNorm.base.isEmpty() || PURE_DIGITS_RE.matches(cNorm.base)) return false
+        if (cNorm.base != uNorm.base) return false
+
+        return if (uNorm.num.isNotEmpty()) cNorm.num == uNorm.num else cNorm.num.isEmpty()
+    }
+
+    fun parseUserCourseEntry(courseStr: String): ParsedCourseEntry {
+        val s = courseStr.trim()
+        if (s.isEmpty()) return ParsedCourseEntry("", "")
+
+        val paren = PAREN_TEACHER_RE.matchEntire(s)
+        if (paren != null) {
+            val sub1 = GRADE_PREFIX_LEAD_RE.replace(paren.groupValues[1].trim(), "")
+            return ParsedCourseEntry(sub1, paren.groupValues[2].trim())
+        }
+
+        val cleaned = GRADE_PREFIX_LEAD_RE.replace(s, "")
+        val parts = cleaned.split(WHITESPACE_RE)
+        if (parts.size >= 2) {
+            if (SINGLE_DIGIT_RE.matches(parts[1])) {
+                val subJoined = parts[0] + parts[1]
+                val restTeacher = parts.drop(2).joinToString(" ").trim()
+                return ParsedCourseEntry(subJoined, restTeacher)
+            }
+            return ParsedCourseEntry(parts[0], parts.drop(1).joinToString(" ").trim())
+        }
+        return ParsedCourseEntry(cleaned, "")
+    }
+
+    private fun textMatchesCourses(
+        text: String,
+        courses: List<String>,
+        cardTeacher: String
+    ): Boolean {
+        if (courses.isEmpty() || text.isBlank()) return false
+        val tokens = tokenizeCandidateText(text)
+        if (tokens.isEmpty()) return false
+
+        for (course in courses) {
+            val parsed = parseUserCourseEntry(course)
+            if (parsed.subjectPart.isEmpty()) continue
+            val hit = tokens.any { checkSubjectMatch(it, parsed.subjectPart) }
+            if (!hit) continue
+
+            if (parsed.teacherPart.isNotEmpty() && cardTeacher.isNotBlank()) {
+                val wantT = parsed.teacherPart.lowercase()
+                val actualT = cardTeacher.lowercase()
+                if (actualT != wantT && !actualT.contains(wantT)) {
+                    continue
+                }
+            }
+            return true
+        }
+        return false
+    }
+
+    private fun extractMatchedCourseName(text: String, courses: List<String>): String {
+        val tokens = tokenizeCandidateText(text)
+        for (course in courses) {
+            val parsed = parseUserCourseEntry(course)
+            if (parsed.subjectPart.isEmpty()) continue
+            for (tok in tokens) {
+                if (checkSubjectMatch(tok, parsed.subjectPart)) {
+                    return if (parsed.teacherPart.isNotEmpty()) {
+                        "$tok (${parsed.teacherPart})"
+                    } else {
+                        tok
+                    }
+                }
+            }
+        }
+        return ""
+    }
+
+    /**
+     * Filters raw extracted IServ lessons for any profile's [courses] using the exact same
+     * case-strict subject & teacher matching rules as [JsInjector].
+     */
+    fun filterLessonsForCourses(
+        allLessons: List<Lesson>,
+        courses: List<String>
+    ): List<Lesson> {
+        if (courses.isEmpty() || allLessons.isEmpty()) return emptyList()
+        return allLessons.mapNotNull { lesson ->
+            val candidateText = lesson.subject.ifBlank {
+                lesson.info.ifBlank { lesson.course }
+            }
+            val displayText = lesson.info.ifBlank { lesson.course }
+            if (!textMatchesCourses(candidateText, courses, lesson.teacher)) {
+                return@mapNotNull null
+            }
+            val matchedName = extractMatchedCourseName(displayText, courses)
+                .ifBlank { extractMatchedCourseName(candidateText, courses) }
+                .ifBlank { lesson.course }
+            lesson.copy(course = matchedName)
+        }
     }
 }

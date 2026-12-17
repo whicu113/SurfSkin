@@ -155,6 +155,14 @@ object HeadlessPlanFetcher {
                     }
 
                     @JavascriptInterface
+                    fun onAllPlanLessonsExtracted(json: String) {
+                        val parsedAll = PlanParser.parseWeeklyLessons(json)
+                        if (parsedAll.isNotEmpty()) {
+                            prefs.saveAllPlanLessons(parsedAll, latestDate)
+                        }
+                    }
+
+                    @JavascriptInterface
                     fun onDiscoveredCourses(json: String) {}
 
                     @JavascriptInterface

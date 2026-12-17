@@ -7,7 +7,10 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -17,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.*
@@ -31,6 +35,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.monkee.iservplan.data.PlanParser
+import com.monkee.iservplan.data.SubjectColorManager
 import com.monkee.iservplan.model.CourseSuggestion
 import com.monkee.iservplan.ui.components.AppStateCard
 import com.monkee.iservplan.ui.components.AppStatusPill
@@ -46,9 +51,23 @@ fun SetupScreen(
     initialCourses: List<String>,
     isFirstSetup: Boolean,
     suggestedEntries: List<CourseSuggestion> = emptyList(),
+    titleOverride: String? = null,
+    subtitleOverride: String? = null,
+    allowEmpty: Boolean = false,
+    initialColorMap: Map<String, Int> = emptyMap(),
+    onColorChange: ((String, Int) -> Unit)? = null,
+    onCancel: (() -> Unit)? = null,
     onComplete: (List<String>) -> Unit
 ) {
     var courses by remember { mutableStateOf(initialCourses.toMutableList()) }
+    var colorMap by remember(initialColorMap) {
+        mutableStateOf(
+            SubjectColorManager.ensureColorAssignments(
+                courses = initialCourses,
+                existingAssignments = initialColorMap
+            )
+        )
+    }
     var newCourse by remember { mutableStateOf("") }
     var inputError by remember { mutableStateOf<String?>(null) }
     var showHelp by remember { mutableStateOf(isFirstSetup) }
@@ -93,13 +112,13 @@ fun SetupScreen(
                 title = {
                     Column {
                         Text(
-                            text = if (isFirstSetup) "Kurse einrichten" else "Meine Kurse",
+                            text = titleOverride ?: if (isFirstSetup) "Kurse einrichten" else "Meine Kurse",
                             style = MaterialTheme.typography.titleLarge,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = if (isFirstSetup) {
+                            text = subtitleOverride ?: if (isFirstSetup) {
                                 "Wähle deine Fächer für den persönlichen Plan"
                             } else {
                                 "Aktive Fächer für deinen Filter"
@@ -109,6 +128,17 @@ fun SetupScreen(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
+                    }
+                },
+                navigationIcon = {
+                    if (onCancel != null) {
+                        IconButton(onClick = onCancel) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = "Abbrechen",
+                                tint = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
                     }
                 },
                 actions = {
@@ -468,6 +498,7 @@ fun SetupScreen(
                                 MaterialTheme.colorScheme.outlineVariant
                             )
                         ) {
+                            Column(modifier = Modifier.fillMaxWidth()) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -475,14 +506,19 @@ fun SetupScreen(
                                         start = AppSpacing.lg,
                                         end = AppSpacing.xs,
                                         top = AppSpacing.sm,
-                                        bottom = AppSpacing.sm
+                                        bottom = if (onColorChange != null) AppSpacing.xs else AppSpacing.sm
                                     ),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
+                                val coursePaletteIdx = SubjectColorManager.getPaletteIndex(course, colorMap)
+                                val courseSwatch = SubjectPalette[coursePaletteIdx]
+                                val swatchText = SubjectColorManager.contrastTextColor(courseSwatch)
                                 Surface(
                                     modifier = Modifier.size(38.dp),
                                     shape = RoundedCornerShape(AppRadius.sm),
-                                    color = if (isLf) {
+                                    color = if (onColorChange != null) {
+                                        courseSwatch
+                                    } else if (isLf) {
                                         MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
                                     } else {
                                         MaterialTheme.colorScheme.surfaceVariant
@@ -493,7 +529,9 @@ fun SetupScreen(
                                             text = course.take(3),
                                             style = MaterialTheme.typography.labelLarge,
                                             fontWeight = FontWeight.Bold,
-                                            color = if (isLf) {
+                                            color = if (onColorChange != null) {
+                                                swatchText
+                                            } else if (isLf) {
                                                 MaterialTheme.colorScheme.primary
                                             } else {
                                                 MaterialTheme.colorScheme.onSurface
@@ -542,6 +580,50 @@ fun SetupScreen(
                                     )
                                 }
                             }
+                            if (onColorChange != null) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(
+                                            start = AppSpacing.lg,
+                                            end = AppSpacing.lg,
+                                            bottom = AppSpacing.sm
+                                        ),
+                                    horizontalArrangement = Arrangement.spacedBy(AppSpacing.sm),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "Farbe:",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    SubjectPalette.forEachIndexed { idx, paletteColor ->
+                                        val isCurrent = idx == SubjectColorManager.getPaletteIndex(course, colorMap)
+                                        Box(
+                                            modifier = Modifier
+                                                .size(22.dp)
+                                                .background(paletteColor, CircleShape)
+                                                .then(
+                                                    if (isCurrent) {
+                                                        Modifier.border(
+                                                            2.dp,
+                                                            MaterialTheme.colorScheme.onSurface,
+                                                            CircleShape
+                                                        )
+                                                    } else {
+                                                        Modifier
+                                                    }
+                                                )
+                                                .clickable {
+                                                    val key = SubjectColorManager.normalizeCourseKey(course)
+                                                    colorMap = colorMap.toMutableMap().apply { put(key, idx) }
+                                                    onColorChange(course, idx)
+                                                }
+                                        )
+                                    }
+                                }
+                            }
+                            }
                         }
                     }
 
@@ -562,12 +644,12 @@ fun SetupScreen(
                 // ── Continue / Save CTA Button ──
                 Button(
                     onClick = {
-                        if (!isSubmitting && courses.isNotEmpty()) {
+                        if (!isSubmitting && (allowEmpty || courses.isNotEmpty())) {
                             isSubmitting = true
                             onComplete(courses)
                         }
                     },
-                    enabled = courses.isNotEmpty() && !isSubmitting,
+                    enabled = (allowEmpty || courses.isNotEmpty()) && !isSubmitting,
                     shape = RoundedCornerShape(AppRadius.md),
                     modifier = Modifier
                         .fillMaxWidth()

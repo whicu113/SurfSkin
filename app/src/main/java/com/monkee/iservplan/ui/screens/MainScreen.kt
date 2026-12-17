@@ -83,6 +83,7 @@ import com.monkee.iservplan.data.RecapStats
 import com.monkee.iservplan.data.SchoolWeekType
 import com.monkee.iservplan.model.Lesson
 import com.monkee.iservplan.model.LessonStatus
+import com.monkee.iservplan.model.UserProfile
 import com.monkee.iservplan.model.WednesdayAbConfig
 import com.monkee.iservplan.ui.components.AppSegmentedSwitch
 import com.monkee.iservplan.ui.components.AppSettingsToggleRow
@@ -174,7 +175,33 @@ fun MainScreen(
         )
     }
 
+    // Profiles (always starts on own profile "Ich") & shared raw IServ lesson cache
+    var profilesEnabled by remember { mutableStateOf(prefsManager.profilesEnabled) }
+    var profiles by remember { mutableStateOf(prefsManager.profiles) }
+    val ownProfile = remember(profiles) {
+        profiles.firstOrNull { it.isOwn } ?: prefsManager.getOwnProfile()
+    }
+    var activeProfileId by remember { mutableStateOf(ownProfile.id) }
+    val activeProfile = remember(profiles, activeProfileId, ownProfile) {
+        profiles.firstOrNull { it.id == activeProfileId } ?: ownProfile
+    }
+    var allExtractedLessons by remember { mutableStateOf(prefsManager.getCachedAllLessons()) }
+    var allPlanDate by remember { mutableStateOf(prefsManager.cachedAllPlanDate) }
+    var allPlanUpdatedMillis by remember { mutableLongStateOf(prefsManager.cachedAllPlanUpdatedMillis) }
+    var subjectColorMap by remember {
+        mutableStateOf(prefsManager.ensureSubjectColors(weeklyLessons))
+    }
+    LaunchedEffect(courses, weeklyLessons) {
+        subjectColorMap = prefsManager.ensureSubjectColors(weeklyLessons)
+    }
+    var editingCoursesProfileId by remember { mutableStateOf<String?>(null) }
+    var showAddFriendDialog by remember { mutableStateOf(false) }
+    var renameProfileTarget by remember { mutableStateOf<UserProfile?>(null) }
+    var deleteProfileTarget by remember { mutableStateOf<UserProfile?>(null) }
+
     var showSettingsSheet by remember { mutableStateOf(false) }
+    var showFriendsSheet by remember { mutableStateOf(false) }
+    var showMoreSheet by remember { mutableStateOf(false) }
     var alarmEnabled by remember { mutableStateOf(prefsManager.alarmEnabled) }
     var alarmLeadMinutes by remember { mutableIntStateOf(prefsManager.alarmLeadMinutes) }
     var eveningNoticeEnabled by remember { mutableStateOf(prefsManager.alarmEveningNoticeEnabled) }
@@ -339,10 +366,46 @@ fun MainScreen(
     }
 
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = if (showingNativePlan) TagesbandTheme.colors.background else MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+        bottomBar = {
+            if (!originalIservMode && !isAuthPage) {
+                val activeBottomTab = when {
+                    showFriendsSheet -> TagesbandTab.FRIENDS
+                    showMoreSheet || viewMode != VIEW_MODE_NATIVE -> TagesbandTab.MORE
+                    else -> TagesbandTab.PLAN
+                }
+                TagesbandBottomTabBar(
+                    activeTab = activeBottomTab,
+                    onSelectTab = { tab ->
+                        when (tab) {
+                            TagesbandTab.PLAN -> {
+                                showFriendsSheet = false
+                                showMoreSheet = false
+                                if (weeklyLessons.isEmpty()) triggerFilter(false)
+                                viewMode = VIEW_MODE_NATIVE
+                            }
+                            TagesbandTab.COURSES -> {
+                                showFriendsSheet = false
+                                showMoreSheet = false
+                                onNavigateToSetup()
+                            }
+                            TagesbandTab.FRIENDS -> {
+                                showMoreSheet = false
+                                showFriendsSheet = true
+                            }
+                            TagesbandTab.MORE -> {
+                                showFriendsSheet = false
+                                showMoreSheet = true
+                            }
+                        }
+                    },
+                    modifier = Modifier.navigationBarsPadding()
+                )
+            }
+        },
         topBar = {
-            if (!originalIservMode) {
+            if (!originalIservMode && !showingNativePlan) {
                 TopAppBar(
                 title = {
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -468,8 +531,8 @@ fun MainScreen(
                 .padding(padding)
                 .let { if (originalIservMode) it.statusBarsPadding().navigationBarsPadding() else it }
         ) {
-            // ── Active Courses Strip ──
-            if (!originalIservMode && (viewMode == VIEW_MODE_NATIVE || viewMode == VIEW_MODE_WEB)) {
+            // ── Active Courses Strip (shown only in IServ WebView mode) ──
+            if (!originalIservMode && viewMode == VIEW_MODE_WEB) {
                 Surface(
                     color = MaterialTheme.colorScheme.surface,
                     modifier = Modifier.fillMaxWidth()
@@ -547,8 +610,8 @@ fun MainScreen(
                 }
             }
 
-            // ── Mode Switch Bar (shown once off login screen) ──
-            if (!originalIservMode && !isAuthPage) {
+            // ── Mode Switch Bar (only shown on non-Plan views) ──
+            if (!originalIservMode && !isAuthPage && !showingNativePlan) {
                 Surface(
                     color = MaterialTheme.colorScheme.surface,
                     modifier = Modifier.fillMaxWidth()
@@ -718,6 +781,23 @@ fun MainScreen(
                                             }
                                         } else if (courses.isEmpty()) {
                                             weeklyLessons = emptyList()
+                                        }
+                                    }
+                                }
+
+                                @JavascriptInterface
+                                fun onAllPlanLessonsExtracted(json: String) {
+                                    val parsedAll = PlanParser.parseWeeklyLessons(json)
+                                    post {
+                                        val onTimetablePage =
+                                            currentUrl.contains("/timetable") || currentUrl.contains("/plan")
+                                        if (parsedAll.isNotEmpty() && (onTimetablePage || allExtractedLessons.isEmpty())) {
+                                            allExtractedLessons = parsedAll
+                                            if (planDate.isNotBlank()) {
+                                                allPlanDate = planDate
+                                            }
+                                            allPlanUpdatedMillis = System.currentTimeMillis()
+                                            prefsManager.saveAllPlanLessons(parsedAll, planDate)
                                         }
                                     }
                                 }
@@ -921,54 +1001,113 @@ fun MainScreen(
                         )
                     }
                 } else if (showingNativePlan) {
-                    NativeWeeklyPlanView(
-                        lessons = weeklyLessons,
-                        isLoading = isLoading || autoNavPending,
-                        planDate = planDate,
-                        cancelledCount = cancelledEntries,
-                        courses = courses,
+                    val displayedLessons = remember(
+                        activeProfile,
+                        weeklyLessons,
+                        allExtractedLessons
+                    ) {
+                        if (activeProfile.isOwn) {
+                            weeklyLessons
+                        } else {
+                            PlanParser.filterLessonsForCourses(allExtractedLessons, activeProfile.courses)
+                        }
+                    }
+                    val displayedPlanDate = remember(activeProfile, planDate, allPlanDate) {
+                        if (activeProfile.isOwn) planDate else allPlanDate.ifBlank { planDate }
+                    }
+                    val activeFriendForLane = remember(profiles, activeProfileId) {
+                        profiles.firstOrNull { !it.isOwn && it.id == activeProfileId }
+                    }
+                    val friendLaneLessons = remember(activeFriendForLane, allExtractedLessons) {
+                        if (activeFriendForLane == null) emptyList()
+                        else PlanParser.filterLessonsForCourses(allExtractedLessons, activeFriendForLane.courses)
+                    }
+                    TagesbandPlanScreen(
+                        lessons = displayedLessons,
+                        courses = activeProfile.courses,
+                        colorAssignments = subjectColorMap,
+                        planDate = displayedPlanDate,
                         wednesdayAbConfig = wednesdayAbConfig,
                         holidays = holidays,
-                        availableRecaps = availableRecaps,
-                        onOpenRecap = { period ->
-                            activeRecapIsSample = false
-                            activeRecapStats = RecapCalculator.calculateRecapStats(
-                                entries = historyEntries,
-                                period = period,
-                                today = java.time.LocalDate.now()
-                            )
-                        },
-                        onSwitchToWeb = { viewMode = VIEW_MODE_WEB },
-                        onJumpToPlan = {
+                        isLoading = isLoading || autoNavPending,
+                        isOfflineError = loadErrorMessage != null,
+                        activeFriendProfile = activeFriendForLane,
+                        friendLessons = friendLaneLessons,
+                        onOpenIserv = {
                             viewMode = VIEW_MODE_WEB
                             jumpToPlanInWeb()
                         },
-                        onEditCourses = onNavigateToSetup,
-                        onClickWebButton = { label ->
-                            scope.launch {
-                                snackbarHostState.currentSnackbarData?.dismiss()
-                                snackbarHostState.showSnackbar(
-                                    message = "Lade „$label“...",
-                                    duration = SnackbarDuration.Short
-                                )
-                            }
-                            webView?.evaluateJavascript(
-                                """
-                                (function(){
-                                    var btns = document.querySelectorAll('a, button');
-                                    for (var i = 0; i < btns.length; i++) {
-                                        if ((btns[i].textContent || '').trim().toLowerCase().indexOf('${label.lowercase()}') !== -1) {
-                                            btns[i].click();
-                                            return true;
-                                        }
-                                    }
-                                    return false;
-                                })();
-                                """.trimIndent(),
-                                null
-                            )
+                        onRetryLoad = {
+                            loadErrorMessage = null
+                            webView?.reload()
                         }
                     )
+                    if (false) {
+                        NativeWeeklyPlanView(
+                            lessons = displayedLessons,
+                            isLoading = isLoading || autoNavPending,
+                            planDate = displayedPlanDate,
+                            cancelledCount = 0,
+                            courses = activeProfile.courses,
+                            profilesEnabled = profilesEnabled,
+                            profiles = profiles,
+                            activeProfile = activeProfile,
+                            ownProfile = ownProfile,
+                            hasSharedPlanData = allExtractedLessons.isNotEmpty(),
+                            sharedPlanUpdatedMillis = allPlanUpdatedMillis,
+                            wednesdayAbConfig = wednesdayAbConfig,
+                            holidays = holidays,
+                            availableRecaps = if (activeProfile.isOwn) availableRecaps else emptyList(),
+                            onSelectProfile = { profile -> activeProfileId = profile.id },
+                            onAddFriendProfile = { showAddFriendDialog = true },
+                            onRenameProfile = { profile -> renameProfileTarget = profile },
+                            onDeleteProfile = { profile -> deleteProfileTarget = profile },
+                            onOpenRecap = { period ->
+                                activeRecapIsSample = false
+                                activeRecapStats = RecapCalculator.calculateRecapStats(
+                                    entries = historyEntries,
+                                    period = period,
+                                    today = java.time.LocalDate.now()
+                                )
+                            },
+                            onSwitchToWeb = { viewMode = VIEW_MODE_WEB },
+                            onJumpToPlan = {
+                                viewMode = VIEW_MODE_WEB
+                                jumpToPlanInWeb()
+                            },
+                            onEditCourses = {
+                                if (activeProfile.isOwn) {
+                                    onNavigateToSetup()
+                                } else {
+                                    editingCoursesProfileId = activeProfile.id
+                                }
+                            },
+                            onClickWebButton = { label ->
+                                scope.launch {
+                                    snackbarHostState.currentSnackbarData?.dismiss()
+                                    snackbarHostState.showSnackbar(
+                                        message = "Lade „$label“...",
+                                        duration = SnackbarDuration.Short
+                                    )
+                                }
+                                webView?.evaluateJavascript(
+                                    """
+                                    (function(){
+                                        var btns = document.querySelectorAll('a, button');
+                                        for (var i = 0; i < btns.length; i++) {
+                                            if ((btns[i].textContent || '').trim().toLowerCase().indexOf('${label.lowercase()}') !== -1) {
+                                                btns[i].click();
+                                                return true;
+                                            }
+                                        }
+                                        return false;
+                                    })();
+                                    """.trimIndent(),
+                                    null
+                                )
+                            }
+                        )
+                    }
                 }
 
                 if (originalIservMode) {
@@ -1036,6 +1175,181 @@ fun MainScreen(
         )
     }
 
+    if (showFriendsSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showFriendsSheet = false },
+            containerColor = MaterialTheme.colorScheme.surface
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = AppSpacing.xl)
+                    .padding(bottom = AppSpacing.xxl),
+                verticalArrangement = Arrangement.spacedBy(AppSpacing.sm)
+            ) {
+                Text(
+                    text = "Freunde & Profile",
+                    style = MaterialTheme.typography.titleLarge
+                )
+                profiles.forEach { profile ->
+                    val isSelected = profile.id == activeProfile.id
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(AppRadius.md))
+                            .clickable {
+                                activeProfileId = profile.id
+                                viewMode = VIEW_MODE_NATIVE
+                                showFriendsSheet = false
+                            },
+                        shape = RoundedCornerShape(AppRadius.md),
+                        color = if (isSelected) {
+                            MaterialTheme.colorScheme.primaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                        }
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = AppSpacing.md, vertical = AppSpacing.sm),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = if (profile.isOwn) Icons.Rounded.Person else Icons.Rounded.Group,
+                                contentDescription = null
+                            )
+                            Spacer(modifier = Modifier.width(AppSpacing.sm))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = profile.name,
+                                    style = MaterialTheme.typography.titleSmall
+                                )
+                                Text(
+                                    text = if (profile.courses.isEmpty()) "Keine Fächer" else profile.courses.joinToString(", "),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            if (!profile.isOwn) {
+                                IconButton(
+                                    onClick = {
+                                        showFriendsSheet = false
+                                        editingCoursesProfileId = profile.id
+                                    }
+                                ) {
+                                    Icon(Icons.Rounded.Edit, contentDescription = "Fächer bearbeiten")
+                                }
+                                IconButton(
+                                    onClick = {
+                                        showFriendsSheet = false
+                                        deleteProfileTarget = profile
+                                    }
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.DeleteOutline,
+                                        contentDescription = "Löschen",
+                                        tint = MaterialTheme.colorScheme.error
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                Button(
+                    onClick = {
+                        showFriendsSheet = false
+                        showAddFriendDialog = true
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(AppRadius.md)
+                ) {
+                    Icon(Icons.Rounded.PersonAdd, contentDescription = null)
+                    Spacer(modifier = Modifier.width(AppSpacing.xs))
+                    Text("Freund hinzufügen")
+                }
+            }
+        }
+    }
+
+    if (showMoreSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showMoreSheet = false },
+            containerColor = MaterialTheme.colorScheme.surface
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = AppSpacing.xl)
+                    .padding(bottom = AppSpacing.xxl),
+                verticalArrangement = Arrangement.spacedBy(AppSpacing.xs)
+            ) {
+                Text(
+                    text = "Mehr",
+                    style = MaterialTheme.typography.titleLarge,
+                    modifier = Modifier.padding(bottom = AppSpacing.xs)
+                )
+                val moreItems = buildList {
+                    add(Triple("IServ Web-Ansicht", Icons.Rounded.Language) {
+                        showMoreSheet = false
+                        viewMode = VIEW_MODE_WEB
+                    })
+                    add(Triple("Feed", Icons.Rounded.DynamicFeed) {
+                        showMoreSheet = false
+                        viewMode = VIEW_MODE_FEED
+                    })
+                    add(Triple("Inventar", Icons.Rounded.Inventory2) {
+                        showMoreSheet = false
+                        viewMode = VIEW_MODE_INVENTORY
+                    })
+                    add(Triple("Sammlung", Icons.Rounded.CollectionsBookmark) {
+                        showMoreSheet = false
+                        viewMode = VIEW_MODE_COLLECTION
+                    })
+                    if (availableRecaps.isNotEmpty()) {
+                        val latest = availableRecaps.first()
+                        add(Triple("Rückblick (${latest.label})", Icons.Rounded.AutoAwesome) {
+                            showMoreSheet = false
+                            activeRecapIsSample = false
+                            activeRecapStats = RecapCalculator.calculateRecapStats(
+                                entries = historyEntries,
+                                period = latest,
+                                today = java.time.LocalDate.now()
+                            )
+                        })
+                    }
+                    add(Triple("Einstellungen", Icons.Rounded.Settings) {
+                        showMoreSheet = false
+                        showSettingsSheet = true
+                    })
+                }
+                moreItems.forEach { (title, icon, onClick) ->
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(AppRadius.md))
+                            .clickable(onClick = onClick),
+                        shape = RoundedCornerShape(AppRadius.md),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = AppSpacing.md, vertical = AppSpacing.md),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(icon, contentDescription = null)
+                            Spacer(modifier = Modifier.width(AppSpacing.md))
+                            Text(title, style = MaterialTheme.typography.titleSmall)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     if (showSettingsSheet) {
         val effectiveLessons = remember(weeklyLessons) {
             weeklyLessons.ifEmpty { prefsManager.getCachedWeeklyLessons() }
@@ -1092,6 +1406,7 @@ fun MainScreen(
             darkMode = darkMode,
             hideNav = hideNav,
             autoNav = autoNav,
+            profilesEnabled = profilesEnabled,
             originalIservMode = originalIservMode,
             redditMemesEnabled = redditMemesEnabled,
             redditWordFilterEnabled = redditWordFilterEnabled,
@@ -1125,6 +1440,13 @@ fun MainScreen(
             onAutoNavChange = {
                 autoNav = it
                 prefsManager.autoNavigateToPlan = it
+            },
+            onProfilesEnabledChange = { enabled ->
+                profilesEnabled = enabled
+                prefsManager.profilesEnabled = enabled
+                if (!enabled) {
+                    activeProfileId = ownProfile.id
+                }
             },
             onOriginalIservModeChange = { enabled ->
                 originalIservMode = enabled
@@ -1393,6 +1715,158 @@ fun MainScreen(
             }
         )
     }
+
+    val editingProfile = editingCoursesProfileId?.let { id -> profiles.firstOrNull { it.id == id } }
+    if (editingProfile != null) {
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            color = MaterialTheme.colorScheme.background
+        ) {
+            SetupScreen(
+                initialCourses = editingProfile.courses,
+                isFirstSetup = false,
+                suggestedEntries = prefsManager.getCourseSuggestions(),
+                titleOverride = "Kurse: ${editingProfile.name}",
+                subtitleOverride = "Fächer für ${editingProfile.name} auswählen",
+                allowEmpty = true,
+                onCancel = { editingCoursesProfileId = null },
+                onComplete = { newCourses ->
+                    prefsManager.updateProfileCourses(editingProfile.id, newCourses)
+                    profiles = prefsManager.profiles
+                    editingCoursesProfileId = null
+                }
+            )
+        }
+    }
+
+    if (showAddFriendDialog) {
+        var newFriendName by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showAddFriendDialog = false },
+            title = { Text("Freundesprofil hinzufügen") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.sm)) {
+                    Text(
+                        text = "Lege ein lokales Profil an, um den Stundenplan eines Freundes aus denselben IServ-Daten anzuzeigen.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedTextField(
+                        value = newFriendName,
+                        onValueChange = { newFriendName = it },
+                        label = { Text("Name (z. B. Max)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val created = prefsManager.addFriendProfile(newFriendName)
+                        if (created != null) {
+                            profiles = prefsManager.profiles
+                            activeProfileId = created.id
+                            showAddFriendDialog = false
+                            editingCoursesProfileId = created.id
+                        }
+                    },
+                    enabled = newFriendName.trim().isNotEmpty()
+                ) {
+                    Text("Weiter zu Fächern")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showAddFriendDialog = false }) {
+                    Text("Abbrechen")
+                }
+            }
+        )
+    }
+
+    val targetForRename = renameProfileTarget
+    if (targetForRename != null) {
+        var editedName by remember(targetForRename.id) { mutableStateOf(targetForRename.name) }
+        AlertDialog(
+            onDismissRequest = { renameProfileTarget = null },
+            title = { Text("Profil umbenennen") },
+            text = {
+                OutlinedTextField(
+                    value = editedName,
+                    onValueChange = { editedName = it },
+                    label = { Text("Profilname") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        if (prefsManager.renameProfile(targetForRename.id, editedName)) {
+                            profiles = prefsManager.profiles
+                        }
+                        renameProfileTarget = null
+                    },
+                    enabled = editedName.trim().isNotEmpty()
+                ) {
+                    Text("Speichern")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { renameProfileTarget = null }) {
+                    Text("Abbrechen")
+                }
+            }
+        )
+    }
+
+    val targetForDelete = deleteProfileTarget
+    if (targetForDelete != null && !targetForDelete.isOwn) {
+        AlertDialog(
+            onDismissRequest = { deleteProfileTarget = null },
+            title = { Text("Profil löschen?") },
+            text = {
+                Text("Möchtest du das Freundesprofil „${targetForDelete.name}“ und seine gespeicherten Fächer wirklich löschen?")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val deletedId = targetForDelete.id
+                        if (prefsManager.deleteFriendProfile(deletedId)) {
+                            profiles = prefsManager.profiles
+                            if (activeProfileId == deletedId) {
+                                activeProfileId = ownProfile.id
+                            }
+                        }
+                        deleteProfileTarget = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                ) {
+                    Text("Löschen")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteProfileTarget = null }) {
+                    Text("Abbrechen")
+                }
+            }
+        )
+    }
+}
+
+private fun formatSharedPlanStand(planDate: String, updatedMillis: Long): String {
+    val timeText = if (updatedMillis > 0L) {
+        java.text.SimpleDateFormat("HH:mm", java.util.Locale.GERMANY)
+            .format(java.util.Date(updatedMillis)) + " Uhr"
+    } else {
+        ""
+    }
+    return when {
+        planDate.isNotBlank() && timeText.isNotBlank() -> "$planDate · $timeText"
+        planDate.isNotBlank() -> planDate
+        timeText.isNotBlank() -> "Aktualisiert $timeText"
+        else -> "Noch nicht geladen"
+    }
 }
 
 @Composable
@@ -1402,9 +1876,19 @@ private fun NativeWeeklyPlanView(
     planDate: String,
     cancelledCount: Int,
     courses: List<String>,
+    profilesEnabled: Boolean,
+    profiles: List<UserProfile>,
+    activeProfile: UserProfile,
+    ownProfile: UserProfile,
+    hasSharedPlanData: Boolean,
+    sharedPlanUpdatedMillis: Long,
     wednesdayAbConfig: WednesdayAbConfig,
     holidays: List<HolidayPeriod>,
     availableRecaps: List<RecapPeriod>,
+    onSelectProfile: (UserProfile) -> Unit,
+    onAddFriendProfile: () -> Unit,
+    onRenameProfile: (UserProfile) -> Unit,
+    onDeleteProfile: (UserProfile) -> Unit,
     onOpenRecap: (RecapPeriod) -> Unit,
     onSwitchToWeb: () -> Unit,
     onJumpToPlan: () -> Unit,
@@ -1435,13 +1919,21 @@ private fun NativeWeeklyPlanView(
         }
     }
 
-    val dayLessons = remember(lessons, selectedDay, availableDays, wednesdayDate, wednesdayAbConfig, holidays) {
+    val dayLessons = remember(
+        lessons,
+        selectedDay,
+        availableDays,
+        wednesdayDate,
+        wednesdayAbConfig,
+        holidays,
+        activeProfile.isOwn
+    ) {
         val raw = lessons.filter {
             it.day.equals(selectedDay, ignoreCase = true) ||
                 it.day.startsWith(selectedDay, ignoreCase = true) ||
                 availableDays.size == 1
         }
-        val filtered = if (selectedDay.startsWith("Mittwoch", ignoreCase = true)) {
+        val filtered = if (activeProfile.isOwn && selectedDay.startsWith("Mittwoch", ignoreCase = true)) {
             PlanParser.applyWednesdayAbFilter(raw, wednesdayDate, wednesdayAbConfig, holidays)
         } else {
             raw
@@ -1466,6 +1958,165 @@ private fun NativeWeeklyPlanView(
                 .fillMaxWidth()
                 .padding(horizontal = AppSpacing.lg, vertical = AppSpacing.md)
         ) {
+            // Profile Selector Bar (only shown when profiles are enabled in Settings)
+            var showFriendBanner by remember(activeProfile.id, profilesEnabled) { mutableStateOf(false) }
+            if (profilesEnabled) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = AppSpacing.sm)
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(AppSpacing.xs),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    profiles.forEach { profile ->
+                        val isSelected = profile.id == activeProfile.id
+                        FilterChip(
+                            selected = isSelected,
+                            onClick = {
+                                if (isSelected && !profile.isOwn) {
+                                    showFriendBanner = !showFriendBanner
+                                } else {
+                                    showFriendBanner = false
+                                    onSelectProfile(profile)
+                                }
+                            },
+                            label = {
+                                Text(
+                                    text = profile.name,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = if (profile.isOwn) Icons.Rounded.Person else Icons.Rounded.Group,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(AppSizes.iconSmall)
+                                )
+                            },
+                            shape = RoundedCornerShape(AppRadius.md)
+                        )
+                    }
+                    AssistChip(
+                        onClick = onAddFriendProfile,
+                        label = { Text("Freund") },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.PersonAdd,
+                                contentDescription = "Freund hinzufügen",
+                                modifier = Modifier.size(AppSizes.iconSmall)
+                            )
+                        },
+                        shape = RoundedCornerShape(AppRadius.md)
+                    )
+                }
+            }
+
+            // Friend Actions Banner (shown on second tap on an already-selected friend profile)
+            if (profilesEnabled && !activeProfile.isOwn && showFriendBanner) {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = AppSpacing.sm),
+                    shape = RoundedCornerShape(AppRadius.lg),
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    border = BorderStroke(
+                        AppSizes.borderThin,
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)
+                    )
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = AppSpacing.md, vertical = AppSpacing.sm),
+                        verticalArrangement = Arrangement.spacedBy(AppSpacing.xs)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Visibility,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.size(AppSizes.iconMedium)
+                            )
+                            Spacer(modifier = Modifier.width(AppSpacing.sm))
+                            Text(
+                                text = "Plan von ${activeProfile.name}",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            FilledTonalButton(
+                                onClick = {
+                                    showFriendBanner = false
+                                    onSelectProfile(ownProfile)
+                                },
+                                contentPadding = PaddingValues(horizontal = AppSpacing.md, vertical = 0.dp),
+                                modifier = Modifier.height(AppSizes.compactButtonHeight)
+                            ) {
+                                Text("Zu ${ownProfile.name}", style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(AppSpacing.xs),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            TextButton(
+                                onClick = onEditCourses,
+                                contentPadding = PaddingValues(horizontal = AppSpacing.sm, vertical = 0.dp),
+                                modifier = Modifier.height(AppSizes.compactButtonHeight)
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Edit,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(AppSizes.iconSmall)
+                                )
+                                Spacer(modifier = Modifier.width(AppSpacing.xxs))
+                                Text("Fächer", style = MaterialTheme.typography.labelMedium)
+                            }
+                            TextButton(
+                                onClick = { onRenameProfile(activeProfile) },
+                                contentPadding = PaddingValues(horizontal = AppSpacing.sm, vertical = 0.dp),
+                                modifier = Modifier.height(AppSizes.compactButtonHeight)
+                            ) {
+                                Icon(
+                                    Icons.Rounded.DriveFileRenameOutline,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(AppSizes.iconSmall)
+                                )
+                                Spacer(modifier = Modifier.width(AppSpacing.xxs))
+                                Text("Umbenennen", style = MaterialTheme.typography.labelMedium)
+                            }
+                            Spacer(modifier = Modifier.weight(1f))
+                            TextButton(
+                                onClick = { onDeleteProfile(activeProfile) },
+                                contentPadding = PaddingValues(horizontal = AppSpacing.sm, vertical = 0.dp),
+                                modifier = Modifier.height(AppSizes.compactButtonHeight)
+                            ) {
+                                Icon(
+                                    Icons.Rounded.DeleteOutline,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.size(AppSizes.iconSmall)
+                                )
+                                Spacer(modifier = Modifier.width(AppSpacing.xxs))
+                                Text(
+                                    "Löschen",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             // Recap Callout Card (when monthly or school-year recap is available)
             if (availableRecaps.isNotEmpty()) {
                 val latestRecap = availableRecaps.first()
@@ -1513,57 +2164,6 @@ private fun NativeWeeklyPlanView(
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.onPrimaryContainer
                         )
-                    }
-                }
-            }
-
-            // Cancellation Callout Card
-            if (cancelledCount > 0) {
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = AppSpacing.md),
-                    shape = RoundedCornerShape(AppRadius.lg),
-                    color = StatusCancelled.copy(alpha = 0.12f),
-                    border = BorderStroke(AppSizes.borderAccent, StatusCancelled.copy(alpha = 0.65f))
-                ) {
-                    Row(
-                        modifier = Modifier.padding(AppSpacing.md),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(36.dp)
-                                .clip(CircleShape)
-                                .background(StatusCancelled),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Warning,
-                                contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(AppSizes.iconMedium)
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(AppSpacing.md))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = if (cancelledCount == 1) {
-                                    "1 Ausfall im aktuellen Plan"
-                                } else {
-                                    "$cancelledCount Ausfälle im aktuellen Plan"
-                                },
-                                style = MaterialTheme.typography.titleSmall,
-                                color = StatusCancelled
-                            )
-                            if (planDate.isNotBlank()) {
-                                Text(
-                                    text = planDate,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
                     }
                 }
             }
@@ -1694,18 +2294,46 @@ private fun NativeWeeklyPlanView(
             Spacer(modifier = Modifier.height(AppSpacing.sm))
 
             when {
-                isLoading && lessons.isEmpty() -> {
+                isLoading && lessons.isEmpty() && activeProfile.isOwn -> {
                     AppSkeletonSchedule(modifier = Modifier.padding(top = AppSpacing.sm))
+                }
+                !activeProfile.isOwn && courses.isEmpty() -> {
+                    AppStateCard(
+                        icon = Icons.Rounded.BookmarkAdd,
+                        title = "Keine Fächer für ${activeProfile.name}",
+                        subtitle = "Wähle die Kurse von ${activeProfile.name} aus, um den Stundenplan aus deinen IServ-Daten zu filtern.",
+                        actionLabel = "Fächer auswählen",
+                        onAction = onEditCourses,
+                        secondaryActionLabel = "Zurück zu ${ownProfile.name}",
+                        onSecondaryAction = { onSelectProfile(ownProfile) },
+                        modifier = Modifier.padding(top = AppSpacing.md)
+                    )
+                }
+                !activeProfile.isOwn && !hasSharedPlanData -> {
+                    AppStateCard(
+                        icon = Icons.AutoMirrored.Rounded.EventNote,
+                        title = "Noch keine IServ-Daten geladen",
+                        subtitle = "Öffne einmal deinen Stundenplan in IServ, damit die gemeinsamen Daten für ${activeProfile.name} extrahiert werden.",
+                        actionLabel = "Stundenplan in IServ öffnen",
+                        onAction = onJumpToPlan,
+                        secondaryActionLabel = "Zurück zu ${ownProfile.name}",
+                        onSecondaryAction = { onSelectProfile(ownProfile) },
+                        modifier = Modifier.padding(top = AppSpacing.md)
+                    )
                 }
                 lessons.isEmpty() -> {
                     AppStateCard(
                         icon = Icons.AutoMirrored.Rounded.EventNote,
-                        title = "Noch kein Stundenplan geladen",
-                        subtitle = "Aktive Kurse: ${courses.joinToString(", ")}. Öffne in IServ den Punkt „Stundenplan“, damit deine Stunden automatisch extrahiert werden.",
-                        actionLabel = "Stundenplan in IServ öffnen",
-                        onAction = onJumpToPlan,
-                        secondaryActionLabel = "Kurse bearbeiten",
-                        onSecondaryAction = onEditCourses,
+                        title = if (activeProfile.isOwn) "Noch kein Stundenplan geladen" else "Keine Treffer für ${activeProfile.name}",
+                        subtitle = if (activeProfile.isOwn) {
+                            "Aktive Kurse: ${courses.joinToString(", ")}. Öffne in IServ den Punkt „Stundenplan“, damit deine Stunden automatisch extrahiert werden."
+                        } else {
+                            "Aktive Kurse von ${activeProfile.name}: ${courses.joinToString(", ")}. Prüfe die Fächer oder aktualisiere den Plan in IServ."
+                        },
+                        actionLabel = if (activeProfile.isOwn) "Stundenplan in IServ öffnen" else "Fächer bearbeiten",
+                        onAction = if (activeProfile.isOwn) onJumpToPlan else onEditCourses,
+                        secondaryActionLabel = if (activeProfile.isOwn) "Kurse bearbeiten" else "Stundenplan in IServ öffnen",
+                        onSecondaryAction = if (activeProfile.isOwn) onEditCourses else onJumpToPlan,
                         modifier = Modifier.padding(top = AppSpacing.md)
                     )
                 }
@@ -1713,7 +2341,11 @@ private fun NativeWeeklyPlanView(
                     AppStateCard(
                         icon = Icons.Rounded.EventAvailable,
                         title = "Keine Stunden am $selectedDay",
-                        subtitle = "Für deine ausgewählten Kurse stehen an diesem Wochentag keine Einträge im aktuellen Plan.",
+                        subtitle = if (activeProfile.isOwn) {
+                            "Für deine ausgewählten Kurse stehen an diesem Wochentag keine Einträge im aktuellen Plan."
+                        } else {
+                            "Für ${activeProfile.name} stehen am $selectedDay keine Einträge im aktuellen Plan."
+                        },
                         actionLabel = "In IServ-Ansicht prüfen",
                         onAction = onSwitchToWeb,
                         modifier = Modifier.padding(top = AppSpacing.md)
@@ -1725,7 +2357,7 @@ private fun NativeWeeklyPlanView(
                         verticalArrangement = Arrangement.spacedBy(AppSpacing.sm),
                         contentPadding = PaddingValues(bottom = AppSpacing.lg)
                     ) {
-                        if (selectedDay.startsWith("Mittwoch", ignoreCase = true)) {
+                        if (activeProfile.isOwn && selectedDay.startsWith("Mittwoch", ignoreCase = true)) {
                             item(key = "wednesday_ab_badge") {
                                 val badgeText = when (wednesdayStatus) {
                                     is DayWeekStatus.Holiday ->
@@ -2039,6 +2671,7 @@ private fun SettingsSheet(
     darkMode: Boolean,
     hideNav: Boolean,
     autoNav: Boolean,
+    profilesEnabled: Boolean,
     originalIservMode: Boolean,
     redditMemesEnabled: Boolean,
     redditWordFilterEnabled: Boolean,
@@ -2062,6 +2695,7 @@ private fun SettingsSheet(
     onDarkModeChange: (Boolean) -> Unit,
     onHideNavChange: (Boolean) -> Unit,
     onAutoNavChange: (Boolean) -> Unit,
+    onProfilesEnabledChange: (Boolean) -> Unit,
     onOriginalIservModeChange: (Boolean) -> Unit,
     onRedditMemesToggle: (Boolean) -> Unit,
     onRedditWordFilterToggle: (Boolean) -> Unit,
@@ -2195,6 +2829,14 @@ private fun SettingsSheet(
                         subtitle = "Nach dem Login direkt zum Plan springen",
                         checked = autoNav,
                         onCheckedChange = onAutoNavChange
+                    )
+
+                    AppSettingsToggleRow(
+                        icon = Icons.Rounded.Group,
+                        title = "Freundesprofile",
+                        subtitle = "Profilauswahl in Mein Plan anzeigen, um Pläne von Freunden zu sehen",
+                        checked = profilesEnabled,
+                        onCheckedChange = onProfilesEnabledChange
                     )
 
                     Spacer(modifier = Modifier.height(AppSpacing.md))

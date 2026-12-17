@@ -425,4 +425,127 @@ class PlanParserAndInjectorTest {
         assertEquals(java.time.LocalDate.of(2026, 11, 4), duringHoliday?.wakeDateTime?.toLocalDate())
         assertEquals("ek", duringHoliday?.firstCourse)
     }
+
+    @Test
+    fun `filterLessonsForCourses enforces strict case, course numbers, and teacher disambiguation`() {
+        val allLessons = listOf(
+            com.monkee.iservplan.model.Lesson(
+                day = "Montag",
+                period = "01 07:55 08:40",
+                course = "E1",
+                subject = "E1",
+                teacher = "Ab",
+                room = "2.10",
+                status = LessonStatus.NORMAL,
+                info = "12 E1 Ab 2.10"
+            ),
+            com.monkee.iservplan.model.Lesson(
+                day = "Montag",
+                period = "01 07:55 08:40",
+                course = "e 1",
+                subject = "e 1",
+                teacher = "Cd",
+                room = "1.05",
+                status = LessonStatus.NORMAL,
+                info = "12 e 1 Cd 1.05"
+            ),
+            com.monkee.iservplan.model.Lesson(
+                day = "Dienstag",
+                period = "03 09:45 10:30",
+                course = "M3",
+                subject = "M3",
+                teacher = "Ef",
+                room = "3.01",
+                status = LessonStatus.CANCELLED,
+                info = "12 M3 Ef 3.01 Entfall"
+            ),
+            com.monkee.iservplan.model.Lesson(
+                day = "Dienstag",
+                period = "03 09:45 10:30",
+                course = "M1",
+                subject = "M1",
+                teacher = "Gh",
+                room = "3.02",
+                status = LessonStatus.NORMAL,
+                info = "12 M1 Gh 3.02"
+            ),
+            com.monkee.iservplan.model.Lesson(
+                day = "Mittwoch",
+                period = "05 11:30 12:15",
+                course = "s3",
+                subject = "s3",
+                teacher = "Mr",
+                room = "SH1",
+                status = LessonStatus.NORMAL,
+                info = "12 s3 Mr SH1"
+            ),
+            com.monkee.iservplan.model.Lesson(
+                day = "Mittwoch",
+                period = "05 11:30 12:15",
+                course = "s3",
+                subject = "s3",
+                teacher = "Hr",
+                room = "SH2",
+                status = LessonStatus.NORMAL,
+                info = "12 s3 Hr SH2"
+            ),
+            com.monkee.iservplan.model.Lesson(
+                day = "Donnerstag",
+                period = "08 14:20 15:05",
+                course = "PH",
+                subject = "PH",
+                teacher = "Xy",
+                room = "P1",
+                status = LessonStatus.NORMAL,
+                info = "12 PH Xy P1"
+            ),
+            com.monkee.iservplan.model.Lesson(
+                day = "Donnerstag",
+                period = "08 14:20 15:05",
+                course = "ph",
+                subject = "ph",
+                teacher = "Zz",
+                room = "P2",
+                status = LessonStatus.NORMAL,
+                info = "12 ph Zz P2"
+            )
+        )
+
+        val myPlan = PlanParser.filterLessonsForCourses(
+            allLessons = allLessons,
+            courses = listOf("E1", "M3", "s3 (Mr)", "ph")
+        )
+        assertEquals(4, myPlan.size)
+        assertEquals(listOf("E1", "M3", "s3 (Mr)", "ph"), myPlan.map { it.course })
+
+        val friendPlan = PlanParser.filterLessonsForCourses(
+            allLessons = allLessons,
+            courses = listOf("e1", "M1", "s3 (Hr)", "PH")
+        )
+        assertEquals(4, friendPlan.size)
+        assertEquals(listOf("e1", "M1", "s3 (Hr)", "PH"), friendPlan.map { it.course })
+    }
+
+    @Test
+    fun `lessonsToJson and parseWeeklyLessons preserve subject and teacher`() {
+        val original = listOf(
+            com.monkee.iservplan.model.Lesson(
+                day = "Montag",
+                period = "01 07:55 08:40",
+                course = "s3",
+                subject = "s3",
+                teacher = "Mr",
+                room = "SH1",
+                status = LessonStatus.NORMAL,
+                info = "12 s3 Mr SH1",
+                date = "07.12.2026"
+            )
+        )
+        val json = PlanParser.lessonsToJson(original)
+        val parsed = PlanParser.parseWeeklyLessons(json)
+        assertEquals(1, parsed.size)
+        assertEquals("s3", parsed[0].subject)
+        assertEquals("Mr", parsed[0].teacher)
+        assertEquals("07.12.2026", parsed[0].date)
+    }
 }

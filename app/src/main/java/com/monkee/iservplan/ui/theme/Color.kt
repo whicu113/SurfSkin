@@ -2,45 +2,94 @@ package com.monkee.iservplan.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// ── Brand Palette (Modern Cobalt Blue aligned with AMG/IServ) ───────────
-val BrandPrimary          = Color(0xFF2563EB) // Cobalt 600
-val BrandPrimaryDark      = Color(0xFF60A5FA) // Cobalt 400 (Dark Theme Primary)
-val BrandPrimaryContainer = Color(0xFFDBEAFE)
-val BrandPrimaryContainerDark = Color(0xFF1E3A8A)
-val BrandOnPrimaryContainer   = Color(0xFF1E40AF)
+// ── Tagesband Core Tokens (Light) ────────────────────────────────────────
+val TagesbandBgLight            = Color(0xFFF5F4F0)
+val TagesbandInkLight           = Color(0xFF111111)
+val TagesbandTextSecondaryLight = Color(0xFF5C5F66)
+val TagesbandTextSubtitleLight  = Color(0xFF3A3D44)
+val TagesbandRailLight          = Color(0xFFDAD8CF)
+val TagesbandTabBarLight        = Color(0xFFFFFFFF)
+val TagesbandTabBorderLight     = Color(0xFFE4E2DA)
+val TagesbandDayInactiveLight   = Color(0xFFECEAE3)
+val TagesbandCancelStripeBgLight = Color(0xFFEEECE5)
+val TagesbandCancelStripeFgLight = Color(0xFFDEDBD0)
+val TagesbandCancelTextLight    = Color(0xFF4B4E55)
+val TagesbandPauseBorderLight   = Color(0xFFBDBAAE)
 
-// ── Neutral Slate Surfaces & Text ────────────────────────────────────────
-val LightBackground       = Color(0xFFF8FAFC) // Slate 50
-val LightSurface          = Color(0xFFFFFFFF) // Pure white cards
-val LightSurfaceElevated  = Color(0xFFF1F5F9) // Slate 100
-val LightBorder           = Color(0xFFE2E8F0) // Slate 200
-val LightTextPrimary      = Color(0xFF0F172A) // Slate 900
-val LightTextSecondary    = Color(0xFF475569) // Slate 600
+// ── Tagesband Core Tokens (Dark) ─────────────────────────────────────────
+val TagesbandBgDark             = Color(0xFF0E0F12)
+val TagesbandInkDark            = Color(0xFFF2F2EE)
+val TagesbandTextSecondaryDark  = Color(0xFF9BA0AA)
+val TagesbandTextSubtitleDark   = Color(0xFFC4C8D0)
+val TagesbandRailDark           = Color(0xFF2C3038)
+val TagesbandTabBarDark         = Color(0xFF17191D)
+val TagesbandTabBorderDark      = Color(0xFF262930)
+val TagesbandDayInactiveDark    = Color(0xFF22252C)
+val TagesbandCancelStripeBgDark = Color(0xFF1E2026)
+val TagesbandCancelStripeFgDark = Color(0xFF2D313B)
+val TagesbandCancelTextDark     = Color(0xFF9BA0AA)
+val TagesbandPauseBorderDark    = Color(0xFF4A4E58)
+val TagesbandFriendLessonDark   = Color(0xFFD8DADF)
 
-val DarkBackground        = Color(0xFF0B0F17) // Deep Slate Navy
-val DarkSurface           = Color(0xFF111827) // Gray 900
-val DarkSurfaceElevated   = Color(0xFF1E293B) // Slate 800
-val DarkBorder            = Color(0xFF334155) // Slate 700
-val DarkTextPrimary       = Color(0xFFF8FAFC) // Slate 50
-val DarkTextSecondary     = Color(0xFF94A3B8) // Slate 400
+// ── Subject Color Palette (Subway-Line Inspired) ─────────────────────────
+val SubjectGreen   = Color(0xFF1FBF75)
+val SubjectOrange  = Color(0xFFFF7A1A)
+val SubjectViolet  = Color(0xFF6A47FF)
+val SubjectPink    = Color(0xFFFF4D8D)
+val SubjectBlue    = Color(0xFF2D8CFF)
+val SubjectCyan    = Color(0xFF00B8D9)
+val SubjectLime    = Color(0xFFA3D900)
 
-// ── Semantic Status Colors (Synced with WebView CSS) ─────────────────────
-val StatusNormal          = Color(0xFF16A34A) // Emerald 600
-val StatusNormalLight     = Color(0xFF22C55E) // Emerald 500
-val StatusNormalBgLight   = Color(0xFFF0FDF4)
-val StatusNormalBgDark    = Color(0xFF052E16)
+val SubjectPalette: List<Color> = listOf(
+    SubjectGreen,
+    SubjectOrange,
+    SubjectViolet,
+    SubjectPink,
+    SubjectBlue,
+    SubjectCyan,
+    SubjectLime
+)
 
-val StatusCancelled       = Color(0xFFDC2626) // Red 600
-val StatusCancelledLight  = Color(0xFFF87171) // Red 400
+// Reserved exclusively for "both free" (never assigned to any subject)
+val FriendMutualFreeYellow = Color(0xFFFFD84A)
+
+// ── Brand & Semantic Tokens (Shared across Screens) ──────────────────────
+val BrandPrimary          = SubjectOrange
+val BrandPrimaryDark      = SubjectOrange
+val BrandPrimaryContainer = Color(0xFFFFEDE0)
+val BrandPrimaryContainerDark = Color(0xFF3A2210)
+val BrandOnPrimaryContainer   = Color(0xFF6E2E00)
+
+val LightBackground       = TagesbandBgLight
+val LightSurface          = TagesbandTabBarLight
+val LightSurfaceElevated  = TagesbandDayInactiveLight
+val LightBorder           = TagesbandTabBorderLight
+val LightTextPrimary      = TagesbandInkLight
+val LightTextSecondary    = TagesbandTextSecondaryLight
+
+val DarkBackground        = TagesbandBgDark
+val DarkSurface           = TagesbandTabBarDark
+val DarkSurfaceElevated   = TagesbandDayInactiveDark
+val DarkBorder            = TagesbandTabBorderDark
+val DarkTextPrimary       = TagesbandInkDark
+val DarkTextSecondary     = TagesbandTextSecondaryDark
+
+val StatusNormal          = SubjectGreen
+val StatusNormalLight     = SubjectGreen
+val StatusNormalBgLight   = Color(0xFFEAF9F1)
+val StatusNormalBgDark    = Color(0xFF0D2B1D)
+
+val StatusCancelled       = Color(0xFFDC2626)
+val StatusCancelledLight  = Color(0xFFF87171)
 val StatusCancelledBgLight = Color(0xFFFEF2F2)
 val StatusCancelledBgDark = Color(0xFF450A0A)
 
-val StatusSubstitution    = Color(0xFFD97706) // Amber 600
-val StatusSubstitutionLight = Color(0xFFFBBF24)
-val StatusEva             = Color(0xFF0284C7) // Sky 600
-val StatusEvaLight        = Color(0xFF38BDF8)
-val StatusRoomChange      = Color(0xFF7C3AED) // Violet 600
-val StatusRoomChangeLight = Color(0xFFA78BFA)
+val StatusSubstitution    = SubjectOrange
+val StatusSubstitutionLight = SubjectOrange
+val StatusEva             = SubjectBlue
+val StatusEvaLight        = SubjectBlue
+val StatusRoomChange      = SubjectViolet
+val StatusRoomChangeLight = SubjectViolet
 
 // Legacy aliases kept for compatibility
 val Primary = BrandPrimary

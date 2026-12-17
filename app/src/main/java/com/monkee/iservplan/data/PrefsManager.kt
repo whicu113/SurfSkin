@@ -6,7 +6,11 @@ import android.provider.Settings
 import com.monkee.iservplan.cases.CaseSoundLogic
 import com.monkee.iservplan.model.CourseSuggestion
 import com.monkee.iservplan.model.Lesson
+import com.monkee.iservplan.model.UserProfile
 import com.monkee.iservplan.model.WednesdayAbConfig
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.UUID
 
 /**
  * Manages user preferences: saved courses, settings, and discovered courses from IServ.
@@ -17,16 +21,112 @@ class PrefsManager(context: Context) {
     private val prefs: SharedPreferences =
         context.getSharedPreferences("iservplan_prefs", Context.MODE_PRIVATE)
 
-    // ── Courses ──────────────────────────────────────────────────────────
+    // ── Profiles & Courses (Single Source of Truth) ──────────────────────
+
+    var profiles: List<UserProfile>
+        get() {
+            ensureProfilesMigrated()
+            val raw = prefs.getString(KEY_PROFILES_JSON, "[]") ?: "[]"
+            val parsed = parseProfilesJson(raw)
+            if (parsed.none { it.isOwn }) {
+                val own = UserProfile(
+                    id = OWN_PROFILE_ID,
+                    name = DEFAULT_OWN_PROFILE_NAME,
+                    isOwn = true,
+                    courses = emptyList()
+                )
+                val fixed = listOf(own) + parsed
+                saveProfilesInternal(fixed)
+                return fixed
+            }
+            return parsed
+        }
+        private set(value) {
+            saveProfilesInternal(value)
+        }
+
+    fun getOwnProfile(): UserProfile {
+        return profiles.firstOrNull { it.isOwn } ?: UserProfile(
+            id = OWN_PROFILE_ID,
+            name = DEFAULT_OWN_PROFILE_NAME,
+            isOwn = true,
+            courses = emptyList()
+        )
+    }
+
+    fun getProfileById(id: String): UserProfile? = profiles.firstOrNull { it.id == id }
+
+    fun addFriendProfile(name: String, initialCourses: List<String> = emptyList()): UserProfile? {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) return null
+        val created = UserProfile(
+            id = "friend_${UUID.randomUUID()}",
+            name = trimmed,
+            isOwn = false,
+            courses = initialCourses.map { it.trim() }.filter { it.isNotBlank() }.distinct()
+        )
+        profiles = profiles + created
+        return created
+    }
+
+    fun renameProfile(profileId: String, newName: String): Boolean {
+        val trimmed = newName.trim()
+        if (trimmed.isEmpty()) return false
+        val current = profiles
+        if (current.none { it.id == profileId }) return false
+        profiles = current.map { profile ->
+            if (profile.id == profileId) profile.copy(name = trimmed) else profile
+        }
+        return true
+    }
+
+    fun deleteFriendProfile(profileId: String): Boolean {
+        val current = profiles
+        val target = current.firstOrNull { it.id == profileId } ?: return false
+        if (target.isOwn) return false
+        profiles = current.filterNot { it.id == profileId }
+        return true
+    }
+
+    fun updateProfileCourses(profileId: String, newCourses: List<String>): Boolean {
+        val cleaned = newCourses.map { it.trim() }.filter { it.isNotBlank() }.distinct()
+        val current = profiles
+        if (current.none { it.id == profileId }) return false
+        profiles = current.map { profile ->
+            if (profile.id == profileId) profile.copy(courses = cleaned) else profile
+        }
+        return true
+    }
+
+    private fun ensureProfilesMigrated() {
+        if (prefs.contains(KEY_PROFILES_JSON)) return
+        val legacyRaw = prefs.getString(KEY_COURSES, "") ?: ""
+        val legacyCourses = if (legacyRaw.isBlank()) {
+            emptyList()
+        } else {
+            legacyRaw.split(";;").map { it.trim() }.filter { it.isNotBlank() }.distinct()
+        }
+        val own = UserProfile(
+            id = OWN_PROFILE_ID,
+            name = DEFAULT_OWN_PROFILE_NAME,
+            isOwn = true,
+            courses = legacyCourses
+        )
+        prefs.edit()
+            .putString(KEY_PROFILES_JSON, profilesToJson(listOf(own)))
+            .remove(KEY_COURSES)
+            .apply()
+    }
+
+    private fun saveProfilesInternal(list: List<UserProfile>) {
+        prefs.edit().putString(KEY_PROFILES_JSON, profilesToJson(list)).apply()
+    }
 
     var courses: List<String>
-        get() {
-            val raw = prefs.getString(KEY_COURSES, "") ?: ""
-            return if (raw.isBlank()) emptyList()
-            else raw.split(";;").filter { it.isNotBlank() }
-        }
+        get() = getOwnProfile().courses
         set(value) {
-            prefs.edit().putString(KEY_COURSES, value.joinToString(";;")).apply()
+            val own = getOwnProfile()
+            updateProfileCourses(own.id, value)
         }
 
     fun addCourse(course: String) {
@@ -93,6 +193,10 @@ class PrefsManager(context: Context) {
     var autoNavigateToPlan: Boolean
         get() = prefs.getBoolean(KEY_AUTO_NAV, true)
         set(value) = prefs.edit().putBoolean(KEY_AUTO_NAV, value).apply()
+
+    var profilesEnabled: Boolean
+        get() = prefs.getBoolean(KEY_PROFILES_ENABLED, false)
+        set(value) = prefs.edit().putBoolean(KEY_PROFILES_ENABLED, value).apply()
 
     // ── Developer Options: Reddit memes in Feed ──────────────────────────
 
@@ -256,14 +360,85 @@ class PrefsManager(context: Context) {
         return PlanParser.parseWeeklyLessons(cachedWeeklyLessonsJson)
     }
 
+    // ── Shared Unfiltered IServ Plan Cache (for Friend Profiles) ─────────
+
+    var cachedAllLessonsJson: String
+        get() = prefs.getString(KEY_CACHED_ALL_LESSONS, "[]") ?: "[]"
+        set(value) = prefs.edit().putString(KEY_CACHED_ALL_LESSONS, value).apply()
+
+    var cachedAllPlanDate: String
+        get() = prefs.getString(KEY_CACHED_ALL_PLAN_DATE, "") ?: ""
+        set(value) = prefs.edit().putString(KEY_CACHED_ALL_PLAN_DATE, value).apply()
+
+    var cachedAllPlanUpdatedMillis: Long
+        get() = prefs.getLong(KEY_CACHED_ALL_UPDATED_MILLIS, 0L)
+        set(value) = prefs.edit().putLong(KEY_CACHED_ALL_UPDATED_MILLIS, value.coerceAtLeast(0L)).apply()
+
+    fun saveAllPlanLessons(lessons: List<Lesson>, planDate: String) {
+        if (lessons.isEmpty()) return
+        prefs.edit()
+            .putString(KEY_CACHED_ALL_LESSONS, PlanParser.lessonsToJson(lessons))
+            .putLong(KEY_CACHED_ALL_UPDATED_MILLIS, System.currentTimeMillis())
+            .apply {
+                if (planDate.isNotBlank()) {
+                    putString(KEY_CACHED_ALL_PLAN_DATE, planDate)
+                }
+            }
+            .apply()
+    }
+
+    fun getCachedAllLessons(): List<Lesson> {
+        return PlanParser.parseWeeklyLessons(cachedAllLessonsJson)
+    }
+
+    // ── Subject Colors (Deterministic & Persistent) ────────────────────────
+
+    var subjectColorMap: Map<String, Int>
+        get() {
+            val raw = prefs.getString(KEY_SUBJECT_COLORS_JSON, "{}") ?: "{}"
+            return parseSubjectColorsJson(raw)
+        }
+        set(value) {
+            prefs.edit().putString(KEY_SUBJECT_COLORS_JSON, subjectColorsToJson(value)).apply()
+        }
+
+    fun setSubjectColor(course: String, paletteIndex: Int) {
+        val key = SubjectColorManager.normalizeCourseKey(course)
+        if (key.isEmpty()) return
+        val updated = LinkedHashMap(subjectColorMap)
+        updated[key] = paletteIndex
+        subjectColorMap = updated
+    }
+
+    fun ensureSubjectColors(lessons: List<Lesson> = emptyList()): Map<String, Int> {
+        val current = subjectColorMap
+        val ensured = SubjectColorManager.ensureColorAssignments(
+            courses = courses,
+            existingAssignments = current,
+            lessons = lessons
+        )
+        if (ensured != current) {
+            subjectColorMap = ensured
+        }
+        return ensured
+    }
+
     companion object {
         private const val KEY_COURSES = "courses_list"
+        private const val KEY_PROFILES_JSON = "user_profiles_json"
+        private const val OWN_PROFILE_ID = "own_profile"
+        const val DEFAULT_OWN_PROFILE_NAME = "Ich"
+        private const val KEY_CACHED_ALL_LESSONS = "cached_all_plan_lessons"
+        private const val KEY_CACHED_ALL_PLAN_DATE = "cached_all_plan_date"
+        private const val KEY_CACHED_ALL_UPDATED_MILLIS = "cached_all_plan_updated_millis"
+        private const val KEY_SUBJECT_COLORS_JSON = "subject_colors_json"
         private const val KEY_DISCOVERED = "discovered_courses_list"
         private const val KEY_DISCOVERED_RICH = "discovered_suggestions_json"
         private const val KEY_SETUP_DONE = "setup_complete"
         private const val KEY_DARK_MODE = "dark_mode_skin"
         private const val KEY_HIDE_NAV = "hide_navigation"
         private const val KEY_AUTO_NAV = "auto_navigate_plan"
+        private const val KEY_PROFILES_ENABLED = "profiles_enabled"
         private const val KEY_ISERV_URL = "iserv_base_url"
         private const val KEY_ALARM_ENABLED = "alarm_enabled"
         private const val KEY_ALARM_LEAD_MINUTES = "alarm_lead_minutes"
@@ -308,6 +483,72 @@ class PrefsManager(context: Context) {
                 .substringBefore('?')
                 .trim()
             return if (trimmed.matches(Regex("[A-Za-z0-9_]{2,21}"))) trimmed else ""
+        }
+
+        private fun profilesToJson(list: List<UserProfile>): String {
+            val arr = JSONArray()
+            for (p in list) {
+                val obj = JSONObject()
+                obj.put("id", p.id)
+                obj.put("name", p.name)
+                obj.put("isOwn", p.isOwn)
+                val cArr = JSONArray()
+                for (c in p.courses) cArr.put(c)
+                obj.put("courses", cArr)
+                arr.put(obj)
+            }
+            return arr.toString()
+        }
+
+        private fun parseProfilesJson(raw: String): List<UserProfile> {
+            return try {
+                val arr = JSONArray(raw)
+                val out = ArrayList<UserProfile>(arr.length())
+                var seenOwn = false
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val id = obj.optString("id", "").trim()
+                    val name = obj.optString("name", "").trim()
+                    val isOwn = obj.optBoolean("isOwn", false)
+                    if (id.isEmpty() || name.isEmpty()) continue
+                    if (isOwn) {
+                        if (seenOwn) continue
+                        seenOwn = true
+                    }
+                    val cArr = obj.optJSONArray("courses") ?: JSONArray()
+                    val cList = ArrayList<String>(cArr.length())
+                    for (j in 0 until cArr.length()) {
+                        val c = cArr.optString(j, "").trim()
+                        if (c.isNotEmpty() && c !in cList) cList.add(c)
+                    }
+                    out.add(UserProfile(id = id, name = name, isOwn = isOwn, courses = cList))
+                }
+                out
+            } catch (_: Exception) {
+                emptyList()
+            }
+        }
+
+        private fun subjectColorsToJson(map: Map<String, Int>): String {
+            val obj = JSONObject()
+            for ((k, v) in map) obj.put(k, v)
+            return obj.toString()
+        }
+
+        private fun parseSubjectColorsJson(raw: String): Map<String, Int> {
+            return try {
+                val obj = JSONObject(raw)
+                val out = LinkedHashMap<String, Int>()
+                val keys = obj.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    val v = obj.optInt(k, -1)
+                    if (k.isNotBlank() && v >= 0) out[k] = v
+                }
+                out
+            } catch (_: Exception) {
+                emptyMap()
+            }
         }
     }
 }

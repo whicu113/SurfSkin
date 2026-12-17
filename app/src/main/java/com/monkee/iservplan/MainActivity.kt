@@ -61,8 +61,13 @@ private fun AppNavigation(
                 initialCourses = prefsManager.courses,
                 isFirstSetup = !prefsManager.isSetupComplete,
                 suggestedEntries = prefsManager.getCourseSuggestions(),
+                initialColorMap = prefsManager.ensureSubjectColors(),
+                onColorChange = { course, idx ->
+                    prefsManager.setSubjectColor(course, idx)
+                },
                 onComplete = { courses ->
                     prefsManager.courses = courses
+                    prefsManager.ensureSubjectColors()
                     prefsManager.isSetupComplete = true
                     currentScreen = Screen.Main
                 }
