@@ -60,6 +60,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.monkee.iservplan.printing.ui.PrinterTestDialog
 import com.monkee.iservplan.alarm.BackgroundSyncManager
 import com.monkee.iservplan.alarm.SchoolAlarmScheduler
 import com.monkee.iservplan.cases.ItemCatalog
@@ -3914,6 +3915,28 @@ private fun SettingsSheet(
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    Spacer(modifier = Modifier.height(AppSpacing.sm))
+
+                    var showPrinterTestDialog by remember { mutableStateOf(false) }
+                    OutlinedButton(
+                        onClick = { showPrinterTestDialog = true },
+                        shape = RoundedCornerShape(AppRadius.md),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(AppSizes.buttonHeight)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Print,
+                            contentDescription = null,
+                            modifier = Modifier.size(AppSizes.iconMedium)
+                        )
+                        Spacer(modifier = Modifier.width(AppSpacing.sm))
+                        Text("Drucker testen (IPP)", style = MaterialTheme.typography.titleSmall)
+                    }
+                    if (showPrinterTestDialog) {
+                        PrinterTestDialog(onDismiss = { showPrinterTestDialog = false })
+                    }
+
                     Spacer(modifier = Modifier.height(AppSpacing.sm))
 
                     Button(

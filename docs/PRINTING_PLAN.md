@@ -1,6 +1,6 @@
 # Druckmodul-Architekturplan (`feat/printing`)
 
-Status: **Phase 2 (Grundgerüst, IPP-Codec & Capabilities Engine — reine Logik, ohne Netzwerk, ohne UI)**  
+Status: **Phase 3 (Lesende IPP-Abfrage gegen vom Nutzer eingegebenen Drucker, TOFU-Pinning & Developer-Test-UI)**  
 Branch: `feat/printing` (abgezweigt von `main`).
 
 ---
@@ -87,7 +87,12 @@ app/src/main/java/com/monkee/iservplan/printing/
 
 ### Technische Risiken & offene Fragen
 1. **IServ-Druck-Endpunkte variieren je nach Version/Schule:** Weg A ist zurückgestellt, bis reale HTML-Fixtures der Ziel-IServ-Instanz vorliegen (keine erfundenen Endpunkte).
-2. **Berechtigungen für lokale Netzwerkzugriffe auf neueren Android-Versionen:** Auf neueren Android-Versionen (z. B. Android 13+ `NEARBY_WIFI_DEVICES` bzw. künftige „Local Network Access“-Einschränkungen ab Android 15/16) muss vor Phase 3/4 geklärt werden, welche Laufzeitberechtigungen für mDNS (`NsdManager`) und direkte LAN-Sockets tatsächlich erforderlich sind.
+2. **Berechtigungen für lokale Netzwerkzugriffe auf neueren Android-Versionen (belegt nach `developer.android.com`):**
+   - **Android 13–15 (API 33–35):** Reguläre LAN-Socket-Verbindungen laufen weiterhin über `INTERNET` ohne zusätzliche LAN-Laufzeitberechtigung (`NEARBY_WIFI_DEVICES` mit `neverForLocation` ist nur für Wi-Fi-P2P/Aware/Local-Only-Hotspots nötig).
+   - **Android 16:** Einführung von *Local Network Protections* als Opt-in-/Test-Feature (`RESTRICT_LOCAL_NETWORK`).
+   - **Android 17+ (API 37+):** Für Apps mit `targetSdk >= 37` wird für LAN-Zugriffe die Laufzeitberechtigung `android.permission.ACCESS_LOCAL_NETWORK` (Gruppe *Nearby devices*) erforderlich. Bei aktuellem `targetSdk = 35` genügt `INTERNET`.
+   - **Verbindliche Regel:** `targetSdk` darf **nicht** auf `37` angehoben werden, bevor `ACCESS_LOCAL_NETWORK` vollständig umgesetzt ist (Laufzeit-Berechtigungsabfrage, sauberer Umgang mit Ablehnung).
+   - **Spätere Netzwerksuche:** Für spätere mDNS-Erkennung soll der System-Picker (`NsdManager` mit `FLAG_SHOW_PICKER`) geprüft werden.
 3. **Ehrlichkeit der 3 Zustände:** Manche IPP-Drucker melden Fähigkeiten (z. B. `finishings-supported` für Heften/Lochen) nicht oder unvollständig. Die UI muss strikt zwischen *"Unterstützt"*, *"Nicht gemeldet"* und *"Nicht ermittelbar"* (sowie schulseitig *"Freigegeben"* / *"Unbekannt"* / *"Gesperrt"*) trennen, ohne *"Nicht gemeldet"* als *"nicht unterstützt"* darzustellen.
 4. **Abgelaufene IServ-Sitzung bei Share-Intent:** Wenn der Nutzer ein PDF teilt, während die WebView-Session abgelaufen ist, muss zuerst der reguläre IServ-Login in der `WebView` durchlaufen werden, bevor ein IServ-Druckauftrag möglich ist.
 5. **Bild-zu-PDF-Konvertierung:** Bei geteilten Bildern (`image/*`) muss geklärt werden, ob IServ/IPP diese direkt akzeptiert oder vorab lokal über `android.graphics.pdf.PdfDocument` in ein PDF gerendert werden.
