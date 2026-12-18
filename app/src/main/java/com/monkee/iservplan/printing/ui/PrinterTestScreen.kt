@@ -89,6 +89,7 @@ fun PrinterTestDialog(
     var pendingPinChallenge by remember { mutableStateOf<PinChallenge.ConfirmationRequired?>(null) }
     var pinRefreshTick by remember { mutableStateOf(0) }
     var copiedNotice by remember { mutableStateOf(false) }
+    var diagnosticCopiedNotice by remember { mutableStateOf(false) }
 
     val activeHostPort = remember(outcome, addressInput, pinRefreshTick) {
         outcome?.resolvedHostPort ?: run {
@@ -111,6 +112,7 @@ fun PrinterTestDialog(
         scope.launch {
             isLoading = true
             copiedNotice = false
+            diagnosticCopiedNotice = false
             val result = withContext(Dispatchers.IO) {
                 client.getPrinterAttributes(
                     rawAddress = target,
@@ -206,10 +208,16 @@ fun PrinterTestDialog(
                         QueryResultSection(
                             outcome = current,
                             copiedNotice = copiedNotice,
+                            diagnosticCopiedNotice = diagnosticCopiedNotice,
                             onCopySummary = {
                                 val summary = PrintDisplayFormatter.formatCapabilitySummary(current)
                                 clipboard.setText(AnnotatedString(summary))
                                 copiedNotice = true
+                            },
+                            onCopyDiagnostic = {
+                                val diagnostic = PrintDisplayFormatter.formatDiagnostic(current)
+                                clipboard.setText(AnnotatedString(diagnostic))
+                                diagnosticCopiedNotice = true
                             }
                         )
                     }
@@ -323,7 +331,9 @@ fun PrinterTestDialog(
 private fun QueryResultSection(
     outcome: IppQueryOutcome,
     copiedNotice: Boolean,
-    onCopySummary: () -> Unit
+    diagnosticCopiedNotice: Boolean,
+    onCopySummary: () -> Unit,
+    onCopyDiagnostic: () -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.sm)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -409,6 +419,16 @@ private fun QueryResultSection(
             Icon(Icons.Rounded.ContentCopy, contentDescription = null)
             Spacer(modifier = Modifier.width(AppSpacing.sm))
             Text(if (copiedNotice) "Ergebnis kopiert" else "Ergebnis kopieren")
+        }
+
+        OutlinedButton(
+            onClick = onCopyDiagnostic,
+            shape = RoundedCornerShape(AppRadius.md),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Icon(Icons.Rounded.ContentCopy, contentDescription = null)
+            Spacer(modifier = Modifier.width(AppSpacing.sm))
+            Text(if (diagnosticCopiedNotice) "Diagnose kopiert" else "Diagnose kopieren")
         }
 
         val caps = outcome.capabilities

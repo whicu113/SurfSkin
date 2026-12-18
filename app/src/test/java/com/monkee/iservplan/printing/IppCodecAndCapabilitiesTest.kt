@@ -5,6 +5,7 @@ import com.monkee.iservplan.printing.core.CopiesRange
 import com.monkee.iservplan.printing.core.DuplexMode
 import com.monkee.iservplan.printing.core.FinishingOption
 import com.monkee.iservplan.printing.core.PrintColorMode
+import com.monkee.iservplan.printing.core.PrintDisplayFormatter
 import com.monkee.iservplan.printing.core.PrintOrientation
 import com.monkee.iservplan.printing.core.PrinterState
 import com.monkee.iservplan.printing.core.PrinterSupportState
@@ -41,6 +42,23 @@ class IppCodecAndCapabilitiesTest {
         assertEquals(42, bytes[7].toInt() and 0xFF)   // requestId
         assertEquals(IppConstants.TAG_OPERATION_ATTRIBUTES, bytes[8].toInt() and 0xFF)
         assertEquals(IppConstants.TAG_END_OF_ATTRIBUTES, bytes.last().toInt() and 0xFF)
+    }
+
+    @Test
+    fun `default requested attributes include print quality and printer resolution for diagnostics`() {
+        val requested = IppConstants.DEFAULT_REQUESTED_ATTRIBUTES
+        assertTrue(requested.containsAll(PrintDisplayFormatter.DIAGNOSTIC_ALLOWED_ATTRIBUTES))
+        assertTrue(requested.contains("print-quality-supported"))
+        assertTrue(requested.contains("printer-resolution-supported"))
+        assertTrue(requested.contains("media-col-database"))
+        assertTrue(requested.contains("finishings-col-database"))
+
+        val encoded = IppEncoder.encodeGetPrinterAttributes(
+            printerUri = "ipps://printer.local:631/ipp/print"
+        )
+        val encodedAscii = String(encoded, Charsets.ISO_8859_1)
+        assertTrue(encodedAscii.contains("print-quality-supported"))
+        assertTrue(encodedAscii.contains("printer-resolution-supported"))
     }
 
     @Test

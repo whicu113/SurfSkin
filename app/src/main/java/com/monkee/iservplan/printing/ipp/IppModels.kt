@@ -72,7 +72,9 @@ object IppConstants {
         "finishings-supported",
         "finishings-col-database",
         "copies-supported",
-        "orientation-requested-supported"
+        "orientation-requested-supported",
+        "print-quality-supported",
+        "printer-resolution-supported"
     )
 }
 

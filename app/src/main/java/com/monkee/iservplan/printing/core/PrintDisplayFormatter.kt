@@ -1,6 +1,9 @@
 package com.monkee.iservplan.printing.core
 
+import com.monkee.iservplan.printing.ipp.IppConstants
+import com.monkee.iservplan.printing.ipp.IppDecodeResult
 import com.monkee.iservplan.printing.ipp.IppQueryOutcome
+import com.monkee.iservplan.printing.ipp.IppValue
 
 data class FormattedMediaGroups(
     val common: List<String>,
@@ -19,7 +22,30 @@ data class FinishingsDisplay(
 object PrintDisplayFormatter {
 
     private const val MAX_SUMMARY_TEXT_CHARS = 160
+    private const val MAX_DIAGNOSTIC_VALUE_CHARS = 120
+    private const val MAX_DIAGNOSTIC_VALUES_PER_ATTRIBUTE = 24
+    private const val MAX_DIAGNOSTIC_OUTPUT_CHARS = 4096
     private const val REDACTED_VALUE = "[ausgeblendet]"
+
+    val DIAGNOSTIC_ALLOWED_ATTRIBUTES: List<String> = listOf(
+        "printer-make-and-model",
+        "printer-state",
+        "printer-is-accepting-jobs",
+        "uri-security-supported",
+        "document-format-supported",
+        "media-supported",
+        "sides-supported",
+        "print-color-mode-supported",
+        "output-bin-supported",
+        "finishings-supported",
+        "copies-supported",
+        "orientation-requested-supported",
+        "print-quality-supported",
+        "printer-resolution-supported"
+    )
+
+    private val DIAGNOSTIC_ALLOWED_SET: Set<String> =
+        DIAGNOSTIC_ALLOWED_ATTRIBUTES.map { it.lowercase() }.toSet()
 
     private val SENSITIVE_PATTERNS = listOf(
         Regex("""(?i)\b[a-z][a-z0-9+.-]*://[^\s,;]+"""),
@@ -27,7 +53,8 @@ object PrintDisplayFormatter {
         Regex("""(?i)\b(?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2}\b"""),
         Regex("""(?i)(?:\b(?:[0-9a-f]{1,4}:){2,}[0-9a-f]{1,4}\b|\b(?:[0-9a-f]{1,4}:)*::(?:[0-9a-f]{1,4}:)*[0-9a-f]{1,4}\b)"""),
         Regex("""\b(?:\d{1,3}\.){3}\d{1,3}\b"""),
-        Regex("""(?i)\b(?=[a-z0-9.-]*[a-z])[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+\b""")
+        Regex("""(?i)\b(?=[a-z0-9.-]*[a-z])[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+\b"""),
+        Regex("""(?i)\b(?:s/n|sn|serial(?:[-_ ]?(?:no|number))?|seriennummer)\s*[:#-]?\s*[a-z0-9-]{4,}\b""")
     )
 
     private val PWG_MEDIA_REGEX = Regex(
@@ -256,4 +283,93 @@ object PrintDisplayFormatter {
                 if (caps.orientations.value.isNotEmpty()) " (${caps.orientations.value.joinToString(", ") { orientationToGerman(it) }})" else "")
         }.trim()
     }
+
+    /**
+     * Diagnostic export for developer options. Only the fixed allowlist of attributes is
+     * rendered; all other attributes are merely counted. Values are bounded and sanitized,
+     * raw bytes/URIs/addresses/identifiers are never emitted, and nothing is persisted or logged.
+     */
+    fun formatDiagnostic(outcome: IppQueryOutcome): String {
+        val response = (outcome.decodeResult as? IppDecodeResult.Success)?.response
+        val lines = mutableListOf("Drucker-Diagnose (nur freigegebene IPP-Attribute)")
+        if (response == null) {
+            lines.add("Keine dekodierte IPP-Antwort verfügbar.")
+            return lines.joinToString("\n")
+        }
+
+        val allAttributes = response.groups.flatMap { group -> group.attributes }
+        val extraAttributeCount = allAttributes.count { it.name.lowercase() !in DIAGNOSTIC_ALLOWED_SET }
+
+        for (allowedName in DIAGNOSTIC_ALLOWED_ATTRIBUTES) {
+            val matching = allAttributes.filter { it.name.equals(allowedName, ignoreCase = true) }
+            if (matching.isEmpty()) {
+                lines.add("$allowedName: nicht in der Antwort enthalten")
+                continue
+            }
+            val values = matching.flatMap { it.values }
+            val tags = values.map { it.tag }.distinct()
+            val tagField = when {
+                values.isEmpty() -> "-"
+                tags.size == 1 -> hexTag(tags.first())
+                else -> tags.joinToString(",") { hexTag(it) }
+            }
+            val valuesField = if (values.isEmpty()) {
+                "-"
+            } else {
+                val shown = values.take(MAX_DIAGNOSTIC_VALUES_PER_ATTRIBUTE).map { formatDiagnosticValue(it) }
+                val remaining = values.size - shown.size
+                val suffix = if (remaining > 0) ", … (+$remaining weitere Werte)" else ""
+                shown.joinToString(", ") + suffix
+            }
+            lines.add("$allowedName | tag=$tagField | anzahl=${values.size} | werte=$valuesField")
+        }
+
+        lines.add("$extraAttributeCount weitere Attribute nicht angezeigt")
+
+        val orientationOccurrences = allAttributes.filter {
+            it.name.equals("orientation-requested-supported", ignoreCase = true)
+        }
+        val orientationValues = orientationOccurrences.flatMap { it.values }
+        val orientationNote = when {
+            orientationOccurrences.isEmpty() ->
+                "orientation-requested-supported: nicht gesendet"
+            orientationValues.isEmpty() ->
+                "orientation-requested-supported: ohne Werte gesendet"
+            orientationValues.size == 1 ->
+                "orientation-requested-supported: mit genau einem Wert gesendet"
+            else ->
+                "orientation-requested-supported: mit mehreren Werten (${orientationValues.size}) gesendet"
+        }
+        lines.add(orientationNote)
+
+        val result = lines.joinToString("\n")
+        return if (result.length > MAX_DIAGNOSTIC_OUTPUT_CHARS) {
+            result.take(MAX_DIAGNOSTIC_OUTPUT_CHARS - 20).trimEnd() + "\n… (gekürzt)"
+        } else {
+            result
+        }
+    }
+
+    private fun formatDiagnosticValue(value: IppValue): String = when (value) {
+        is IppValue.IntValue -> value.value.toString()
+        is IppValue.BoolValue -> if (value.value) "true" else "false"
+        is IppValue.EnumValue -> value.value.toString()
+        is IppValue.RangeValue -> "${value.lower}..${value.upper}"
+        is IppValue.ResolutionValue -> "${value.crossFeed}x${value.feed} (Einheit ${value.unit.toInt() and 0xFF})"
+        is IppValue.TextValue -> {
+            if (value.tag == IppConstants.TAG_URI) {
+                REDACTED_VALUE
+            } else {
+                val sanitized = sanitizeDisplayText(value.text, MAX_DIAGNOSTIC_VALUE_CHARS)
+                if (sanitized.isBlank()) "[leer]" else sanitized
+            }
+        }
+        is IppValue.OctetValue -> "[Bytes, ${value.bytes.size} Bytes]"
+        is IppValue.OutOfBandValue -> "[out-of-band ${hexTag(value.tag)}]"
+        is IppValue.CollectionValue -> "[Collection, ${value.members.size} Mitglieder]"
+        is IppValue.UnknownTagValue -> "[unbekannter Wert, ${value.size} Bytes]"
+    }
+
+    private fun hexTag(tag: Int): String =
+        "0x" + (tag and 0xFF).toString(16).uppercase().padStart(2, '0')
 }
