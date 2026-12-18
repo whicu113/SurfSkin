@@ -66,7 +66,7 @@ object PlanParser {
         val previousCourse: String
     )
 
-    private val AMGS_PERIOD_TIMES: Map<Int, Pair<String, String>> = mapOf(
+    private val DEFAULT_PERIOD_TIMES: Map<Int, Pair<String, String>> = mapOf(
         1 to ("07:55" to "08:40"),
         2 to ("08:45" to "09:30"),
         3 to ("09:45" to "10:30"),
@@ -99,7 +99,7 @@ object PlanParser {
 
     /**
      * Resolves clean start time, end time, and formatted period label from either DOM-extracted
-     * timestamps (e.g. "01 07:55 08:40") or plain period numbers (e.g. "1", "3-4") using AMGS times.
+     * timestamps (e.g. "01 07:55 08:40") or plain period numbers (e.g. "1", "3-4") using default bell-schedule times.
      */
     fun resolvePeriodTime(periodRaw: String): PeriodTimeInfo {
         val raw = periodRaw.trim()
@@ -125,13 +125,13 @@ object PlanParser {
         }
 
         val fallbackStart = when {
-            lower.contains("mittagspause") -> AMGS_PERIOD_TIMES[7]?.first.orEmpty()
-            firstNum != null -> AMGS_PERIOD_TIMES[firstNum]?.first.orEmpty()
+            lower.contains("mittagspause") -> DEFAULT_PERIOD_TIMES[7]?.first.orEmpty()
+            firstNum != null -> DEFAULT_PERIOD_TIMES[firstNum]?.first.orEmpty()
             else -> ""
         }
         val fallbackEnd = when {
-            lower.contains("mittagspause") -> AMGS_PERIOD_TIMES[7]?.second.orEmpty()
-            lastNum != null -> AMGS_PERIOD_TIMES[lastNum]?.second.orEmpty()
+            lower.contains("mittagspause") -> DEFAULT_PERIOD_TIMES[7]?.second.orEmpty()
+            lastNum != null -> DEFAULT_PERIOD_TIMES[lastNum]?.second.orEmpty()
             else -> ""
         }
 
@@ -143,7 +143,7 @@ object PlanParser {
                 val rawEnd = explicitTimes.last()
                 endTime = if (
                     lastNum != null && firstNum != null && lastNum > firstNum &&
-                    rawEnd == AMGS_PERIOD_TIMES[firstNum]?.second && fallbackEnd.isNotBlank()
+                    rawEnd == DEFAULT_PERIOD_TIMES[firstNum]?.second && fallbackEnd.isNotBlank()
                 ) {
                     fallbackEnd
                 } else {
@@ -152,7 +152,7 @@ object PlanParser {
             }
             explicitTimes.size == 1 -> {
                 val single = explicitTimes.first()
-                if (firstNum != null && single == AMGS_PERIOD_TIMES[firstNum]?.second && fallbackStart.isNotBlank()) {
+                if (firstNum != null && single == DEFAULT_PERIOD_TIMES[firstNum]?.second && fallbackStart.isNotBlank()) {
                     startTime = fallbackStart
                     endTime = fallbackEnd.ifBlank { single }
                 } else {

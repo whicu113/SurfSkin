@@ -460,7 +460,7 @@ fun MainScreen(
                                 }
                                 planDate.isBlank() -> {
                                     Text(
-                                        text = "IServ amgsnet.de",
+                                        text = "IServ",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )

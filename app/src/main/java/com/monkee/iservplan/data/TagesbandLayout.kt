@@ -187,7 +187,7 @@ object TagesbandLayout {
     }
 
     private fun isLunchPauseWindow(startMin: Int, endMin: Int): Boolean {
-        // AMG Stuttgart Mittagspause is 13:05–14:20 (785–860); allow small variations (12:45–14:30)
+        // Default Mittagspause is 13:05–14:20 (785–860); allow small variations (12:45–14:30)
         return startMin in (12 * 60 + 45)..(13 * 60 + 35) &&
             endMin >= (13 * 60 + 45)
     }

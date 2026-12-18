@@ -1,12 +1,12 @@
-# AGENTS.md — AI Agent Handoff Guide for IServPlan (`IservSkin`)
+# AGENTS.md — AI Agent Handoff Guide for SurfSkin
 
-This file documents the architecture, implemented features, critical constraints, verification status, and known unverified edge cases for `IServPlan` (GitHub: `https://github.com/whicu113/IservSkin`). Read this before modifying code.
+This file documents the architecture, implemented features, critical constraints, verification status, and known unverified edge cases for `SurfSkin` (GitHub: `https://github.com/whicu113/SurfSkin`). Read this before modifying code.
 
 ---
 
 ## 1. Project Overview & Tech Stack
 
-- **Purpose:** Android app (`com.monkee.iservplan`) acting as a personalized timetable viewer, smart school alarm, break reminder, and optional Wikipedia feed around AMG Stuttgart's IServ portal (`https://amgsnet.de/iserv/`).
+- **Purpose:** Android app (`com.monkee.iservplan`) acting as a personalized timetable viewer, smart school alarm, break reminder, and optional Wikipedia feed around a school's IServ portal.
 - **Language & UI:** Kotlin, Jetpack Compose (BOM `2024.09.03`, Material 3, `material-icons-extended`), `minSdk = 26`, `compileSdk = 35`, `targetSdk = 35`.
 - **Key Dependencies (`app/build.gradle.kts`):** `androidx.webkit:webkit:1.12.0`, `androidx.work:work-runtime-ktx:2.9.1`, `junit:junit:4.13.2`, `org.json:json:20240303`. No image-loading library (feed thumbnails use `HttpURLConnection` + `LruCache`).
 - **Git Branches:**
@@ -25,7 +25,7 @@ app/src/main/
 │   ├── model/Models.kt                  # Lesson, LessonStatus, UserCourse, CourseSuggestion
 │   ├── data/
 │   │   ├── JsInjector.kt                # CSP-safe CSS/JS injection, DOM filtering, extraction, AndroidBridge calls
-│   │   ├── PlanParser.kt                # JSON parsing, autocomplete ranking, AMGS time lookup, alarm & break math
+│   │   ├── PlanParser.kt                # JSON parsing, autocomplete ranking, default time lookup, alarm & break math
 │   │   └── PrefsManager.kt              # SharedPreferences wrapper (courses, cached plan, alarm & break settings)
 │   ├── alarm/
 │   │   ├── SchoolAlarmScheduler.kt      # AlarmManager.setAlarmClock, evening/morning/break scheduling, notifications
@@ -49,20 +49,20 @@ app/src/main/
 ## 3. How Core Systems Work (and Critical Gotchas)
 
 ### A. IServ DOM Filtering & Strict CSP (`JsInjector.kt`)
-- **Strict CSP:** `amgsnet.de` sends `Content-Security-Policy: default-src 'self' 'unsafe-eval'` on authenticated pages. Inline `<style>` tags (`document.createElement('style')`) are **blocked** by Chromium.
+- **Strict CSP:** The IServ portal sends `Content-Security-Policy: default-src 'self' 'unsafe-eval'` on authenticated pages. Inline `<style>` tags (`document.createElement('style')`) are **blocked** by Chromium.
   - **Solution in place:** Always inject CSS via `doc.adoptedStyleSheets` (`new CSSStyleSheet()`) and hide/show nodes directly via `el.style.setProperty('display', 'none', 'important')` (`markHidden`) / `removeProperty('display')` (`markVisibleMatch`). **Never** revert to `<style>` injection.
 - **Kotlin Raw String Escaping:** `JsInjector.kt` embeds JS inside Kotlin `"""..."""`. Any literal JS `$` (regex anchors, `$1`, etc.) **must** be written as `${'$'}` or Kotlin will interpolate/fail compilation.
 - **Case-Strict Course Matching (`checkSubjectMatch`):**
-  - On AMGS Stuttgart, **UPPERCASE** = Leistungsfach (`E1`, `M3`, `PH`, `EK`) and **lowercase** = Basisfach (`e 1`, `ph`, `d3`, `s3`, `mu2`). Never make subject matching case-insensitive!
+  - On the target school's timetable, **UPPERCASE** = Leistungsfach (`E1`, `M3`, `PH`, `EK`) and **lowercase** = Basisfach (`e 1`, `ph`, `d3`, `s3`, `mu2`). Never make subject matching case-insensitive!
   - Teacher disambiguation is supported (`s3 (Mr)` vs `s3 (Hr)`). `parseUserCourseEntry` splits subject vs teacher (`"s3 mr"` or `"s3 (Mr)"`), matching against `.teacher` / `.substitutionTeacher` / card tokens.
 - **Left-Side Period + Time Columns (`buildCombinedPeriodLabel`):**
-  - AMGS timetable tables have **3 left columns** (`Stunde | Beginn | Ende`) with `rowspan="2"` on `09:45`/`11:15` (periods 03–04) and `16:05`/`17:35` (periods 10–11).
+  - The IServ timetable tables have **3 left columns** (`Stunde | Beginn | Ende`) with `rowspan="2"` on `09:45`/`11:15` (periods 03–04) and `16:05`/`17:35` (periods 10–11).
   - `JsInjector.kt` tracks `activeSpanTexts` across `rowspan` rows and combines all left-column parts (e.g. `"01 07:55 08:40"`, `"3-4 09:45 11:15"`) instead of overwriting `rowPeriodLabel` with the last column (`Ende`).
 - **Inactive Hidden Tabs:** IServ keeps inactive tab tables in the DOM (`offsetParent === null` / `display: none`). `JsInjector.kt` still filters hidden tables visually, but only counts visible tables in `total`/`cancelled`/`weeklyLessons` so totals aren't doubled.
 
-### B. Native Schedule, AMGS Time Table & Day Selection (`PlanParser.kt`, `MainScreen.kt`)
+### B. Native Schedule, Default Time Table & Day Selection (`PlanParser.kt`, `MainScreen.kt`)
 - **Default Landing View:** `MainScreen` defaults to `VIEW_MODE_NATIVE` (`Plan`), except when `isAuthPage == true` (`/login` or `/auth/auth`), so the WebView login screen stays visible until signed in.
-- **AMGS Period Lookup (`resolvePeriodTime`):** Extracts explicit `HH:MM` times from DOM `period` text and falls back to the school's official bell schedule (`01`: `07:55–08:40`, `02`: `08:45–09:30`, `03`: `09:45–10:30`, `04`: `10:30–11:15`, `05`: `11:30–12:15`, `06`: `12:20–13:05`, `07/Mittagspause`: `13:05–14:20`, `08`: `14:20–15:05`, `09`: `15:10–15:55`, `10`: `16:05–16:50`, `11`: `16:50–17:35`).
+- **Default Period Lookup (`resolvePeriodTime`):** Extracts explicit `HH:MM` times from DOM `period` text and falls back to the default bell schedule (`01`: `07:55–08:40`, `02`: `08:45–09:30`, `03`: `09:45–10:30`, `04`: `10:30–11:15`, `05`: `11:30–12:15`, `06`: `12:20–13:05`, `07/Mittagspause`: `13:05–14:20`, `08`: `14:20–15:05`, `09`: `15:10–15:55`, `10`: `16:05–16:50`, `11`: `16:50–17:35`).
 - **School Start Summary (`summarizeDayStart`):** Computes the earliest non-cancelled lesson on the selected day (`DayStartSummaryCard`) so cancelled morning classes immediately show the delayed arrival time.
 - **Weekday Selection (`buildAvailableDays`, `resolvePreferredDay`):** Keeps all 5 core weekdays (`Montag`–`Freitag`) whenever standard weekdays exist, and auto-selects today (`LocalDate.now()`, weekend → `Montag`) until the user taps another day tab.
 
@@ -94,11 +94,11 @@ app/src/main/
 ## 4. Verification Status
 
 ### Confirmed Working (Verified After Final Edits)
-1. **Unit Tests (`.\gradlew.bat testDebugUnitTest`):** `11/11` passing (`0` failures, `0` skipped) in `PlanParserAndInjectorTest.kt`, covering JS script escaping, JSON parsing, autocomplete ranking, AMGS `resolvePeriodTime`, `summarizeDayStart`, `buildAvailableDays`/`resolvePreferredDay`, `calculateNextWakeAlarm`, `calculateNextEveningCheckEpochMillis`, and `calculateNextBreakNotification`.
+1. **Unit Tests (`.\gradlew.bat testDebugUnitTest`):** `11/11` passing (`0` failures, `0` skipped) in `PlanParserAndInjectorTest.kt`, covering JS script escaping, JSON parsing, autocomplete ranking, `resolvePeriodTime`, `summarizeDayStart`, `buildAvailableDays`/`resolvePreferredDay`, `calculateNextWakeAlarm`, `calculateNextEveningCheckEpochMillis`, and `calculateNextBreakNotification`.
 2. **Android Build & APK Install (`.\gradlew.bat installDebug`):** Clean Kotlin compile (`0` errors, `0` warnings) and installed on `A142` (Android API 35).
 3. **Live Device UI (`adb` + `uiautomator dump` on `A142`):**
    - Verified 3-tab bar (`Plan (32)`, `IServ`, `Feed`) renders without text clipping.
-   - Verified `Mein Plan` renders real AMGS lessons with `Schulbeginn`, start/end times (`07:55 bis 08:40`, etc.), and cancellation badges.
+   - Verified `Mein Plan` renders real lessons with `Schulbeginn`, start/end times (`07:55 bis 08:40`, etc.), and cancellation badges.
    - Verified `SettingsSheet` renders `WECKER & ERINNERUNGEN` and `Developer Options` (with `FEED & REDDIT MEMES`, subreddit chips/input, `LIVE-DIAGNOSE`, and `TEST-AUSLÖSER`).
    - Verified `Feed` tab loads Wikipedia-only by default, and loads interleaved Wikipedia + Reddit memes (`wholesomememes`, `memes`, and custom `programmerhumor` via `meme-api.com` fallback) when enabled in Developer Options.
 4. **Headless Chromium CSP/DOM Suite (`test_iserv_dom.mjs` in conversation scratch):** Verified `adoptedStyleSheets`, case separation (`E1` vs `e 1`, `ph` vs `PH`), teacher disambiguation (`s3 (Mr)` vs `s3 (Hr)`), and 3-column `Stunde | Beginn | Ende` rowspan extraction (`exit 0`, last run before `DoomscrollFeed.kt` addition; `JsInjector.kt` was not modified afterwards).

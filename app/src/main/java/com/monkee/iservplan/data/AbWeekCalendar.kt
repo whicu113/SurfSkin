@@ -51,7 +51,7 @@ object AbWeekCalendar {
     private val FALLBACK_ANCHOR_MONDAY: LocalDate = LocalDate.of(2025, 9, 15)
 
     /**
-     * Default Baden-Württemberg / AMG Stuttgart holiday periods for 2025/26 and 2026/27.
+     * Default Baden-Württemberg school holiday periods for 2025/26 and 2026/27.
      * Additional school years can be added here or via Settings/PrefsManager at runtime.
      */
     val DEFAULT_HOLIDAYS: List<HolidayPeriod> = listOf(

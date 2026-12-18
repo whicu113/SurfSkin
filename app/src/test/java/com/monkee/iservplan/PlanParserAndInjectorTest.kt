@@ -101,7 +101,7 @@ class PlanParserAndInjectorTest {
     }
 
     @Test
-    fun `resolvePeriodTime extracts DOM times and falls back to AMGS schedule`() {
+    fun `resolvePeriodTime extracts DOM times and falls back to default schedule`() {
         val fromDom = PlanParser.resolvePeriodTime("03 09:45 11:15")
         assertEquals("09:45", fromDom.startTime)
         assertEquals("11:15", fromDom.endTime)
