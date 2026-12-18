@@ -46,7 +46,9 @@ object CapabilitiesEngine {
         val mediaFormats = assessList(response.textValues("media-supported"))
         val mediaCols = response.findAttributes("media-col-database")
             .filterIsInstance<IppValue.CollectionValue>()
-        val mediaCollectionCount = assessCount(mediaCols.size, response.hasAttribute("media-col-database"))
+        val mediaColPresent = response.hasAttribute("media-col-database")
+        val mediaCollectionCount = assessCount(mediaCols.size, mediaColPresent)
+        val mediaCollectionSummary = evaluateMediaCollectionSummary(mediaCols, mediaColPresent)
 
         val colorModes = assessList(
             response.textValues("print-color-mode-supported")
@@ -90,7 +92,8 @@ object CapabilitiesEngine {
             finishingsCollectionCount = finishingsCollectionCount,
             copiesRange = copiesRange,
             orientations = orientations,
-            unknownFinishingCodes = unknownFinishingCodes
+            unknownFinishingCodes = unknownFinishingCodes,
+            mediaCollectionSummary = mediaCollectionSummary
         )
     }
 
@@ -105,6 +108,67 @@ object CapabilitiesEngine {
         copiesRange = CapabilityAssessment(null, PrinterSupportState.UNKNOWN, SchoolApprovalState.UNKNOWN),
         orientations = CapabilityAssessment(emptyList(), PrinterSupportState.UNKNOWN, SchoolApprovalState.UNKNOWN)
     )
+
+    private fun evaluateMediaCollectionSummary(
+        collections: List<IppValue.CollectionValue>,
+        attributePresent: Boolean
+    ): CapabilityAssessment<MediaCollectionSummary?> {
+        if (!attributePresent || collections.isEmpty()) {
+            return CapabilityAssessment(
+                value = null,
+                printerSupport = PrinterSupportState.NOT_REPORTED,
+                schoolApproval = SchoolApprovalState.UNKNOWN
+            )
+        }
+        val formats = LinkedHashSet<String>()
+        val types = LinkedHashSet<String>()
+        val sources = LinkedHashSet<String>()
+        val raw = mutableListOf<String>()
+
+        for (col in collections) {
+            val parts = mutableListOf<String>()
+            for (member in col.members) {
+                val textVals = member.values.filterIsInstance<IppValue.TextValue>().map { it.text }.filter { it.isNotBlank() }
+                when (member.name.lowercase()) {
+                    "media-size-name", "media-name" -> formats.addAll(textVals)
+                    "media-type" -> types.addAll(textVals)
+                    "media-source" -> sources.addAll(textVals)
+                }
+                if (textVals.isNotEmpty()) {
+                    parts.add("${member.name}=${textVals.joinToString(",")}")
+                } else if (member.values.any { it is IppValue.CollectionValue }) {
+                    val nested = member.values.filterIsInstance<IppValue.CollectionValue>()
+                        .flatMap { it.members }
+                        .joinToString(", ") { m ->
+                            val v = m.values.joinToString(",") { iv ->
+                                when (iv) {
+                                    is IppValue.IntValue -> iv.value.toString()
+                                    is IppValue.TextValue -> iv.text
+                                    else -> iv.toString()
+                                }
+                            }
+                            "${m.name}=$v"
+                        }
+                    if (nested.isNotBlank()) parts.add("${member.name}={$nested}")
+                }
+            }
+            if (parts.isNotEmpty()) {
+                raw.add(parts.joinToString(" · "))
+            }
+        }
+
+        return CapabilityAssessment(
+            value = MediaCollectionSummary(
+                totalEntries = collections.size,
+                formatNames = formats.toList(),
+                mediaTypes = types.toList(),
+                mediaSources = sources.toList(),
+                rawDescriptions = raw
+            ),
+            printerSupport = PrinterSupportState.SUPPORTED,
+            schoolApproval = SchoolApprovalState.UNKNOWN
+        )
+    }
 
     private fun <T> assessList(values: List<T>): CapabilityAssessment<List<T>> {
         val state = if (values.isNotEmpty()) {

@@ -157,6 +157,14 @@ data class CopiesRange(
     val max: Int
 )
 
+data class MediaCollectionSummary(
+    val totalEntries: Int,
+    val formatNames: List<String>,
+    val mediaTypes: List<String>,
+    val mediaSources: List<String>,
+    val rawDescriptions: List<String>
+)
+
 data class PrinterCapabilities(
     val mediaFormats: CapabilityAssessment<List<String>>,
     val mediaCollectionCount: CapabilityAssessment<Int>,
@@ -167,7 +175,12 @@ data class PrinterCapabilities(
     val finishingsCollectionCount: CapabilityAssessment<Int>,
     val copiesRange: CapabilityAssessment<CopiesRange?>,
     val orientations: CapabilityAssessment<List<PrintOrientation>>,
-    val unknownFinishingCodes: List<Int> = emptyList()
+    val unknownFinishingCodes: List<Int> = emptyList(),
+    val mediaCollectionSummary: CapabilityAssessment<MediaCollectionSummary?> = CapabilityAssessment(
+        value = null,
+        printerSupport = PrinterSupportState.UNKNOWN,
+        schoolApproval = SchoolApprovalState.UNKNOWN
+    )
 )
 
 data class PrintSettings(
