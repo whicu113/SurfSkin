@@ -1,9 +1,15 @@
 package com.monkee.iservplan.cases
 
 import com.google.zxing.BarcodeFormat
+import com.google.zxing.BinaryBitmap
+import com.google.zxing.DecodeHintType
 import com.google.zxing.EncodeHintType
+import com.google.zxing.MultiFormatReader
+import com.google.zxing.RGBLuminanceSource
+import com.google.zxing.ReaderException
 import com.google.zxing.WriterException
 import com.google.zxing.common.BitMatrix
+import com.google.zxing.common.HybridBinarizer
 import com.google.zxing.qrcode.QRCodeWriter
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
 
@@ -27,7 +33,7 @@ sealed class QrMatrixResult {
  */
 object QrCodeGenerator {
 
-    const val DEFAULT_MARGIN_MODULES = 2
+    const val DEFAULT_MARGIN_MODULES = 4
     const val MAX_QR_BYTES_L = 2200
     const val MAX_QR_BYTES_M = 1800
 
@@ -62,13 +68,27 @@ object QrCodeGenerator {
             )
         }
 
-        val hints = mapOf(
+        val baseHints = mapOf(
             EncodeHintType.ERROR_CORRECTION to errorCorrection.zxingLevel,
             EncodeHintType.MARGIN to marginModules.coerceAtLeast(0),
             EncodeHintType.CHARACTER_SET to "UTF-8"
         )
         return try {
-            val matrix = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, 0, 0, hints)
+            val writer = QRCodeWriter()
+            var matrix = writer.encode(text, BarcodeFormat.QR_CODE, 0, 0, baseHints)
+            if (!isDecodableWithZxing(matrix, text)) {
+                // ZXing's detector can mis-sample its own auto-selected mask for large,
+                // dense QR codes. Any RFC-compliant mask is valid, so try explicit masks
+                // until the standard ZXing decode path recovers the exact payload.
+                for (mask in 0..7) {
+                    val maskedHints = baseHints + (EncodeHintType.QR_MASK_PATTERN to mask)
+                    val candidate = writer.encode(text, BarcodeFormat.QR_CODE, 0, 0, maskedHints)
+                    if (isDecodableWithZxing(candidate, text)) {
+                        matrix = candidate
+                        break
+                    }
+                }
+            }
             QrMatrixResult.Success(matrix)
         } catch (_: WriterException) {
             QrMatrixResult.TooLarge(
@@ -76,6 +96,31 @@ object QrCodeGenerator {
                 maxRecommendedBytes = maxBytes,
                 message = "Der Text ist für einen QR-Code zu groß ($byteLen Bytes). Bitte nutze stattdessen die Datei- oder Text-Alternative."
             )
+        }
+    }
+
+    private fun isDecodableWithZxing(matrix: BitMatrix, expectedText: String): Boolean {
+        val scale = 4
+        val w = matrix.width * scale
+        val h = matrix.height * scale
+        val pixels = IntArray(w * h)
+        for (y in 0 until h) {
+            val my = y / scale
+            for (x in 0 until w) {
+                val mx = x / scale
+                pixels[y * w + x] = if (matrix[mx, my]) 0xFF000000.toInt() else 0xFFFFFFFF.toInt()
+            }
+        }
+        val source = RGBLuminanceSource(w, h, pixels)
+        val bitmap = BinaryBitmap(HybridBinarizer(source))
+        val hints = mapOf(
+            DecodeHintType.CHARACTER_SET to "UTF-8",
+            DecodeHintType.POSSIBLE_FORMATS to listOf(BarcodeFormat.QR_CODE)
+        )
+        return try {
+            MultiFormatReader().decode(bitmap, hints).text == expectedText
+        } catch (_: ReaderException) {
+            false
         }
     }
 }
