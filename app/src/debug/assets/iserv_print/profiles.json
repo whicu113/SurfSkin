@@ -1,0 +1,646 @@
+{
+  "metadata": {
+    "sourcePagePattern": "/iserv/job/JOB_TOKEN_PLACEHOLDER",
+    "totalProfiles": 24,
+    "totalRooms": 8,
+    "idNotice": "PROFILE_01 bis PROFILE_24 sind anonymisierte Reihenfolge-Platzhalter und kein Nachweis stabiler IServ-IDs.",
+    "costAndCreditPresentInDom": false,
+    "externalIpWarningPresentInDom": true
+  },
+  "rooms": [
+    "Kueche-U02",
+    "Klasse7c",
+    "Informatikraum",
+    "Lehrerzimmer",
+    "VUN",
+    "Naturwissenschaften",
+    "IPADS-Lehrer",
+    "Weitere"
+  ],
+  "profiles": [
+    {
+      "placeholder": "PROFILE_01",
+      "order": 1,
+      "room": "Kueche-U02",
+      "label": "BR-2150-7B",
+      "status": "available",
+      "defaultChecked": false,
+      "radioAttributes": {
+        "id": "print_printer_PROFILE_01",
+        "type": "radio",
+        "value": "PROFILE_01",
+        "required": "required",
+        "name": "print[printerchoice]"
+      },
+      "encodedOptionsFromLabel": {
+        "paperSize": null,
+        "duplex": null,
+        "tray": null,
+        "color": null,
+        "finishing": null
+      },
+      "grouping": {
+        "category": "unbekannte_physische_identitaet",
+        "note": "Eigenständiger Eintrag ohne im DOM nachweisbare Geräte-ID."
+      }
+    },
+    {
+      "placeholder": "PROFILE_02",
+      "order": 2,
+      "room": "Klasse7c",
+      "label": "BR_2150_7C",
+      "status": "available",
+      "defaultChecked": false,
+      "radioAttributes": {
+        "id": "print_printer_PROFILE_02",
+        "type": "radio",
+        "value": "PROFILE_02",
+        "required": "required",
+        "name": "print[printerchoice]"
+      },
+      "encodedOptionsFromLabel": {
+        "paperSize": null,
+        "duplex": null,
+        "tray": null,
+        "color": null,
+        "finishing": null
+      },
+      "grouping": {
+        "category": "unbekannte_physische_identitaet",
+        "note": "Eigenständiger Eintrag ohne im DOM nachweisbare Geräte-ID."
+      }
+    },
+    {
+      "placeholder": "PROFILE_03",
+      "order": 3,
+      "room": "Informatikraum",
+      "label": "BR_2150_INF",
+      "status": "available",
+      "defaultChecked": false,
+      "radioAttributes": {
+        "id": "print_printer_PROFILE_03",
+        "type": "radio",
+        "value": "PROFILE_03",
+        "required": "required",
+        "name": "print[printerchoice]"
+      },
+      "encodedOptionsFromLabel": {
+        "paperSize": null,
+        "duplex": null,
+        "tray": null,
+        "color": null,
+        "finishing": null
+      },
+      "grouping": {
+        "category": "unbekannte_physische_identitaet",
+        "note": "Eigenständiger Eintrag ohne im DOM nachweisbare Geräte-ID."
+      }
+    },
+    {
+      "placeholder": "PROFILE_04",
+      "order": 4,
+      "room": "Lehrerzimmer",
+      "label": "BR_2150_LZ",
+      "status": "available",
+      "defaultChecked": false,
+      "radioAttributes": {
+        "id": "print_printer_PROFILE_04",
+        "type": "radio",
+        "value": "PROFILE_04",
+        "required": "required",
+        "name": "print[printerchoice]"
+      },
+      "encodedOptionsFromLabel": {
+        "paperSize": null,
+        "duplex": null,
+        "tray": null,
+        "color": null,
+        "finishing": null
+      },
+      "grouping": {
+        "category": "unbekannte_physische_identitaet",
+        "note": "Eigenständiger Eintrag ohne im DOM nachweisbare Geräte-ID."
+      }
+    },
+    {
+      "placeholder": "PROFILE_05",
+      "order": 5,
+      "room": "Lehrerzimmer",
+      "label": "BR_2150_R203",
+      "status": "available",
+      "defaultChecked": false,
+      "radioAttributes": {
+        "id": "print_printer_PROFILE_05",
+        "type": "radio",
+        "value": "PROFILE_05",
+        "required": "required",
+        "name": "print[printerchoice]"
+      },
+      "encodedOptionsFromLabel": {
+        "paperSize": null,
+        "duplex": null,
+        "tray": null,
+        "color": null,
+        "finishing": null
+      },
+      "grouping": {
+        "category": "unbekannte_physische_identitaet",
+        "note": "Eigenständiger Eintrag ohne im DOM nachweisbare Geräte-ID."
+      }
+    },
+    {
+      "placeholder": "PROFILE_06",
+      "order": 6,
+      "room": "Lehrerzimmer",
+      "label": "Canon-LZ-links-A3",
+      "status": "available",
+      "defaultChecked": false,
+      "radioAttributes": {
+        "id": "print_printer_PROFILE_06",
+        "type": "radio",
+        "value": "PROFILE_06",
+        "required": "required",
+        "name": "print[printerchoice]"
+      },
+      "encodedOptionsFromLabel": {
+        "paperSize": "A3",
+        "duplex": null,
+        "tray": null,
+        "color": null,
+        "finishing": null
+      },
+      "grouping": {
+        "category": "plausible_vermutung",
+        "note": "Namens- und Raumähnlichkeit deutet auf mögliche Varianten desselben Druckers hin, im DOM jedoch nicht durch eine Geräte-ID bewiesen."
+      }
+    },
+    {
+      "placeholder": "PROFILE_07",
+      "order": 7,
+      "room": "Lehrerzimmer",
+      "label": "Canon-LZ-links-A3-doppelseitig",
+      "status": "available",
+      "defaultChecked": false,
+      "radioAttributes": {
+        "id": "print_printer_PROFILE_07",
+        "type": "radio",
+        "value": "PROFILE_07",
+        "required": "required",
+        "name": "print[printerchoice]"
+      },
+      "encodedOptionsFromLabel": {
+        "paperSize": "A3",
+        "duplex": "doppelseitig",
+        "tray": null,
+        "color": null,
+        "finishing": null
+      },
+      "grouping": {
+        "category": "plausible_vermutung",
+        "note": "Namens- und Raumähnlichkeit deutet auf mögliche Varianten desselben Druckers hin, im DOM jedoch nicht durch eine Geräte-ID bewiesen."
+      }
+    },
+    {
+      "placeholder": "PROFILE_08",
+      "order": 8,
+      "room": "Lehrerzimmer",
+      "label": "Canon-LZ-rechts-A3",
+      "status": "available",
+      "defaultChecked": false,
+      "radioAttributes": {
+        "id": "print_printer_PROFILE_08",
+        "type": "radio",
+        "value": "PROFILE_08",
+        "required": "required",
+        "name": "print[printerchoice]"
+      },
+      "encodedOptionsFromLabel": {
+        "paperSize": "A3",
+        "duplex": null,
+        "tray": null,
+        "color": null,
+        "finishing": null
+      },
+      "grouping": {
+        "category": "plausible_vermutung",
+        "note": "Namens- und Raumähnlichkeit deutet auf mögliche Varianten desselben Druckers hin, im DOM jedoch nicht durch eine Geräte-ID bewiesen."
+      }
+    },
+    {
+      "placeholder": "PROFILE_09",
+      "order": 9,
+      "room": "Lehrerzimmer",
+      "label": "Canon-LZ-rechts-A3-doppelseitig",
+      "status": "available",
+      "defaultChecked": false,
+      "radioAttributes": {
+        "id": "print_printer_PROFILE_09",
+        "type": "radio",
+        "value": "PROFILE_09",
+        "required": "required",
+        "name": "print[printerchoice]"
+      },
+      "encodedOptionsFromLabel": {
+        "paperSize": "A3",
+        "duplex": "doppelseitig",
+        "tray": null,
+        "color": null,
+        "finishing": null
+      },
+      "grouping": {
+        "category": "plausible_vermutung",
+        "note": "Namens- und Raumähnlichkeit deutet auf mögliche Varianten desselben Druckers hin, im DOM jedoch nicht durch eine Geräte-ID bewiesen."
+      }
+    },
+    {
+      "placeholder": "PROFILE_10",
+      "order": 10,
+      "room": "Lehrerzimmer",
+      "label": "Canon-LZ-rechts-MP-Fach",
+      "status": "available",
+      "defaultChecked": false,
+      "radioAttributes": {
+        "id": "print_printer_PROFILE_10",
+        "type": "radio",
+        "value": "PROFILE_10",
+        "required": "required",
+        "name": "print[printerchoice]"
+      },
+      "encodedOptionsFromLabel": {
+        "paperSize": null,
+        "duplex": null,
+        "tray": "MP-Fach",
+        "color": null,
+        "finishing": null
+      },
+      "grouping": {
+        "category": "plausible_vermutung",
+        "note": "Namens- und Raumähnlichkeit deutet auf mögliche Varianten desselben Druckers hin, im DOM jedoch nicht durch eine Geräte-ID bewiesen."
+      }
+    },
+    {
+      "placeholder": "PROFILE_11",
+      "order": 11,
+      "room": "Lehrerzimmer",
+      "label": "HP-LJPro400-LZ-doppelseitig",
+      "status": "available",
+      "defaultChecked": false,
+      "radioAttributes": {
+        "id": "print_printer_PROFILE_11",
+        "type": "radio",
+        "value": "PROFILE_11",
+        "required": "required",
+        "name": "print[printerchoice]"
+      },
+      "encodedOptionsFromLabel": {
+        "paperSize": null,
+        "duplex": "doppelseitig",
+        "tray": null,
+        "color": null,
+        "finishing": null
+      },
+      "grouping": {
+        "category": "plausible_vermutung",
+        "note": "Namens- und Raumähnlichkeit deutet auf mögliche Varianten desselben Druckers hin, im DOM jedoch nicht durch eine Geräte-ID bewiesen."
+      }
+    },
+    {
+      "placeholder": "PROFILE_12",
+      "order": 12,
+      "room": "Lehrerzimmer",
+      "label": "HP-LJPro400-LZ-einseitig",
+      "status": "available",
+      "defaultChecked": false,
+      "radioAttributes": {
+        "id": "print_printer_PROFILE_12",
+        "type": "radio",
+        "value": "PROFILE_12",
+        "required": "required",
+        "name": "print[printerchoice]"
+      },
+      "encodedOptionsFromLabel": {
+        "paperSize": null,
+        "duplex": "einseitig",
+        "tray": null,
+        "color": null,
+        "finishing": null
+      },
+      "grouping": {
+        "category": "plausible_vermutung",
+        "note": "Namens- und Raumähnlichkeit deutet auf mögliche Varianten desselben Druckers hin, im DOM jedoch nicht durch eine Geräte-ID bewiesen."
+      }
+    },
+    {
+      "placeholder": "PROFILE_13",
+      "order": 13,
+      "room": "Lehrerzimmer",
+      "label": "HP_P2055dn-LZ",
+      "status": "available",
+      "defaultChecked": false,
+      "radioAttributes": {
+        "id": "print_printer_PROFILE_13",
+        "type": "radio",
+        "value": "PROFILE_13",
+        "required": "required",
+        "name": "print[printerchoice]"
+      },
+      "encodedOptionsFromLabel": {
+        "paperSize": null,
+        "duplex": null,
+        "tray": null,
+        "color": null,
+        "finishing": null
+      },
+      "grouping": {
+        "category": "plausible_vermutung",
+        "note": "Namens- und Raumähnlichkeit deutet auf mögliche Varianten desselben Druckers hin, im DOM jedoch nicht durch eine Geräte-ID bewiesen."
+      }
+    },
+    {
+      "placeholder": "PROFILE_14",
+      "order": 14,
+      "room": "Lehrerzimmer",
+      "label": "HP_P2055dn-LZ-doppelseitig",
+      "status": "available",
+      "defaultChecked": false,
+      "radioAttributes": {
+        "id": "print_printer_PROFILE_14",
+        "type": "radio",
+        "value": "PROFILE_14",
+        "required": "required",
+        "name": "print[printerchoice]"
+      },
+      "encodedOptionsFromLabel": {
+        "paperSize": null,
+        "duplex": "doppelseitig",
+        "tray": null,
+        "color": null,
+        "finishing": null
+      },
+      "grouping": {
+        "category": "plausible_vermutung",
+        "note": "Namens- und Raumähnlichkeit deutet auf mögliche Varianten desselben Druckers hin, im DOM jedoch nicht durch eine Geräte-ID bewiesen."
+      }
+    },
+    {
+      "placeholder": "PROFILE_15",
+      "order": 15,
+      "room": "Lehrerzimmer",
+      "label": "Oki650_LZ_doppelseitig",
+      "status": "available",
+      "defaultChecked": false,
+      "radioAttributes": {
+        "id": "print_printer_PROFILE_15",
+        "type": "radio",
+        "value": "PROFILE_15",
+        "required": "required",
+        "name": "print[printerchoice]"
+      },
+      "encodedOptionsFromLabel": {
+        "paperSize": null,
+        "duplex": "doppelseitig",
+        "tray": null,
+        "color": null,
+        "finishing": null
+      },
+      "grouping": {
+        "category": "plausible_vermutung",
+        "note": "Namens- und Raumähnlichkeit deutet auf mögliche Varianten desselben Druckers hin, im DOM jedoch nicht durch eine Geräte-ID bewiesen."
+      }
+    },
+    {
+      "placeholder": "PROFILE_16",
+      "order": 16,
+      "room": "Lehrerzimmer",
+      "label": "Oki650_LZ_EinzugVorne",
+      "status": "available",
+      "defaultChecked": false,
+      "radioAttributes": {
+        "id": "print_printer_PROFILE_16",
+        "type": "radio",
+        "value": "PROFILE_16",
+        "required": "required",
+        "name": "print[printerchoice]"
+      },
+      "encodedOptionsFromLabel": {
+        "paperSize": null,
+        "duplex": null,
+        "tray": "EinzugVorne",
+        "color": null,
+        "finishing": null
+      },
+      "grouping": {
+        "category": "plausible_vermutung",
+        "note": "Namens- und Raumähnlichkeit deutet auf mögliche Varianten desselben Druckers hin, im DOM jedoch nicht durch eine Geräte-ID bewiesen."
+      }
+    },
+    {
+      "placeholder": "PROFILE_17",
+      "order": 17,
+      "room": "Lehrerzimmer",
+      "label": "Test",
+      "status": "available",
+      "defaultChecked": false,
+      "radioAttributes": {
+        "id": "print_printer_PROFILE_17",
+        "type": "radio",
+        "value": "PROFILE_17",
+        "required": "required",
+        "name": "print[printerchoice]"
+      },
+      "encodedOptionsFromLabel": {
+        "paperSize": null,
+        "duplex": null,
+        "tray": null,
+        "color": null,
+        "finishing": null
+      },
+      "grouping": {
+        "category": "unbekannte_physische_identitaet",
+        "note": "Eigenständiger Eintrag ohne im DOM nachweisbare Geräte-ID."
+      }
+    },
+    {
+      "placeholder": "PROFILE_18",
+      "order": 18,
+      "room": "VUN",
+      "label": "BR_2150_VUN",
+      "status": "available",
+      "defaultChecked": false,
+      "radioAttributes": {
+        "id": "print_printer_PROFILE_18",
+        "type": "radio",
+        "value": "PROFILE_18",
+        "required": "required",
+        "name": "print[printerchoice]"
+      },
+      "encodedOptionsFromLabel": {
+        "paperSize": null,
+        "duplex": null,
+        "tray": null,
+        "color": null,
+        "finishing": null
+      },
+      "grouping": {
+        "category": "unbekannte_physische_identitaet",
+        "note": "Eigenständiger Eintrag ohne im DOM nachweisbare Geräte-ID."
+      }
+    },
+    {
+      "placeholder": "PROFILE_19",
+      "order": 19,
+      "room": "Naturwissenschaften",
+      "label": "Hp-P2055dn-Ch",
+      "status": "available",
+      "defaultChecked": false,
+      "radioAttributes": {
+        "id": "print_printer_PROFILE_19",
+        "type": "radio",
+        "value": "PROFILE_19",
+        "required": "required",
+        "name": "print[printerchoice]"
+      },
+      "encodedOptionsFromLabel": {
+        "paperSize": null,
+        "duplex": null,
+        "tray": null,
+        "color": null,
+        "finishing": null
+      },
+      "grouping": {
+        "category": "plausible_vermutung",
+        "note": "Namens- und Raumähnlichkeit deutet auf mögliche Varianten desselben Druckers hin, im DOM jedoch nicht durch eine Geräte-ID bewiesen."
+      }
+    },
+    {
+      "placeholder": "PROFILE_20",
+      "order": 20,
+      "room": "Naturwissenschaften",
+      "label": "Hp-P2055dn-Ch-doppelseitig",
+      "status": "available",
+      "defaultChecked": false,
+      "radioAttributes": {
+        "id": "print_printer_PROFILE_20",
+        "type": "radio",
+        "value": "PROFILE_20",
+        "required": "required",
+        "name": "print[printerchoice]"
+      },
+      "encodedOptionsFromLabel": {
+        "paperSize": null,
+        "duplex": "doppelseitig",
+        "tray": null,
+        "color": null,
+        "finishing": null
+      },
+      "grouping": {
+        "category": "plausible_vermutung",
+        "note": "Namens- und Raumähnlichkeit deutet auf mögliche Varianten desselben Druckers hin, im DOM jedoch nicht durch eine Geräte-ID bewiesen."
+      }
+    },
+    {
+      "placeholder": "PROFILE_21",
+      "order": 21,
+      "room": "IPADS-Lehrer",
+      "label": "Oki AirPrint",
+      "status": "available",
+      "defaultChecked": false,
+      "radioAttributes": {
+        "id": "print_printer_PROFILE_21",
+        "type": "radio",
+        "value": "PROFILE_21",
+        "required": "required",
+        "name": "print[printerchoice]"
+      },
+      "encodedOptionsFromLabel": {
+        "paperSize": null,
+        "duplex": null,
+        "tray": null,
+        "color": null,
+        "finishing": null
+      },
+      "grouping": {
+        "category": "unbekannte_physische_identitaet",
+        "note": "Drei getrennte PROFILE_XX-Einträge mit identischem Label \"Oki AirPrint\" im Raum IPADS-Lehrer; keine gemeinsame Geräte-ID im DOM nachweisbar."
+      }
+    },
+    {
+      "placeholder": "PROFILE_22",
+      "order": 22,
+      "room": "IPADS-Lehrer",
+      "label": "Oki AirPrint",
+      "status": "available",
+      "defaultChecked": false,
+      "radioAttributes": {
+        "id": "print_printer_PROFILE_22",
+        "type": "radio",
+        "value": "PROFILE_22",
+        "required": "required",
+        "name": "print[printerchoice]"
+      },
+      "encodedOptionsFromLabel": {
+        "paperSize": null,
+        "duplex": null,
+        "tray": null,
+        "color": null,
+        "finishing": null
+      },
+      "grouping": {
+        "category": "unbekannte_physische_identitaet",
+        "note": "Drei getrennte PROFILE_XX-Einträge mit identischem Label \"Oki AirPrint\" im Raum IPADS-Lehrer; keine gemeinsame Geräte-ID im DOM nachweisbar."
+      }
+    },
+    {
+      "placeholder": "PROFILE_23",
+      "order": 23,
+      "room": "IPADS-Lehrer",
+      "label": "Oki AirPrint",
+      "status": "available",
+      "defaultChecked": false,
+      "radioAttributes": {
+        "id": "print_printer_PROFILE_23",
+        "type": "radio",
+        "value": "PROFILE_23",
+        "required": "required",
+        "name": "print[printerchoice]"
+      },
+      "encodedOptionsFromLabel": {
+        "paperSize": null,
+        "duplex": null,
+        "tray": null,
+        "color": null,
+        "finishing": null
+      },
+      "grouping": {
+        "category": "unbekannte_physische_identitaet",
+        "note": "Drei getrennte PROFILE_XX-Einträge mit identischem Label \"Oki AirPrint\" im Raum IPADS-Lehrer; keine gemeinsame Geräte-ID im DOM nachweisbar."
+      }
+    },
+    {
+      "placeholder": "PROFILE_24",
+      "order": 24,
+      "room": "Weitere",
+      "label": "OKI DATA CORP C650",
+      "status": "available",
+      "defaultChecked": false,
+      "radioAttributes": {
+        "id": "print_printer_PROFILE_24",
+        "type": "radio",
+        "value": "PROFILE_24",
+        "required": "required",
+        "name": "print[printerchoice]"
+      },
+      "encodedOptionsFromLabel": {
+        "paperSize": null,
+        "duplex": null,
+        "tray": null,
+        "color": null,
+        "finishing": null
+      },
+      "grouping": {
+        "category": "unbekannte_physische_identitaet",
+        "note": "Eigenständiger Eintrag ohne im DOM nachweisbare Geräte-ID."
+      }
+    }
+  ]
+}

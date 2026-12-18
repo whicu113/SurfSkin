@@ -412,9 +412,16 @@ fun PrinterProfileDetailScreen(
                             }
                             Button(
                                 onClick = { onQueryIpp(null) },
-                                enabled = manualIppUri.isNotBlank() && !isQueryingIpp
+                                enabled = !pageState.isFixturePreview && manualIppUri.isNotBlank() && !isQueryingIpp
                             ) {
                                 Text(if (isQueryingIpp) "Frage ab…" else "IPP-Fähigkeiten abfragen")
+                            }
+                            if (pageState.isFixturePreview) {
+                                Text(
+                                    text = "DEMO – lokale Testdaten: IPP-Abfragen sind im Demo-Modus deaktiviert.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                             }
                             ippOutcome?.let { outcome ->
                                 val challenge = outcome.pinChallenge
@@ -468,10 +475,10 @@ fun PrinterProfileDetailScreen(
                 }
                 Button(
                     onClick = { onConfirmPrintRequest(activeProfile) },
-                    enabled = !activeProfile.isDisabled && selectedRuntimeValue != null,
+                    enabled = !pageState.isFixturePreview && !activeProfile.isDisabled && selectedRuntimeValue != null,
                     modifier = Modifier.weight(0.6f)
                 ) {
-                    Text("Weiter zur Bestätigung")
+                    Text(if (pageState.isFixturePreview) "Drucken (Demo deaktiviert)" else "Weiter zur Bestätigung")
                 }
             }
         }

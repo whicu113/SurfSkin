@@ -8,7 +8,9 @@ import android.widget.Toast
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.BugReport
@@ -60,7 +62,7 @@ fun IservPrintScreen(
     var copies by remember { mutableIntStateOf(1) }
     var activeGroupKey by remember { mutableStateOf<String?>(null) }
     var confirmProfile by remember { mutableStateOf<IservPrintProfile?>(null) }
-    var submitInFlight by remember { mutableStateOf(false) }
+    val submitGate = remember { PrintSubmitGate() }
     var showDebugPanel by remember { mutableStateOf(false) }
     var userConfirmedGroups by remember { mutableStateOf<Map<String, Set<String>>>(emptyMap()) }
 
@@ -150,25 +152,22 @@ fun IservPrintScreen(
     }
 
     fun loadLocalFixturePreview() {
+        if (!isDebugBuild) return
         try {
-            val stream = context.classLoader?.getResourceAsStream("iserv_print/profiles.json")
-            if (stream != null) {
-                val json = stream.bufferedReader().use { it.readText() }
-                val preview = IservPrintParser.parseProfilesFixtureJson(json)
-                pageState = preview
-                copies = preview.copiesValue
-                selectedRuntimeValue = null
-                activeGroupKey = null
-                Toast.makeText(context, "Anonymisierte Fixture-Vorschau geladen", Toast.LENGTH_SHORT).show()
-            } else {
-                Toast.makeText(context, "Fixture-Datei in diesem Build nicht enthalten", Toast.LENGTH_SHORT).show()
-            }
+            val json = context.assets.open("iserv_print/profiles.json").bufferedReader().use { it.readText() }
+            val preview = IservPrintParser.parseProfilesFixtureJson(json)
+            pageState = preview
+            copies = preview.copiesValue
+            selectedRuntimeValue = null
+            activeGroupKey = null
+            Toast.makeText(context, "DEMO – lokale Testdaten geladen", Toast.LENGTH_SHORT).show()
         } catch (e: Exception) {
-            Toast.makeText(context, "Fixture konnte nicht geladen werden", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, "Fixture-Asset konnte nicht geladen werden", Toast.LENGTH_SHORT).show()
         }
     }
 
     fun queryIppForGroup(groupKey: String, confirmedFingerprint: String?) {
+        if (pageState.isFixturePreview) return
         val rawUri = manualIppUris[groupKey].orEmpty().trim()
         if (rawUri.isBlank()) return
         queryingGroupKey = groupKey
@@ -192,28 +191,32 @@ fun IservPrintScreen(
             externalIpWarning = pageState.externalIpWarning,
             isFixturePreview = pageState.isFixturePreview,
             onConfirmSend = {
-                if (submitInFlight || pageState.isFixturePreview) return@PrintConfirmDialog
-                submitInFlight = true
                 confirmProfile = null
-                session.selectProfile(profile.runtimeValue) { selectedOk ->
-                    if (!selectedOk) {
-                        submitInFlight = false
-                        Toast.makeText(context, "Druckprofil konnte im IServ-Formular nicht gesetzt werden.", Toast.LENGTH_SHORT).show()
-                        return@selectProfile
-                    }
-                    session.setCopies(copies) { copiesOk ->
-                        if (!copiesOk) {
-                            submitInFlight = false
-                            Toast.makeText(context, "Kopienanzahl konnte im IServ-Formular nicht gesetzt werden.", Toast.LENGTH_SHORT).show()
-                            return@setCopies
+                submitGate.requestSubmit(
+                    confirmed = true,
+                    isFixturePreview = pageState.isFixturePreview,
+                    profile = profile
+                ) {
+                    session.selectProfile(profile.runtimeValue) { selectedOk ->
+                        if (!selectedOk) {
+                            submitGate.resetAfterCompletion()
+                            Toast.makeText(context, "Druckprofil konnte im IServ-Formular nicht gesetzt werden.", Toast.LENGTH_SHORT).show()
+                            return@selectProfile
                         }
-                        session.triggerNativePrintSubmit { submitted ->
-                            submitInFlight = false
-                            if (submitted) {
-                                Toast.makeText(context, "IServ-Druckauftrag übermittelt.", Toast.LENGTH_SHORT).show()
-                                onOpenIservWeb()
-                            } else {
-                                Toast.makeText(context, "Bitte über die native IServ-Seite drucken.", Toast.LENGTH_SHORT).show()
+                        session.setCopies(copies) { copiesOk ->
+                            if (!copiesOk) {
+                                submitGate.resetAfterCompletion()
+                                Toast.makeText(context, "Kopienanzahl konnte im IServ-Formular nicht gesetzt werden.", Toast.LENGTH_SHORT).show()
+                                return@setCopies
+                            }
+                            session.triggerNativePrintSubmit { submitted ->
+                                submitGate.resetAfterCompletion()
+                                if (submitted) {
+                                    Toast.makeText(context, "IServ-Druckauftrag übermittelt.", Toast.LENGTH_SHORT).show()
+                                    onOpenIservWeb()
+                                } else {
+                                    Toast.makeText(context, "Bitte über die native IServ-Seite drucken.", Toast.LENGTH_SHORT).show()
+                                }
                             }
                         }
                     }
@@ -305,8 +308,9 @@ fun IservPrintScreen(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
                     .padding(AppSpacing.lg),
-                verticalArrangement = Arrangement.spacedBy(AppSpacing.md, Alignment.CenterVertically),
+                verticalArrangement = Arrangement.spacedBy(AppSpacing.md),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 AppStateCard(
@@ -358,8 +362,9 @@ fun IservPrintScreen(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            text = "Anonymisierte Fixture-Vorschau (Debug). Es werden keine echten Druckaufträge ausgelöst.",
+                            text = "DEMO – lokale Testdaten. Keine Netzwerkzugriffe, keine IPP-Abfragen, keine Formularübermittlung.",
                             style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSecondaryContainer,
                             modifier = Modifier.padding(AppSpacing.sm)
                         )
