@@ -77,6 +77,18 @@ object JsInjector {
                 }
             }
 
+            function isPrintPage(doc) {
+                try {
+                    var href = (doc && doc.location && doc.location.href) ? doc.location.href : window.location.href;
+                    if (href.indexOf('/iserv/job/') !== -1) {
+                        return true;
+                    }
+                    return !!(doc && doc.querySelector('table.printerchoice, .print-job form[name="print"], form[name="print"] input[name="print[printerchoice]"]'));
+                } catch (e) {
+                    return false;
+                }
+            }
+
             function getAllDocs(rootDoc) {
                 var docs = [rootDoc];
                 try {
@@ -1383,10 +1395,11 @@ object JsInjector {
                 var courses = STATE.config.courses;
                 if (!courses || courses.length === 0) return;
 
-                if (isLoginPage(document)) {
+                if (isLoginPage(document) || isPrintPage(document)) {
                     var oldBanner = document.getElementById('isp-banner');
                     if (oldBanner) oldBanner.remove();
                     if (document.body) document.body.classList.remove('isp-has-banner');
+                    if (isPrintPage(document)) unmarkAll(document);
                     return;
                 }
 
@@ -1421,6 +1434,10 @@ object JsInjector {
                     unmarkAll(doc);
 
                     topLevelTables.forEach(function(table, tblIdx) {
+                        if (table.classList.contains('printerchoice') ||
+                            (table.closest && table.closest('.print-job, form[name="print"]'))) {
+                            return;
+                        }
                         var tblHidden = false;
                         try {
                             var ts = window.getComputedStyle(table);

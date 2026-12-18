@@ -548,4 +548,60 @@ class PlanParserAndInjectorTest {
         assertEquals("Mr", parsed[0].teacher)
         assertEquals("07.12.2026", parsed[0].date)
     }
+
+    @Test
+    fun `buildFilterScript includes early print page and printerchoice table guards while preserving isp-hide`() {
+        val script = JsInjector.buildFilterScript(
+            courses = listOf("ph", "E1", "M3"),
+            darkMode = false,
+            hideNav = true
+        )
+
+        // Early page guard in STATE.runAll before injectStyles / DOM filtering
+        assertTrue(script.contains("function isPrintPage(doc)"))
+        assertTrue(script.contains("if (isLoginPage(document) || isPrintPage(document))"))
+        assertTrue(script.contains("if (isPrintPage(document)) unmarkAll(document);"))
+
+        // Secondary table guard before MODE 2 substitution-list filtering
+        assertTrue(script.contains("table.classList.contains('printerchoice')"))
+        assertTrue(script.contains("table.closest('.print-job, form[name=\"print\"]')"))
+
+        // Existing .isp-hide !important CSS rule for plan views remains intact
+        assertTrue(script.contains(".isp-hide { display: none !important; }"))
+    }
+
+    @Test
+    fun `print page fixtures contain 8 rooms and 24 profiles without isp-hide`() {
+        val initialHtml = javaClass.classLoader!!
+            .getResourceAsStream("iserv_print/print_page_initial.html")!!
+            .bufferedReader().use { it.readText() }
+        val allVisibleHtml = javaClass.classLoader!!
+            .getResourceAsStream("iserv_print/print_page_all_visible.html")!!
+            .bufferedReader().use { it.readText() }
+
+        assertTrue(initialHtml.contains("table class=\"table printerchoice\""))
+        assertTrue(initialHtml.contains("name=\"print\""))
+        assertFalse(initialHtml.contains("isp-hide"))
+        assertFalse(allVisibleHtml.contains("isp-hide"))
+
+        val roomMatches = Regex("class=\"printerchoice-room other-room\"").findAll(allVisibleHtml).count()
+        val printerMatches = Regex("class=\"printerchoice-printer other-room\"").findAll(allVisibleHtml).count()
+        assertEquals(8, roomMatches)
+        assertEquals(24, printerMatches)
+        assertTrue(allVisibleHtml.contains("id=\"print_actions_allprinters\""))
+        assertTrue(allVisibleHtml.contains("style=\"display: none;\""))
+    }
+
+    @Test
+    fun `profiles json fixture preserves 24 ungrouped anonymized profiles`() {
+        val jsonText = javaClass.classLoader!!
+            .getResourceAsStream("iserv_print/profiles.json")!!
+            .bufferedReader().use { it.readText() }
+        val root = org.json.JSONObject(jsonText)
+        val profiles = root.getJSONArray("profiles")
+        assertEquals(24, profiles.length())
+        assertEquals("PROFILE_01", profiles.getJSONObject(0).getString("placeholder"))
+        assertEquals("PROFILE_24", profiles.getJSONObject(23).getString("placeholder"))
+        assertFalse(root.getJSONObject("metadata").getBoolean("costAndCreditPresentInDom"))
+    }
 }
