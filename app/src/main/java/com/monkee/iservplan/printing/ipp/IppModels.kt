@@ -65,6 +65,8 @@ object IppConstants {
         "uri-security-supported",
         "document-format-supported",
         "media-supported",
+        "media-type-supported",
+        "media-source-supported",
         "media-col-database",
         "sides-supported",
         "print-color-mode-supported",

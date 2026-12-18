@@ -34,6 +34,8 @@ object PrintDisplayFormatter {
         "uri-security-supported",
         "document-format-supported",
         "media-supported",
+        "media-type-supported",
+        "media-source-supported",
         "sides-supported",
         "print-color-mode-supported",
         "output-bin-supported",

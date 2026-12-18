@@ -86,6 +86,8 @@ import com.monkee.iservplan.model.Lesson
 import com.monkee.iservplan.model.LessonStatus
 import com.monkee.iservplan.model.UserProfile
 import com.monkee.iservplan.model.WednesdayAbConfig
+import com.monkee.iservplan.printing.iserv.IservPrintSession
+import com.monkee.iservplan.printing.ui.IservPrintScreen
 import com.monkee.iservplan.ui.components.AppSegmentedSwitch
 import com.monkee.iservplan.ui.components.AppSettingsToggleRow
 import com.monkee.iservplan.ui.components.AppSkeletonSchedule
@@ -101,6 +103,7 @@ private const val VIEW_MODE_WEB = 1
 private const val VIEW_MODE_FEED = 2
 private const val VIEW_MODE_INVENTORY = 3
 private const val VIEW_MODE_COLLECTION = 4
+private const val VIEW_MODE_PRINT = 5
 
 /**
  * Main screen:
@@ -970,6 +973,16 @@ fun MainScreen(
                         caseViewModel = caseViewModel,
                         modifier = Modifier.fillMaxSize()
                     )
+                } else if (!originalIservMode && viewMode == VIEW_MODE_PRINT && !isAuthPage) {
+                    val printSession = remember { IservPrintSession(webViewProvider = { webView }) }
+                    IservPrintScreen(
+                        session = printSession,
+                        onOpenIservWeb = { viewMode = VIEW_MODE_WEB },
+                        onClose = { viewMode = VIEW_MODE_NATIVE },
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(MaterialTheme.colorScheme.background)
+                    )
                 } else if (loadErrorMessage != null && (!showingNativePlan || weeklyLessons.isEmpty())) {
                     Box(
                         modifier = Modifier
@@ -1308,6 +1321,10 @@ fun MainScreen(
                     add(Triple("Sammlung", Icons.Rounded.CollectionsBookmark) {
                         showMoreSheet = false
                         viewMode = VIEW_MODE_COLLECTION
+                    })
+                    add(Triple("Drucken", Icons.Rounded.Print) {
+                        showMoreSheet = false
+                        viewMode = VIEW_MODE_PRINT
                     })
                     if (availableRecaps.isNotEmpty()) {
                         val latest = availableRecaps.first()

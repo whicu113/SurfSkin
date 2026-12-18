@@ -87,6 +87,36 @@ enum class PrintOrientation(val ippCode: Int) {
     }
 }
 
+enum class PrintQuality(val ippCode: Int) {
+    DRAFT(3),
+    NORMAL(4),
+    HIGH(5);
+
+    companion object {
+        fun fromIppCode(code: Int): PrintQuality? =
+            entries.firstOrNull { it.ippCode == code }
+    }
+}
+
+data class PrinterResolution(
+    val crossFeed: Int,
+    val feed: Int,
+    val unit: Byte
+) {
+    fun toDisplayString(): String {
+        val unitLabel = when (unit.toInt()) {
+            3 -> "dpi"
+            4 -> "dpcm"
+            else -> "einheit-$unit"
+        }
+        return if (crossFeed == feed) {
+            "$crossFeed $unitLabel"
+        } else {
+            "${crossFeed}×${feed} $unitLabel"
+        }
+    }
+}
+
 /**
  * Standard IPP finishings enum values per RFC 8011 §4.2.6 and PWG 5100.1.
  */
@@ -178,6 +208,26 @@ data class PrinterCapabilities(
     val unknownFinishingCodes: List<Int> = emptyList(),
     val mediaCollectionSummary: CapabilityAssessment<MediaCollectionSummary?> = CapabilityAssessment(
         value = null,
+        printerSupport = PrinterSupportState.UNKNOWN,
+        schoolApproval = SchoolApprovalState.UNKNOWN
+    ),
+    val mediaTypes: CapabilityAssessment<List<String>> = CapabilityAssessment(
+        value = emptyList(),
+        printerSupport = PrinterSupportState.UNKNOWN,
+        schoolApproval = SchoolApprovalState.UNKNOWN
+    ),
+    val mediaSources: CapabilityAssessment<List<String>> = CapabilityAssessment(
+        value = emptyList(),
+        printerSupport = PrinterSupportState.UNKNOWN,
+        schoolApproval = SchoolApprovalState.UNKNOWN
+    ),
+    val printQualities: CapabilityAssessment<List<PrintQuality>> = CapabilityAssessment(
+        value = emptyList(),
+        printerSupport = PrinterSupportState.UNKNOWN,
+        schoolApproval = SchoolApprovalState.UNKNOWN
+    ),
+    val resolutions: CapabilityAssessment<List<PrinterResolution>> = CapabilityAssessment(
+        value = emptyList(),
         printerSupport = PrinterSupportState.UNKNOWN,
         schoolApproval = SchoolApprovalState.UNKNOWN
     )

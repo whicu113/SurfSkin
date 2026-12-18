@@ -44,6 +44,8 @@ object CapabilitiesEngine {
         }
 
         val mediaFormats = assessList(response.textValues("media-supported"))
+        val mediaTypes = assessList(response.textValues("media-type-supported").distinct())
+        val mediaSources = assessList(response.textValues("media-source-supported").distinct())
         val mediaCols = response.findAttributes("media-col-database")
             .filterIsInstance<IppValue.CollectionValue>()
         val mediaColPresent = response.hasAttribute("media-col-database")
@@ -82,6 +84,20 @@ object CapabilitiesEngine {
                 .distinct()
         )
 
+        val printQualities = assessList(
+            response.enumOrIntValues("print-quality-supported")
+                .mapNotNull { PrintQuality.fromIppCode(it) }
+                .distinct()
+        )
+
+        val resolutions = assessList(
+            response.findAttributes("printer-resolution-supported")
+                .filterIsInstance<IppValue.ResolutionValue>()
+                .filter { it.crossFeed > 0 && it.feed > 0 }
+                .map { PrinterResolution(it.crossFeed, it.feed, it.unit) }
+                .distinct()
+        )
+
         return PrinterCapabilities(
             mediaFormats = mediaFormats,
             mediaCollectionCount = mediaCollectionCount,
@@ -93,7 +109,11 @@ object CapabilitiesEngine {
             copiesRange = copiesRange,
             orientations = orientations,
             unknownFinishingCodes = unknownFinishingCodes,
-            mediaCollectionSummary = mediaCollectionSummary
+            mediaCollectionSummary = mediaCollectionSummary,
+            mediaTypes = mediaTypes,
+            mediaSources = mediaSources,
+            printQualities = printQualities,
+            resolutions = resolutions
         )
     }
 
