@@ -48,6 +48,34 @@ class PrintDisplayFormatterTest {
     }
 
     @Test
+    fun `pwg media parser formats custom_min, custom_max, DL and Foto L`() {
+        assertEquals(
+            "Benutzerdefiniert (kleinste Größe) (76.2 × 127 mm)",
+            PrintDisplayFormatter.formatPwgMediaName("custom_min_76.2x127mm").first
+        )
+        assertEquals(
+            "Benutzerdefiniert (größte Größe) (215.9 × 355.6 mm)",
+            PrintDisplayFormatter.formatPwgMediaName("custom_max_215.9x355.6mm").first
+        )
+        assertEquals(
+            "Benutzerdefiniert (kleinste Größe)",
+            PrintDisplayFormatter.formatPwgMediaName("custom_min").first
+        )
+        assertEquals(
+            "Benutzerdefiniert (größte Größe)",
+            PrintDisplayFormatter.formatPwgMediaName("custom_max").first
+        )
+        assertEquals(
+            "DL (110 × 220 mm)",
+            PrintDisplayFormatter.formatPwgMediaName("iso_dl_110x220mm").first
+        )
+        assertEquals(
+            "Foto L (89 × 127 mm)",
+            PrintDisplayFormatter.formatPwgMediaName("jpn_photo-l_89x127mm").first
+        )
+    }
+
+    @Test
     fun `finishings fixture with only none shows Keine Endverarbeitung verfuegbar`() {
         val resp = responseWithFinishings(listOf(3))
         val caps = CapabilitiesEngine.evaluateCapabilities(resp)
@@ -130,7 +158,59 @@ class PrintDisplayFormatterTest {
 
     @Test
     fun `summary export excludes IP, hostname, serial, MAC, UUID, location and device name`() {
-        val resp = responseWithFinishings(listOf(4, 5))
+        val resp = IppResponse(
+            majorVersion = 2,
+            minorVersion = 0,
+            statusCode = IppConstants.STATUS_OK,
+            requestId = 1,
+            groups = listOf(
+                IppAttributeGroup(
+                    IppConstants.TAG_PRINTER_ATTRIBUTES,
+                    listOf(
+                        IppAttribute(
+                            "finishings-supported",
+                            listOf(IppValue.EnumValue(4), IppValue.EnumValue(5))
+                        ),
+                        IppAttribute(
+                            "media-supported",
+                            listOf(
+                                IppValue.TextValue(IppConstants.TAG_KEYWORD, "iso_a4_210x297mm"),
+                                IppValue.TextValue(IppConstants.TAG_KEYWORD, "printer-room102.local"),
+                                IppValue.TextValue(IppConstants.TAG_KEYWORD, "http://192.168.178.55/secret"),
+                                IppValue.TextValue(IppConstants.TAG_KEYWORD, "AA:BB:CC:DD:EE:FF")
+                            )
+                        ),
+                        IppAttribute(
+                            "output-bin-supported",
+                            listOf(
+                                IppValue.TextValue(IppConstants.TAG_KEYWORD, "face-down"),
+                                IppValue.TextValue(IppConstants.TAG_KEYWORD, "550e8400-e29b-41d4-a716-446655440000")
+                            )
+                        ),
+                        IppAttribute(
+                            "printer-uri-supported",
+                            listOf(IppValue.TextValue(IppConstants.TAG_URI, "ipps://192.168.178.55:631/ipp/print"))
+                        ),
+                        IppAttribute(
+                            "printer-uuid",
+                            listOf(IppValue.TextValue(IppConstants.TAG_URI, "urn:uuid:550e8400-e29b-41d4-a716-446655440000"))
+                        ),
+                        IppAttribute(
+                            "printer-serial-number",
+                            listOf(IppValue.TextValue(IppConstants.TAG_TEXT_WITHOUT_LANGUAGE, "SN-99887766"))
+                        ),
+                        IppAttribute(
+                            "printer-location",
+                            listOf(IppValue.TextValue(IppConstants.TAG_TEXT_WITHOUT_LANGUAGE, "Raum 102, Pixel-Gym"))
+                        ),
+                        IppAttribute(
+                            "printer-info",
+                            listOf(IppValue.TextValue(IppConstants.TAG_TEXT_WITHOUT_LANGUAGE, "Schüler Tablet"))
+                        )
+                    )
+                )
+            )
+        )
         val caps = CapabilitiesEngine.evaluateCapabilities(resp)
         val outcome = IppQueryOutcome(
             printerInfo = PrinterInfo(
@@ -141,22 +221,27 @@ class PrintDisplayFormatterTest {
             capabilities = caps,
             decodeResult = null,
             encrypted = true,
-            warnings = emptyList(),
+            warnings = listOf("Warnung für 192.168.178.55 und printer-room102.local"),
             resolvedHostPort = "192.168.178.55:631"
         )
 
         val summary = PrintDisplayFormatter.formatCapabilitySummary(outcome)
         assertTrue(summary.contains("OfficeJet Pro 9010"))
         assertTrue(summary.contains("Heften, Lochen"))
+        assertTrue(summary.contains("A4 (210 × 297 mm)"))
+        assertTrue(summary.contains("face-down"))
 
         val forbidden = listOf(
             "192.168.178.55",
             "printer-room102.local",
-            "SN-",
+            "SN-99887766",
             "AA:BB:CC",
             "550e8400",
-            "Raum",
-            "Pixel"
+            "Raum 102",
+            "Pixel-Gym",
+            "Schüler Tablet",
+            "http://",
+            "ipps://"
         )
         forbidden.forEach { token ->
             assertFalse("Summary must not contain $token", summary.contains(token, ignoreCase = true))

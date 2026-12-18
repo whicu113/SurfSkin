@@ -163,6 +163,64 @@ class IppCodecAndCapabilitiesTest {
     }
 
     @Test
+    fun `decoder and capabilities engine read all multi-valued enum entries for orientation and finishings`() {
+        val synthetic = IppResponse(
+            majorVersion = 2,
+            minorVersion = 0,
+            statusCode = IppConstants.STATUS_OK,
+            requestId = 9,
+            groups = listOf(
+                IppAttributeGroup(
+                    IppConstants.TAG_PRINTER_ATTRIBUTES,
+                    listOf(
+                        IppAttribute(
+                            "orientation-requested-supported",
+                            listOf(
+                                IppValue.EnumValue(3),
+                                IppValue.EnumValue(4),
+                                IppValue.EnumValue(5),
+                                IppValue.EnumValue(6)
+                            )
+                        ),
+                        IppAttribute(
+                            "finishings-supported",
+                            listOf(
+                                IppValue.EnumValue(3),
+                                IppValue.EnumValue(4),
+                                IppValue.EnumValue(5),
+                                IppValue.EnumValue(20)
+                            )
+                        )
+                    )
+                )
+            )
+        )
+
+        val encoded = IppEncoder.encodeResponse(synthetic)
+        val decoded = IppDecoder().decodeResponse(encoded)
+        assertTrue(decoded is IppDecodeResult.Success)
+        val caps = CapabilitiesEngine.evaluateCapabilities((decoded as IppDecodeResult.Success).response)
+
+        assertEquals(
+            listOf(
+                com.monkee.iservplan.printing.core.PrintOrientation.PORTRAIT,
+                com.monkee.iservplan.printing.core.PrintOrientation.LANDSCAPE,
+                com.monkee.iservplan.printing.core.PrintOrientation.REVERSE_LANDSCAPE,
+                com.monkee.iservplan.printing.core.PrintOrientation.REVERSE_PORTRAIT
+            ),
+            caps.orientations.value
+        )
+        assertEquals(
+            listOf("Hochformat", "Querformat", "Querformat (gedreht)", "Hochformat (gedreht)"),
+            caps.orientations.value.map { com.monkee.iservplan.printing.core.PrintDisplayFormatter.orientationToGerman(it) }
+        )
+        assertEquals(
+            listOf(FinishingOption.NONE, FinishingOption.STAPLE, FinishingOption.PUNCH, FinishingOption.STAPLE_TOP_LEFT),
+            caps.finishings.value
+        )
+    }
+
+    @Test
     fun `capabilities engine distinguishes NOT_REPORTED from UNKNOWN and keeps schoolApproval UNKNOWN`() {
         // Case 1: Query failed (response == null) -> UNKNOWN ("Nicht ermittelbar")
         val unknownCaps = CapabilitiesEngine.evaluateCapabilities(null)
