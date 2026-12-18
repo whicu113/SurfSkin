@@ -80,5 +80,49 @@ class PrintSubmitGateTest {
         assertFalse(script.contains("XMLHttpRequest"))
         assertFalse(script.contains("document.cookie"))
         assertFalse(script.contains("print__token"))
+        // Must enforce top-frame and /iserv/job/ print-page context guard
+        assertTrue(script.contains("window.top !== window.self"))
+        assertTrue(script.contains("/iserv/job/"))
+        assertTrue(script.contains("table.printerchoice"))
+    }
+
+    @Test
+    fun `stale confirmation token is rejected after profile, copies, or context change`() {
+        val gate = PrintSubmitGate()
+        val otherProfile = activeProfile.copy(runtimeValue = "PROFILE_09", order = 9)
+        var executed = 0
+
+        // Token bound to activeProfile, copies=2
+        val token1 = gate.prepareConfirmation(activeProfile, copies = 2, isFixturePreview = false)
+        assertNotNull(token1)
+
+        // Different profile rejected
+        assertFalse(gate.requestSubmit(true, false, otherProfile, copies = 2, token = token1) { executed++ })
+        assertEquals(0, executed)
+
+        // Different copies rejected
+        val token2 = gate.prepareConfirmation(activeProfile, copies = 2, isFixturePreview = false)
+        assertFalse(gate.requestSubmit(true, false, activeProfile, copies = 3, token = token2) { executed++ })
+        assertEquals(0, executed)
+
+        // Context epoch change (page navigation/refresh) invalidates pending confirmation
+        val token3 = gate.prepareConfirmation(activeProfile, copies = 2, isFixturePreview = false)
+        gate.advanceContextEpoch()
+        assertFalse(gate.requestSubmit(true, false, activeProfile, copies = 2, token = token3) { executed++ })
+        assertEquals(0, executed)
+
+        // Valid single-use token succeeds once and cannot be replayed
+        val token4 = gate.prepareConfirmation(activeProfile, copies = 2, isFixturePreview = false)
+        assertTrue(gate.requestSubmit(true, false, activeProfile, copies = 2, token = token4) { executed++ })
+        gate.resetAfterCompletion()
+        assertFalse(gate.requestSubmit(true, false, activeProfile, copies = 2, token = token4) { executed++ })
+        assertEquals(1, executed)
+    }
+
+    @Test
+    fun `prepareConfirmation returns null in fixture mode or for disabled profile`() {
+        val gate = PrintSubmitGate()
+        assertNull(gate.prepareConfirmation(activeProfile, copies = 1, isFixturePreview = true))
+        assertNull(gate.prepareConfirmation(disabledProfile, copies = 1, isFixturePreview = false))
     }
 }

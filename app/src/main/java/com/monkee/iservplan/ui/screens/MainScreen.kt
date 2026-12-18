@@ -977,6 +977,7 @@ fun MainScreen(
                     val printSession = remember { IservPrintSession(webViewProvider = { webView }) }
                     IservPrintScreen(
                         session = printSession,
+                        currentWebUrl = currentUrl,
                         onOpenIservWeb = { viewMode = VIEW_MODE_WEB },
                         onClose = { viewMode = VIEW_MODE_NATIVE },
                         modifier = Modifier

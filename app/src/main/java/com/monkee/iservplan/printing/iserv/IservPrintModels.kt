@@ -107,6 +107,7 @@ data class IservPrintPageState(
  * tokens, filenames, document contents, or usernames.
  */
 data class IservPrintDiagnostics(
+    val dataSource: String,
     val pageType: String,
     val isJobPathDetected: Boolean,
     val hasPrinterChoiceTable: Boolean,
@@ -124,6 +125,7 @@ data class IservPrintDiagnostics(
 ) {
     fun toRedactedReport(): String = buildString {
         appendLine("SurfSkin Druck-Diagnose (anonymisiert)")
+        appendLine("Datenquelle: $dataSource")
         appendLine("Seitentyp: $pageType")
         appendLine("Job-Pfad erkannt: ${if (isJobPathDetected) "ja" else "nein"}")
         appendLine("Druckertabelle vorhanden: ${if (hasPrinterChoiceTable) "ja" else "nein"}")

@@ -46,6 +46,7 @@ import kotlinx.coroutines.withContext
 @Composable
 fun IservPrintScreen(
     session: IservPrintSession,
+    currentWebUrl: String = "",
     onOpenIservWeb: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier
@@ -62,6 +63,7 @@ fun IservPrintScreen(
     var copies by remember { mutableIntStateOf(1) }
     var activeGroupKey by remember { mutableStateOf<String?>(null) }
     var confirmProfile by remember { mutableStateOf<IservPrintProfile?>(null) }
+    var confirmToken by remember { mutableStateOf<SubmitConfirmationToken?>(null) }
     val submitGate = remember { PrintSubmitGate() }
     var showDebugPanel by remember { mutableStateOf(false) }
     var userConfirmedGroups by remember { mutableStateOf<Map<String, Set<String>>>(emptyMap()) }
@@ -75,16 +77,17 @@ fun IservPrintScreen(
 
     fun refreshFromWebView() {
         session.readPageState { next ->
+            submitGate.advanceContextEpoch()
+            confirmProfile = null
+            confirmToken = null
             pageState = next
             copies = next.copiesValue
             val preselected = next.profiles.firstOrNull { it.isSelected }?.runtimeValue
-            if (preselected != null) {
-                selectedRuntimeValue = preselected
-            }
+            selectedRuntimeValue = preselected
         }
     }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(currentWebUrl) {
         refreshFromWebView()
     }
 
@@ -134,6 +137,11 @@ fun IservPrintScreen(
         } ?: "Keine Abfrage"
 
         return IservPrintDiagnostics(
+            dataSource = when {
+                pageState.isFixturePreview -> "Fixture-Vorschau (Demo)"
+                pageState.hasValidPrintContext -> "Live-IServ"
+                else -> "Kein Druckkontext"
+            },
             pageType = if (pageState.isPrintPageDetected) "IServ-Druckseite" else "Kein Druckkontext",
             isJobPathDetected = pageState.isPrintPageDetected,
             hasPrinterChoiceTable = pageState.hasPrinterChoiceTable,
@@ -191,11 +199,15 @@ fun IservPrintScreen(
             externalIpWarning = pageState.externalIpWarning,
             isFixturePreview = pageState.isFixturePreview,
             onConfirmSend = {
+                val token = confirmToken
                 confirmProfile = null
+                confirmToken = null
                 submitGate.requestSubmit(
                     confirmed = true,
                     isFixturePreview = pageState.isFixturePreview,
-                    profile = profile
+                    profile = profile,
+                    copies = copies,
+                    token = token
                 ) {
                     session.selectProfile(profile.runtimeValue) { selectedOk ->
                         if (!selectedOk) {
@@ -223,10 +235,16 @@ fun IservPrintScreen(
                 }
             },
             onOpenNativeWebView = {
+                submitGate.cancelConfirmation()
                 confirmProfile = null
+                confirmToken = null
                 onOpenIservWeb()
             },
-            onDismiss = { confirmProfile = null }
+            onDismiss = {
+                submitGate.cancelConfirmation()
+                confirmProfile = null
+                confirmToken = null
+            }
         )
     }
 
@@ -243,12 +261,16 @@ fun IservPrintScreen(
             isDebugBuild = isDebugBuild,
             onBack = { activeGroupKey = null },
             onSelectProfile = { profile ->
+                submitGate.cancelConfirmation()
+                confirmToken = null
                 selectedRuntimeValue = profile.runtimeValue
                 if (!pageState.isFixturePreview) {
                     session.selectProfile(profile.runtimeValue) { }
                 }
             },
             onCopiesChange = { nextCopies ->
+                submitGate.cancelConfirmation()
+                confirmToken = null
                 val clamped = nextCopies.coerceIn(pageState.copiesMin, pageState.copiesMax)
                 copies = clamped
                 if (!pageState.isFixturePreview) {
@@ -256,7 +278,14 @@ fun IservPrintScreen(
                 }
             },
             onConfirmPrintRequest = { profile ->
-                confirmProfile = profile
+                confirmToken = submitGate.prepareConfirmation(
+                    profile = profile,
+                    copies = copies,
+                    isFixturePreview = pageState.isFixturePreview
+                )
+                if (confirmToken != null) {
+                    confirmProfile = profile
+                }
             },
             onManualIppUriChange = { uri ->
                 manualIppUris = manualIppUris + (groupKey to uri)

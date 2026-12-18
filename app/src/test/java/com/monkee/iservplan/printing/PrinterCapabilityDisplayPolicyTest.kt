@@ -82,6 +82,7 @@ class PrinterCapabilityDisplayPolicyTest {
     @Test
     fun `redacted diagnostics report excludes all sensitive identifiers`() {
         val report = IservPrintDiagnostics(
+            dataSource = "Fixture-Vorschau (Demo)",
             pageType = "IServ-Druckseite",
             isJobPathDetected = true,
             hasPrinterChoiceTable = true,

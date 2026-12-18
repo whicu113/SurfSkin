@@ -87,5 +87,11 @@ class IservPrintParserTest {
         assertTrue(selectScript.contains("r.checked = false"))
         assertTrue(allScript.contains("print_actions_allprinters"))
         assertTrue(submitScript.contains("print_actions_print"))
+        // All mutating scripts must verify top-frame + /iserv/job/ print context
+        for (mutating in listOf(selectScript, copiesScript, submitScript, allScript)) {
+            assertTrue(mutating.contains("window.top !== window.self"))
+            assertTrue(mutating.contains("/iserv/job/"))
+            assertTrue(mutating.contains("table.printerchoice"))
+        }
     }
 }

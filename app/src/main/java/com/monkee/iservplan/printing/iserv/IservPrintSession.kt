@@ -3,13 +3,24 @@ package com.monkee.iservplan.printing.iserv
 import android.webkit.WebView
 
 /**
+ * Snapshot binding a user's confirmation to the exact profile, copies count,
+ * and page context epoch. A confirmation cannot be reused if any field changes.
+ */
+data class SubmitConfirmationToken(
+    val runtimeValue: String,
+    val copies: Int,
+    val contextEpoch: Long
+)
+
+/**
  * Pure, testable single-shot gating coordinator around IServ's native submit action.
  * Guarantees:
  * - No submit without explicit confirmation.
  * - No submit on cancel.
  * - No submit in fixture preview mode.
  * - No submit for disabled profiles or blank runtime values.
- * - At most one submission while in flight / once confirmed.
+ * - A confirmation is strictly single-use and bound to exact profile, copies, and context epoch.
+ * - At most one submission while in flight.
  */
 class PrintSubmitGate {
     var submitInFlight: Boolean = false
@@ -18,16 +29,80 @@ class PrintSubmitGate {
     var submitCount: Int = 0
         private set
 
+    private var pendingConfirmation: SubmitConfirmationToken? = null
+    private var currentContextEpoch: Long = 0L
+
+    fun advanceContextEpoch(): Long {
+        currentContextEpoch++
+        pendingConfirmation = null
+        return currentContextEpoch
+    }
+
+    fun getCurrentEpoch(): Long = currentContextEpoch
+
+    fun prepareConfirmation(
+        profile: IservPrintProfile?,
+        copies: Int,
+        isFixturePreview: Boolean
+    ): SubmitConfirmationToken? {
+        if (isFixturePreview) {
+            pendingConfirmation = null
+            return null
+        }
+        if (profile == null || profile.isDisabled || profile.runtimeValue.isBlank()) {
+            pendingConfirmation = null
+            return null
+        }
+        val token = SubmitConfirmationToken(
+            runtimeValue = profile.runtimeValue,
+            copies = copies,
+            contextEpoch = currentContextEpoch
+        )
+        pendingConfirmation = token
+        return token
+    }
+
+    fun cancelConfirmation() {
+        pendingConfirmation = null
+    }
+
     fun requestSubmit(
         confirmed: Boolean,
         isFixturePreview: Boolean,
         profile: IservPrintProfile?,
+        copies: Int = 1,
+        token: SubmitConfirmationToken? = null,
         onExecute: () -> Unit
     ): Boolean {
-        if (!confirmed) return false
-        if (isFixturePreview) return false
-        if (profile == null || profile.isDisabled || profile.runtimeValue.isBlank()) return false
+        if (!confirmed) {
+            pendingConfirmation = null
+            return false
+        }
+        if (isFixturePreview) {
+            pendingConfirmation = null
+            return false
+        }
+        if (profile == null || profile.isDisabled || profile.runtimeValue.isBlank()) {
+            pendingConfirmation = null
+            return false
+        }
         if (submitInFlight) return false
+
+        // If a token flow is active, enforce exact single-use match
+        if (token != null) {
+            val pending = pendingConfirmation ?: return false
+            if (pending != token) return false
+            if (token.runtimeValue != profile.runtimeValue ||
+                token.copies != copies ||
+                token.contextEpoch != currentContextEpoch
+            ) {
+                pendingConfirmation = null
+                return false
+            }
+        }
+
+        // Consume confirmation immediately so it can never be reused
+        pendingConfirmation = null
         submitInFlight = true
         submitCount++
         onExecute()

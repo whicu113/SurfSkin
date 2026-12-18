@@ -142,12 +142,19 @@ object IservPrintExtractor {
         })();
     """.trimIndent()
 
+    private const val PRINT_CONTEXT_GUARD_JS =
+        "if (window.top !== window.self) return false; " +
+            "var __href = (window.location && window.location.href) ? window.location.href : ''; " +
+            "if (__href.indexOf('/iserv/job/') === -1) return false; " +
+            "if (!document.querySelector('table.printerchoice') || !document.querySelector('form[name=\"print\"], .print-job form')) return false;"
+
     /**
      * Triggers IServ's own `#print_actions_allprinters` button click (which calls `o()`).
      * Never writes a replacement `o()` function and never removes `disabled` states.
      */
     fun buildClickAllPrintersScript(): String = """
         (function() {
+            $PRINT_CONTEXT_GUARD_JS
             var btn = document.getElementById('print_actions_allprinters');
             if (!btn || btn.disabled) return false;
             btn.click();
@@ -163,6 +170,7 @@ object IservPrintExtractor {
         val escaped = escapeJsString(runtimeValue)
         return """
             (function() {
+                $PRINT_CONTEXT_GUARD_JS
                 var targetValue = "$escaped";
                 var radios = document.querySelectorAll('input[type="radio"][name="print[printerchoice]"]');
                 var matched = false;
@@ -189,6 +197,7 @@ object IservPrintExtractor {
      */
     fun buildSetCopiesScript(copies: Int): String = """
         (function() {
+            $PRINT_CONTEXT_GUARD_JS
             var el = document.getElementById('print_copies');
             if (!el || el.disabled) return false;
             var mn = parseInt(el.getAttribute('min'), 10);
@@ -212,6 +221,7 @@ object IservPrintExtractor {
      */
     fun buildClickNativePrintSubmitScript(): String = """
         (function() {
+            $PRINT_CONTEXT_GUARD_JS
             var btn = document.getElementById('print_actions_print');
             if (!btn || btn.disabled) return false;
             btn.click();
