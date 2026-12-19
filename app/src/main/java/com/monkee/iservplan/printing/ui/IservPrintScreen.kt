@@ -23,11 +23,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import com.monkee.iservplan.printing.core.PrintConfirmationFormatter
 import com.monkee.iservplan.printing.core.PrinterProfileFamilyGrouper
 import com.monkee.iservplan.printing.ipp.IppClient
 import com.monkee.iservplan.printing.ipp.IppQueryOutcome
 import com.monkee.iservplan.printing.iserv.*
-import com.monkee.iservplan.printing.security.InMemoryTofuPinStore
+import com.monkee.iservplan.printing.security.SharedPreferencesTofuPinStore
 import com.monkee.iservplan.ui.components.AppStateCard
 import com.monkee.iservplan.ui.theme.AppRadius
 import com.monkee.iservplan.ui.theme.AppSpacing
@@ -48,6 +49,7 @@ fun IservPrintScreen(
     session: IservPrintSession,
     currentWebUrl: String = "",
     onOpenIservWeb: () -> Unit,
+    onOpenIservFiles: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -66,16 +68,22 @@ fun IservPrintScreen(
     var confirmToken by remember { mutableStateOf<SubmitConfirmationToken?>(null) }
     val submitGate = remember { PrintSubmitGate() }
     var showDebugPanel by remember { mutableStateOf(false) }
+    var isRefreshing by remember { mutableStateOf(false) }
+    var refreshError by remember { mutableStateOf<String?>(null) }
     var userConfirmedGroups by remember { mutableStateOf<Map<String, Set<String>>>(emptyMap()) }
 
-    // Manual ephemeral IPP state (never persisted across sessions, never auto-queried)
-    val pinStore = remember { InMemoryTofuPinStore() }
-    val ippClient = remember { IppClient(pinStore = pinStore) }
+    // Manual IPP URIs/outcomes stay ephemeral; TOFU pins persist per printer host:port
+    // so a later certificate change is detected across sessions.
+    val pinStore = remember(context) { SharedPreferencesTofuPinStore(context) }
+    val ippClient = remember(pinStore) { IppClient(pinStore = pinStore) }
     var manualIppUris by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var ippOutcomes by remember { mutableStateOf<Map<String, IppQueryOutcome>>(emptyMap()) }
     var queryingGroupKey by remember { mutableStateOf<String?>(null) }
 
     fun refreshFromWebView() {
+        if (isRefreshing) return
+        isRefreshing = true
+        refreshError = null
         session.readPageState { next ->
             submitGate.advanceContextEpoch()
             confirmProfile = null
@@ -84,6 +92,14 @@ fun IservPrintScreen(
             copies = next.copiesValue
             val preselected = next.profiles.firstOrNull { it.isSelected }?.runtimeValue
             selectedRuntimeValue = preselected
+            refreshError = when {
+                next.extractionError.isNullOrBlank() -> null
+                next.extractionError.contains("WebView", ignoreCase = true) ->
+                    "Die IServ-Seite ist noch nicht bereit. Bitte versuche es erneut."
+                else ->
+                    "Der Druckauftrag konnte nicht gelesen werden. Bitte prüfe die IServ-Seite und versuche es erneut."
+            }
+            isRefreshing = false
         }
     }
 
@@ -164,10 +180,16 @@ fun IservPrintScreen(
         try {
             val json = context.assets.open("iserv_print/profiles.json").bufferedReader().use { it.readText() }
             val preview = IservPrintParser.parseProfilesFixtureJson(json)
+            submitGate.advanceContextEpoch()
+            confirmProfile = null
+            confirmToken = null
+            ippOutcomes = emptyMap()
             pageState = preview
             copies = preview.copiesValue
             selectedRuntimeValue = null
             activeGroupKey = null
+            refreshError = null
+            isRefreshing = false
             Toast.makeText(context, "DEMO – lokale Testdaten geladen", Toast.LENGTH_SHORT).show()
         } catch (e: Exception) {
             Toast.makeText(context, "Fixture-Asset konnte nicht geladen werden", Toast.LENGTH_SHORT).show()
@@ -190,13 +212,18 @@ fun IservPrintScreen(
 
     // Confirmation dialog (mandatory before triggering IServ's native submit button)
     confirmProfile?.let { profile ->
+        val confirmGroupKey = activeGroupKey
+        val certificateStatus = PrintConfirmationFormatter.certificateStatus(
+            manualIppUri = confirmGroupKey?.let { manualIppUris[it] }.orEmpty(),
+            outcome = confirmGroupKey?.let { ippOutcomes[it] }
+        )
         PrintConfirmDialog(
             profile = profile,
             copies = copies,
             pageCount = pageState.pageCount,
-            dataUnknownFlag = pageState.dataUnknownFlag,
             costText = pageState.costText,
             externalIpWarning = pageState.externalIpWarning,
+            certificateStatus = certificateStatus,
             isFixturePreview = pageState.isFixturePreview,
             onConfirmSend = {
                 val token = confirmToken
@@ -344,13 +371,23 @@ fun IservPrintScreen(
             ) {
                 AppStateCard(
                     icon = Icons.Rounded.Print,
-                    title = "Kein aktiver IServ-Druckauftrag",
-                    subtitle = "Öffne zunächst ein Dokument über den regulären IServ-Druckweg.",
-                    actionLabel = "IServ öffnen",
-                    onAction = onOpenIservWeb,
+                    title = "Kein Dokument zum Drucken",
+                    subtitle = "Öffne in IServ ein Dokument und starte dort den Druckvorgang.",
+                    actionLabel = "Dokument in IServ öffnen",
+                    onAction = onOpenIservFiles,
                     secondaryActionLabel = "Erneut prüfen",
-                    onSecondaryAction = { refreshFromWebView() }
+                    onSecondaryAction = { refreshFromWebView() },
+                    secondaryActionLoading = isRefreshing
                 )
+
+                if (!refreshError.isNullOrBlank()) {
+                    Text(
+                        text = refreshError.orEmpty(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(horizontal = AppSpacing.lg)
+                    )
+                }
 
                 if (isDebugBuild && showDebugPanel) {
                     IservPrintDebugPanel(
@@ -436,9 +473,10 @@ fun IservPrintScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    val pagesLabel = pageState.pageCount?.let { "$it Seiten" } ?: "Seitenzahl unbekannt"
+                    val pagesLabel = PrintConfirmationFormatter.pagesLabel(pageState.pageCount)
+                    val costLabel = PrintConfirmationFormatter.costLabel(pageState.costText)
                     Text(
-                        text = "$pagesLabel · ${pageState.costText}",
+                        text = "$pagesLabel · $costLabel",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

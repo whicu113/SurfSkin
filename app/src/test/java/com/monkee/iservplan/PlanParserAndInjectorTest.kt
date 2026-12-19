@@ -550,17 +550,27 @@ class PlanParserAndInjectorTest {
     }
 
     @Test
-    fun `buildFilterScript includes early print page and printerchoice table guards while preserving isp-hide`() {
+    fun `buildFilterScript scopes timetable filtering to timetable pages and cleans other pages`() {
         val script = JsInjector.buildFilterScript(
             courses = listOf("ph", "E1", "M3"),
             darkMode = false,
             hideNav = true
         )
 
-        // Early page guard in STATE.runAll before injectStyles / DOM filtering
+        // Timetable filtering only runs on timetable pages; login, print and Files are cleaned.
         assertTrue(script.contains("function isPrintPage(doc)"))
-        assertTrue(script.contains("if (isLoginPage(document) || isPrintPage(document))"))
-        assertTrue(script.contains("if (isPrintPage(document)) unmarkAll(document);"))
+        assertTrue(script.contains("function isTimetablePagePath()"))
+        assertTrue(script.contains("path === '/iserv/timetable'"))
+        assertTrue(script.contains("path === '/iserv/dsa-timetable/timetable'"))
+        assertFalse(script.contains("path.indexOf('/plan')"))
+        assertTrue(script.contains("if (isLoginPage(document) || isPrintPage(document) || !isPlanPage)"))
+        assertTrue(script.contains("function saveInlineDisplay(el)"))
+        assertTrue(script.contains("function restoreInlineDisplay(el)"))
+        assertTrue(script.contains("data-isp-orig-display-priority"))
+        assertTrue(script.contains("cleanupTimetableUi();"))
+        assertTrue(script.contains("oldBanner.remove()"))
+        assertTrue(script.contains("classList.remove('isp-has-banner')"))
+        assertTrue(script.contains("unmarkAll(docsToClean[i])"))
 
         // Secondary table guard before MODE 2 substitution-list filtering
         assertTrue(script.contains("table.classList.contains('printerchoice')"))
@@ -603,5 +613,17 @@ class PlanParserAndInjectorTest {
         assertEquals("PROFILE_01", profiles.getJSONObject(0).getString("placeholder"))
         assertEquals("PROFILE_24", profiles.getJSONObject(23).getString("placeholder"))
         assertFalse(root.getJSONObject("metadata").getBoolean("costAndCreditPresentInDom"))
+    }
+
+    @Test
+    fun `buildSmartNavigateToFilesScript uses the real iserv files link instead of a guessed url`() {
+        val script = JsInjector.buildSmartNavigateToFilesScript()
+
+        assertTrue(script.contains("already_on_files"))
+        assertTrue(script.contains("li.menu-item-file a[href*=\"/iserv/file/\"]"))
+        assertTrue(script.contains("a[href*=\"/iserv/file/-/Files\"]"))
+        assertTrue(script.contains("dateien"))
+        assertTrue(script.contains("return 'not_found'"))
+        assertFalse(script.contains("loadUrl"))
     }
 }

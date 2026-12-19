@@ -71,6 +71,25 @@ class IservPrintParserTest {
     }
 
     @Test
+    fun `parseExtractorJson ignores profiles without a runtime value and clamps incomplete metadata`() {
+        val innerJson = """{"isPrintPageDetected":true,"hasPrinterChoiceTable":true,"copiesMin":2,"copiesMax":5,"copiesValue":99,"rooms":["Lehrerzimmer"],"profiles":[{"runtimeValue":"","order":1,"room":"Lehrerzimmer","label":"Ohne Radio"},{"runtimeValue":"  PROFILE_08  ","order":2,"room":"Lehrerzimmer","label":"Canon-LZ-rechts-A3","isDisabled":true,"isHiddenByIserv":true,"hasIspHide":true}]}"""
+
+        val state = IservPrintParser.parseExtractorJson(innerJson)
+
+        assertTrue(state.hasValidPrintContext)
+        assertEquals(1, state.profiles.size)
+        val profile = state.profiles.first()
+        assertEquals("PROFILE_08", profile.runtimeValue)
+        assertTrue(profile.isDisabled)
+        assertTrue(profile.isHiddenByIserv)
+        assertTrue(profile.hasIspHide)
+        assertEquals(2, state.copiesMin)
+        assertEquals(5, state.copiesMax)
+        assertEquals(5, state.copiesValue)
+        assertEquals(PrintJob.COST_UNKNOWN_LABEL, state.costText)
+    }
+
+    @Test
     fun `extractor scripts never read cookies, CSRF token, or document filename`() {
         val readScript = IservPrintExtractor.buildReadOnlyExtractScript()
         val selectScript = IservPrintExtractor.buildSelectProfileScript("PROFILE_08")

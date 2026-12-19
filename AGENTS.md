@@ -9,9 +9,9 @@ This file documents the architecture, implemented features, critical constraints
 - **Purpose:** Android app (`com.monkee.iservplan`) acting as a personalized timetable viewer, smart school alarm, break reminder, and optional Wikipedia feed around a school's IServ portal.
 - **Language & UI:** Kotlin, Jetpack Compose (BOM `2024.09.03`, Material 3, `material-icons-extended`), `minSdk = 26`, `compileSdk = 35`, `targetSdk = 35`.
 - **Key Dependencies (`app/build.gradle.kts`):** `androidx.webkit:webkit:1.12.0`, `androidx.work:work-runtime-ktx:2.9.1`, `junit:junit:4.13.2`, `org.json:json:20240303`. No image-loading library (feed thumbnails use `HttpURLConnection` + `LruCache`).
-- **Git Branches:**
-  - `main` (`370909b`): Core IServ filtering, UI design system, `Mein Plan`, start-time resolution, smart school alarm, 22:00 evening confirmation, break reminders, Settings + separate Debug menu, background `WorkManager` sync.
-  - `feat/doomscroll-feed` (`869b21c`, current): Branched from `main` to add the 3rd tab (`Feed` / Wikipedia doomscroll) without modifying `main` yet.
+- **Git Branches (current workspace, 19.12.2026):**
+  - **Checked-out branch:** `freebuff/next-task-for-github-repo` at `d3eafe6` (`Docs: Printing project handoff`). This clone has **no Git remote** and **no local or remote `feat/printing` ref**. The branch contains the previous printing commits and the Tagesband/friend-profile commits (`9a6f3e9`, `bca8721`). All fixes from 19.12.2026 are uncommitted working-tree changes. Integration into a `feat/printing` branch has not been done.
+  - **Base commit:** `6151946` (`refs/freebuff/landing/.../base`). `main` is not checked out in this clone and was not modified.
 
 ---
 
@@ -50,7 +50,8 @@ app/src/main/
 
 ### A. IServ DOM Filtering & Strict CSP (`JsInjector.kt`)
 - **Strict CSP:** The IServ portal sends `Content-Security-Policy: default-src 'self' 'unsafe-eval'` on authenticated pages. Inline `<style>` tags (`document.createElement('style')`) are **blocked** by Chromium.
-  - **Solution in place:** Always inject CSS via `doc.adoptedStyleSheets` (`new CSSStyleSheet()`) and hide/show nodes directly via `el.style.setProperty('display', 'none', 'important')` (`markHidden`) / `removeProperty('display')` (`markVisibleMatch`). **Never** revert to `<style>` injection.
+  - **Solution in place:** Always inject CSS via `doc.adoptedStyleSheets` (`new CSSStyleSheet()`). Timetable hiding uses the SurfSkin class `.isp-hide`; inline `display` is only overridden when the element already has an inline `display` with `!important`, and the original inline value and priority are saved in `data-isp-orig-display` / `data-isp-orig-display-priority` with a `data-isp-display-saved` marker. Cleanup restores those values and removes the markers/classes without touching unaffected IServ elements. **Never** revert to `<style>` injection.
+- **Page-scoped timetable filtering:** Timetable filtering runs only on explicit IServ routes: `/iserv/timetable`, `/iserv/dsa-timetable/timetable`, `/iserv/plan`, `/iserv/vertretungsplan`, `/iserv/stundenplan` (exact path match, trailing slash ignored). Login, print, Files and all other pages run cleanup. Never use substring matching for `/plan` or `/timetable`.
 - **Kotlin Raw String Escaping:** `JsInjector.kt` embeds JS inside Kotlin `"""..."""`. Any literal JS `$` (regex anchors, `$1`, etc.) **must** be written as `${'$'}` or Kotlin will interpolate/fail compilation.
 - **Case-Strict Course Matching (`checkSubjectMatch`):**
   - On the target school's timetable, **UPPERCASE** = Leistungsfach (`E1`, `M3`, `PH`, `EK`) and **lowercase** = Basisfach (`e 1`, `ph`, `d3`, `s3`, `mu2`). Never make subject matching case-insensitive!
@@ -93,15 +94,19 @@ app/src/main/
 
 ## 4. Verification Status
 
-### Confirmed Working (Verified After Final Edits)
-1. **Unit Tests (`.\gradlew.bat testDebugUnitTest`):** `11/11` passing (`0` failures, `0` skipped) in `PlanParserAndInjectorTest.kt`, covering JS script escaping, JSON parsing, autocomplete ranking, `resolvePeriodTime`, `summarizeDayStart`, `buildAvailableDays`/`resolvePreferredDay`, `calculateNextWakeAlarm`, `calculateNextEveningCheckEpochMillis`, and `calculateNextBreakNotification`.
-2. **Android Build & APK Install (`.\gradlew.bat installDebug`):** Clean Kotlin compile (`0` errors, `0` warnings) and installed on `A142` (Android API 35).
-3. **Live Device UI (`adb` + `uiautomator dump` on `A142`):**
-   - Verified 3-tab bar (`Plan (32)`, `IServ`, `Feed`) renders without text clipping.
-   - Verified `Mein Plan` renders real lessons with `Schulbeginn`, start/end times (`07:55 bis 08:40`, etc.), and cancellation badges.
-   - Verified `SettingsSheet` renders `WECKER & ERINNERUNGEN` and `Developer Options` (with `FEED & REDDIT MEMES`, subreddit chips/input, `LIVE-DIAGNOSE`, and `TEST-AUSLÖSER`).
-   - Verified `Feed` tab loads Wikipedia-only by default, and loads interleaved Wikipedia + Reddit memes (`wholesomememes`, `memes`, and custom `programmerhumor` via `meme-api.com` fallback) when enabled in Developer Options.
-4. **Headless Chromium CSP/DOM Suite (`test_iserv_dom.mjs` in conversation scratch):** Verified `adoptedStyleSheets`, case separation (`E1` vs `e 1`, `ph` vs `PH`), teacher disambiguation (`s3 (Mr)` vs `s3 (Hr)`), and 3-column `Stunde | Beginn | Ende` rowspan extraction (`exit 0`, last run before `DoomscrollFeed.kt` addition; `JsInjector.kt` was not modified afterwards).
+### Confirmed Working (Verified After Final Edits, 19.12.2026)
+1. **Unit Tests (`.\gradlew.bat testDebugUnitTest --console=plain`, Windows Git Bash via `cmd //c`, JDK from Android Studio JBR, Android SDK 35, working tree on `freebuff/next-task-for-github-repo`):** `189/189` passing (`0` failures, `0` errors, `0` skipped) across 30 test classes. This includes the existing parser/alarm/break, case/trade, history/recap and Tagesband tests plus the printing suites (`MainChromePolicyTest`, `IservPrintParserTest`, `PrintSubmitGateTest`, `PrinterCapabilityDisplayPolicyTest`, `PrinterProfileFamilyGrouperTest`, `IppClientAndPolicyTest`, `IppCodecAndCapabilitiesTest`, `PrintDisplayFormatterTest`, `PrintDiagnosticFormatterTest`, `PrintConfirmationFormatterTest`), `IservWebPagePolicyTest`, and `JsInjectorScriptBehaviorTest` (runs the generated JS visibility and route helpers in Node.js).
+2. **Android Debug Build (`.\gradlew.bat assembleDebug --console=plain`, 19.12.2026):** `BUILD SUCCESSFUL` (`app-debug.apk`, 22,862,669 bytes, ca. 22 MB); no compile errors. `adb install -r` on the connected `A142` succeeded and kept app data and the authenticated IServ session.
+3. **Live Device UI (`adb` + `uiautomator dump` + read-only CDP DOM on `A142`, final APK):**
+   - Verified 3-tab bar (`Plan (32)`, `IServ`, `Feed`) and Tagesband `Mein Plan`: lessons, start/end times, cancellation badges and day switching (`Montag` → `Dienstag`) work.
+   - Verified `Freunde & Profile` sheet lists `Ich`, existing friend profiles and `Freund hinzufügen`.
+   - Verified printing flow: **Mehr → Drucken** shows the exact empty state `Kein Dokument zum Drucken` / `Öffne in IServ ein Dokument und starte dort den Druckvorgang.` / `Dokument in IServ öffnen`; the button opens `/iserv/file/-/Files` directly.
+   - Verified Files page header `Dateien` + `IServ` subtitle, no timetable course strip and no SurfSkin banner; DOM `table#files` has 14 rows, all visible, `ispHideCount=0`, `savedDisplayCount=0`, `bannerPresent=false`.
+   - Verified timetable route `/iserv/dsa-timetable/timetable` renders `Mein Stundenplan`, course strip and filter icon; the timetable banner/filter remain active only on that route. The page showed IServ's school restriction message for that route (`Der Stundenplan wurde von der Schule derzeit nicht für Eltern und Schüler freigegeben.`).
+   - Verified printing overview/detail fixture flow: search, `Einzelner Drucker` / `Drucker-Gruppe (ungeprüft)` labels, selected-printer summary, copies 1 → 3, collapsed/expanded `Technische Details`, and single-line `Demo deaktiviert`; debug-only `data-unknown` appears only inside expanded diagnostics.
+   - Verified Android Back: printer detail → overview, print overview → native Tagesband, WebView timetable → native app.
+   - Verified app process logcat: no `FATAL EXCEPTION`, app `AndroidRuntime` crash, `Exception`, `PrintSubmit` or `Print-Job` entries.
+4. **JS/CSP Behavior Tests:** `JsInjectorScriptBehaviorTest` runs the generated JS in Node.js and verified original `display:none` / `flex` / `block`, missing inline display, `!important` priority save/restore, repeated hide/cleanup, match restore, `unmarkAll`, dynamically added elements and legacy unsaved markers. Earlier headless Chromium CSP/DOM testing covered `adoptedStyleSheets`, case separation and rowspan extraction; the current `JsInjector.kt` safety changes are covered by the JVM and Node-backed tests above.
 
 ### Not Yet End-to-End Verified (Needs Real-World / Manual Testing)
 1. **Overnight / Doze Real-Time Execution on Device:**
@@ -110,8 +115,15 @@ app/src/main/
    - `BreakReminder` real-time 5-minute `setTimeoutAfter` + `ACTION_BREAK_EXPIRE` auto-dismissal on lockscreen has only been unit-tested (`calculateNextBreakNotification`), not waited out in real time on device.
 2. **Doomscroll Offline / Error UI Live Check:**
    - Offline error `AppStateCard` and retry footer in `DoomscrollFeed.kt` were audited in code, not tested live on `A142` in Airplane Mode.
-3. **Branch Merge:**
-   - `feat/doomscroll-feed` has **not** yet been merged into `main`.
+3. **Printing module live verification (working tree):**
+   - **No real print job and no IServ form submission was ever tested or triggered.**
+   - Live DOM verification against an open `/iserv/job/...` print preparation page has **not** been done. The A142 pass verified the Files page, empty print state, fixture preview overview/detail and timetable route only.
+   - The print confirmation dialog was **not opened** on the A142 because device testing must not open or submit it. Its layout and gate wiring are covered by source review and JVM tests only.
+   - The `Prüfe …` refresh label is implemented and covered by code/tests, but refresh completed too fast to reliably capture the exact label on the device; the disabled/transitional state was observed and returned to normal.
+   - A transient `net::ERR_NAME_NOT_RESOLVED` can occur on the first WebView load after a cold start; retrying works. No app crash was logged.
+   - Manual read-only verification steps are in `docs/PRINTING_HANDOFF.md` section E. Never click `#print_actions_print` or "Druckauftrag senden".
+4. **Branch integration:**
+   - All 19.12.2026 fixes remain uncommitted on `freebuff/next-task-for-github-repo`. No `feat/printing` ref exists in this clone; integration/commit requires explicit authorization.
 
 ---
 
@@ -133,3 +145,17 @@ app/src/main/
 ## 6. Implemented Case Opening, Inventory, Collection, QR Trading & Backup System
 - See [docs/CASE_SYSTEM.md](docs/CASE_SYSTEM.md) for the complete architecture, Schema 1–4 migrations (`filesDir/surfskin_case_v1.json` + `.bak` + `filesDir/locker_backups/`), `SECURE` (4-scan) and `QUICK` (2-scan) QR trading protocols, backup/restore merge rules, and honest security limitations.
 - See [docs/CASE_SYSTEM_PLAN.md](docs/CASE_SYSTEM_PLAN.md) for the original phased integration plan (`feat/case-system`).
+
+---
+
+## 7. Printing Module (working tree on `freebuff/next-task-for-github-repo`; `feat/printing` integration pending)
+
+- **Entry point:** **Mehr → Drucken** in `MainScreen.kt` (`VIEW_MODE_PRINT = 5`). In print mode `MainChromePolicy` hides the outer `TopAppBar`, the mode switch bar and the bottom `TagesbandBottomTabBar`. System Back in print mode returns to `VIEW_MODE_NATIVE`; `PrinterProfileDetailScreen` handles Back to return to the printer overview.
+- **IServ integration (`printing/iserv/`):**
+  - Uses only the existing authenticated `WebView` via `IservPrintWebBridge`/`IservPrintSession`. No second WebView, no `CookieManager` reads, no passwords, no own login, no HTTP POST construction.
+  - `IservPrintExtractor` read script extracts profiles/rooms/copies/page metadata from `/iserv/job/...` without reading `document.cookie`, `#print__token`, `#jobname` or usernames. Mutating scripts guard `window.top === window.self`, `/iserv/job/`, `table.printerchoice` and the IServ print form.
+  - `IservPrintParser` parses live JSON and anonymized fixtures; profiles with blank `runtimeValue` are skipped. `costText` is always `PrintJob.COST_UNKNOWN_LABEL` unless cost data is proven.
+  - `PrintSubmitGate` requires an explicit, single-use `SubmitConfirmationToken` created by `prepareConfirmation(profile, copies, isFixturePreview)`; rejects missing/cancelled/stale/duplicate/in-flight tokens, fixture mode, disabled/blank profiles and `copies < 1`. The UI only opens `PrintConfirmDialog` when a token exists, and only the explicit confirm action calls `triggerNativePrintSubmit`.
+- **Grouping & capabilities (`printing/core/`):** `ProfileLabelHints` extracts known suffix hints; `PrinterProfileFamilyGrouper` groups only inside the same room with variant evidence and keeps ambiguous duplicates (`Oki AirPrint`) separate. `CapabilitiesEngine` maps IPP attributes to SUPPORTED/NOT_REPORTED/UNKNOWN; `PrinterCapabilityDisplayPolicy` labels the origin of every row and never turns missing data into "unsupported".
+- **Read-only IPP (`printing/ipp/`, `printing/security/`):** `IppClient` only encodes `Get-Printer-Attributes`; `IppAddressPolicy` allows only private/link-local targets; `IppTransport` has byte limits and no redirects. Self-signed certs use connection-scoped TOFU pinning; pins persist in `SharedPreferencesTofuPinStore` (`surfskin_printing_tofu_pins`). The detail UI displays host, subject and SHA-256 fingerprint before confirmation and shows expected/actual fingerprints on mismatch. Manual IPP URIs/results are session-only.
+- **Safety invariant:** never click `#print_actions_print`, never submit a print form, never send an IPP Print-Job, never test with real printers or school accounts. Tests use JVM fakes/fixtures only. See [docs/PRINTING_HANDOFF.md](docs/PRINTING_HANDOFF.md) and [docs/PRINTING_PLAN.md](docs/PRINTING_PLAN.md).

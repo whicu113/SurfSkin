@@ -133,6 +133,7 @@ fun MainScreen(
     var isLoading by remember { mutableStateOf(true) }
     var loadErrorMessage by remember { mutableStateOf<String?>(null) }
     var currentUrl by remember { mutableStateOf("") }
+    var currentPageTitle by remember { mutableStateOf("") }
     var canGoBack by remember { mutableStateOf(false) }
     var hasAutoNavigated by remember { mutableStateOf(false) }
     var autoNavPending by remember { mutableStateOf(false) }
@@ -348,7 +349,22 @@ fun MainScreen(
     }
 
     val isAuthPage = currentUrl.contains("/login") || currentUrl.contains("/auth/auth")
+    val isTimetableWebPage = !isAuthPage && IservWebPagePolicy.isTimetableUrl(currentUrl)
     val showingNativePlan = !originalIservMode && viewMode == VIEW_MODE_NATIVE && !isAuthPage
+    val isPrintMode = viewMode == VIEW_MODE_PRINT
+    val openIservFiles: () -> Unit = {
+        viewMode = VIEW_MODE_WEB
+        webView?.evaluateJavascript(JsInjector.buildSmartNavigateToFilesScript()) { res ->
+            Log.d(TAG, "FilesNav result: ${res.orEmpty()}")
+            val navigated = res?.contains("navigated:") == true ||
+                res?.contains("already_on_files") == true ||
+                res?.contains("clicked:") == true
+            if (!navigated && res?.contains("login") != true) {
+                webView?.loadUrl("$baseUrl/iserv/file/-/Files")
+            }
+        }
+        Unit
+    }
 
     BackHandler(enabled = originalIservMode && canGoBack) {
         webView?.goBack()
@@ -359,7 +375,8 @@ fun MainScreen(
             viewMode == VIEW_MODE_WEB ||
                 viewMode == VIEW_MODE_FEED ||
                 viewMode == VIEW_MODE_INVENTORY ||
-                viewMode == VIEW_MODE_COLLECTION
+                viewMode == VIEW_MODE_COLLECTION ||
+                viewMode == VIEW_MODE_PRINT
             )
     ) {
         if (viewMode == VIEW_MODE_WEB && canGoBack) {
@@ -373,7 +390,7 @@ fun MainScreen(
         containerColor = if (showingNativePlan) TagesbandTheme.colors.background else MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         bottomBar = {
-            if (!originalIservMode && !isAuthPage) {
+            if (MainChromePolicy.showBottomTabBar(originalIservMode, isAuthPage, isPrintMode)) {
                 val activeBottomTab = when {
                     showFriendsSheet -> TagesbandTab.FRIENDS
                     showMoreSheet || viewMode != VIEW_MODE_NATIVE -> TagesbandTab.MORE
@@ -409,16 +426,30 @@ fun MainScreen(
             }
         },
         topBar = {
-            if (!originalIservMode && !showingNativePlan) {
+            if (MainChromePolicy.showTopAppBar(originalIservMode, showingNativePlan, isPrintMode)) {
                 TopAppBar(
                 title = {
+                    val showWebPageHeader = viewMode == VIEW_MODE_WEB && !isTimetableWebPage
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            text = "Mein Stundenplan",
+                            text = if (showWebPageHeader) {
+                                IservWebPagePolicy.webPageTitle(currentPageTitle, currentUrl)
+                            } else {
+                                "Mein Stundenplan"
+                            },
                             style = MaterialTheme.typography.titleLarge,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
+                        if (showWebPageHeader) {
+                            Text(
+                                text = "IServ",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        } else {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(AppSpacing.xs)
@@ -471,6 +502,7 @@ fun MainScreen(
                                 }
                             }
                         }
+                        }
                     }
                 },
                 navigationIcon = {
@@ -492,7 +524,7 @@ fun MainScreen(
                     }
                 },
                 actions = {
-                    if (viewMode != VIEW_MODE_FEED) {
+                    if (viewMode != VIEW_MODE_FEED && (viewMode != VIEW_MODE_WEB || isTimetableWebPage)) {
                         IconButton(onClick = { triggerFilter(true) }) {
                             Icon(
                                 imageVector = Icons.Rounded.FilterAlt,
@@ -535,8 +567,8 @@ fun MainScreen(
                 .padding(padding)
                 .let { if (originalIservMode) it.statusBarsPadding().navigationBarsPadding() else it }
         ) {
-            // ── Active Courses Strip (shown only in IServ WebView mode) ──
-            if (!originalIservMode && viewMode == VIEW_MODE_WEB) {
+            // ── Active Courses Strip (shown only on IServ timetable pages) ──
+            if (!originalIservMode && viewMode == VIEW_MODE_WEB && isTimetableWebPage) {
                 Surface(
                     color = MaterialTheme.colorScheme.surface,
                     modifier = Modifier.fillMaxWidth()
@@ -615,7 +647,7 @@ fun MainScreen(
             }
 
             // ── Mode Switch Bar (only shown on non-Plan views) ──
-            if (!originalIservMode && !isAuthPage && !showingNativePlan) {
+            if (MainChromePolicy.showModeSwitchBar(originalIservMode, isAuthPage, showingNativePlan, isPrintMode)) {
                 Surface(
                     color = MaterialTheme.colorScheme.surface,
                     modifier = Modifier.fillMaxWidth()
@@ -839,6 +871,13 @@ fun MainScreen(
                             }, "AndroidBridge")
 
                             webChromeClient = object : WebChromeClient() {
+                                override fun onReceivedTitle(view: WebView, title: String?) {
+                                    super.onReceivedTitle(view, title)
+                                    if (!title.isNullOrBlank()) {
+                                        currentPageTitle = title
+                                    }
+                                }
+
                                 override fun onConsoleMessage(msg: ConsoleMessage): Boolean {
                                     if (msg.messageLevel() == ConsoleMessage.MessageLevel.ERROR) {
                                         Log.e(TAG, "WebConsole: ${msg.message()} (${msg.lineNumber()})")
@@ -853,6 +892,7 @@ fun MainScreen(
                                     isLoading = true
                                     loadErrorMessage = null
                                     currentUrl = url
+                                    currentPageTitle = ""
                                 }
 
                                 override fun onPageFinished(view: WebView, url: String) {
@@ -979,6 +1019,7 @@ fun MainScreen(
                         session = printSession,
                         currentWebUrl = currentUrl,
                         onOpenIservWeb = { viewMode = VIEW_MODE_WEB },
+                        onOpenIservFiles = openIservFiles,
                         onClose = { viewMode = VIEW_MODE_NATIVE },
                         modifier = Modifier
                             .fillMaxSize()

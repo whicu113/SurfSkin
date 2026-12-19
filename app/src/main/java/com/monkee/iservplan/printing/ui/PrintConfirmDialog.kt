@@ -8,6 +8,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.monkee.iservplan.printing.core.PrintConfirmationFormatter
 import com.monkee.iservplan.printing.iserv.IservPrintProfile
 import com.monkee.iservplan.ui.theme.AppSpacing
 
@@ -20,9 +22,9 @@ fun PrintConfirmDialog(
     profile: IservPrintProfile,
     copies: Int,
     pageCount: Int?,
-    dataUnknownFlag: String?,
     costText: String,
     externalIpWarning: String?,
+    certificateStatus: String?,
     isFixturePreview: Boolean,
     onConfirmSend: () -> Unit,
     onOpenNativeWebView: () -> Unit,
@@ -43,15 +45,12 @@ fun PrintConfirmDialog(
                 if (!profile.encodedOptions.isEmpty) {
                     ConfirmRow("Profilvarianten", profile.encodedOptions.asLabels().joinToString(", "))
                 }
-                val pageSummary = when {
-                    pageCount != null && dataUnknownFlag != null ->
-                        "$pageCount Seiten (Zusatzangabe data-unknown=$dataUnknownFlag)"
-                    pageCount != null -> "$pageCount Seiten"
-                    else -> "Nicht ermittelbar"
-                }
-                ConfirmRow("Seiten pro Kopie", pageSummary)
+                ConfirmRow("Seiten pro Kopie", PrintConfirmationFormatter.pagesLabel(pageCount))
                 ConfirmRow("Kopien", copies.toString())
-                ConfirmRow("Kosten", costText)
+                ConfirmRow("Kosten", PrintConfirmationFormatter.costLabel(costText))
+                if (!certificateStatus.isNullOrBlank()) {
+                    ConfirmRow("Zertifikat", certificateStatus)
+                }
 
                 if (!externalIpWarning.isNullOrBlank()) {
                     HorizontalDivider(modifier = Modifier.padding(vertical = AppSpacing.xxs))
@@ -86,6 +85,13 @@ fun PrintConfirmDialog(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
+
+                TextButton(
+                    onClick = onOpenNativeWebView,
+                    contentPadding = PaddingValues(0.dp)
+                ) {
+                    Text("IServ öffnen")
+                }
             }
         },
         confirmButton = {
@@ -97,13 +103,8 @@ fun PrintConfirmDialog(
             }
         },
         dismissButton = {
-            Row(horizontalArrangement = Arrangement.spacedBy(AppSpacing.xs)) {
-                TextButton(onClick = onOpenNativeWebView) {
-                    Text("IServ öffnen")
-                }
-                TextButton(onClick = onDismiss) {
-                    Text("Abbrechen")
-                }
+            TextButton(onClick = onDismiss) {
+                Text("Abbrechen")
             }
         }
     )

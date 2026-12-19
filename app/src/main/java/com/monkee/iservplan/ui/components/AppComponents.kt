@@ -168,6 +168,7 @@ fun AppStateCard(
     onAction: (() -> Unit)? = null,
     secondaryActionLabel: String? = null,
     onSecondaryAction: (() -> Unit)? = null,
+    secondaryActionLoading: Boolean = false,
     isError: Boolean = false,
     modifier: Modifier = Modifier
 ) {
@@ -221,9 +222,21 @@ fun AppStateCard(
                     if (secondaryActionLabel != null && onSecondaryAction != null) {
                         OutlinedButton(
                             onClick = onSecondaryAction,
+                            enabled = !secondaryActionLoading,
                             shape = RoundedCornerShape(AppRadius.md)
                         ) {
-                            Text(secondaryActionLabel, style = MaterialTheme.typography.labelLarge)
+                            if (secondaryActionLoading) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                Spacer(modifier = Modifier.width(AppSpacing.xs))
+                            }
+                            Text(
+                                text = if (secondaryActionLoading) "Prüfe …" else secondaryActionLabel,
+                                style = MaterialTheme.typography.labelLarge
+                            )
                         }
                     }
                     Button(

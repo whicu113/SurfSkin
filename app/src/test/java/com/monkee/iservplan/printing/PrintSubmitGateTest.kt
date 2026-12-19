@@ -4,6 +4,7 @@ import com.monkee.iservplan.printing.iserv.IservPrintProfile
 import com.monkee.iservplan.printing.iserv.IservPrintSession
 import com.monkee.iservplan.printing.iserv.IservPrintWebBridge
 import com.monkee.iservplan.printing.iserv.PrintSubmitGate
+import com.monkee.iservplan.printing.iserv.SubmitConfirmationToken
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -25,31 +26,78 @@ class PrintSubmitGateTest {
         var executed = 0
 
         assertFalse(gate.requestSubmit(confirmed = false, isFixturePreview = false, profile = activeProfile) { executed++ })
+
+        // Prepared confirmation can still be cancelled before any submission
+        val token = gate.prepareConfirmation(profile = activeProfile, copies = 1, isFixturePreview = false)
+        assertNotNull(token)
+        gate.cancelConfirmation()
+        assertFalse(
+            gate.requestSubmit(
+                confirmed = true,
+                isFixturePreview = false,
+                profile = activeProfile,
+                copies = 1,
+                token = token
+            ) { executed++ }
+        )
         assertEquals(0, executed)
         assertEquals(0, gate.submitCount)
         assertFalse(gate.submitInFlight)
     }
 
     @Test
-    fun `fixture preview and disabled profile never allow submit`() {
+    fun `fixture preview, disabled profile, blank profile, invalid copies and missing token never allow submit`() {
         val gate = PrintSubmitGate()
         var executed = 0
 
-        assertFalse(gate.requestSubmit(confirmed = true, isFixturePreview = true, profile = activeProfile) { executed++ })
-        assertFalse(gate.requestSubmit(confirmed = true, isFixturePreview = false, profile = disabledProfile) { executed++ })
-        assertFalse(gate.requestSubmit(confirmed = true, isFixturePreview = false, profile = null) { executed++ })
+        assertNull(gate.prepareConfirmation(profile = activeProfile, copies = 1, isFixturePreview = true))
+        assertNull(gate.prepareConfirmation(profile = disabledProfile, copies = 1, isFixturePreview = false))
+        assertNull(gate.prepareConfirmation(profile = null, copies = 1, isFixturePreview = false))
+        assertNull(gate.prepareConfirmation(profile = activeProfile, copies = 0, isFixturePreview = false))
+
+        val forgedToken = SubmitConfirmationToken(
+            runtimeValue = activeProfile.runtimeValue,
+            copies = 1,
+            contextEpoch = gate.getCurrentEpoch()
+        )
+        assertFalse(gate.requestSubmit(true, isFixturePreview = true, profile = activeProfile, copies = 1, token = forgedToken) { executed++ })
+        assertFalse(gate.requestSubmit(true, isFixturePreview = false, profile = disabledProfile, copies = 1, token = forgedToken) { executed++ })
+        assertFalse(gate.requestSubmit(true, isFixturePreview = false, profile = null, copies = 1, token = forgedToken) { executed++ })
+        assertFalse(gate.requestSubmit(true, isFixturePreview = false, profile = activeProfile, copies = 0, token = forgedToken) { executed++ })
+
+        // A direct request without prepareConfirmation/token must not bypass the gate
+        assertFalse(gate.requestSubmit(confirmed = true, isFixturePreview = false, profile = activeProfile) { executed++ })
+
+        val prepared = gate.prepareConfirmation(activeProfile, copies = 1, isFixturePreview = false)
+        assertNotNull(prepared)
+        assertFalse(
+            gate.requestSubmit(
+                confirmed = true,
+                isFixturePreview = false,
+                profile = activeProfile,
+                copies = 1,
+                token = null
+            ) { executed++ }
+        )
         assertEquals(0, executed)
         assertEquals(0, gate.submitCount)
+        assertFalse(gate.submitInFlight)
     }
 
     @Test
     fun `single confirmation allows exactly one invocation while in flight`() {
         val gate = PrintSubmitGate()
         var executed = 0
+        val token = gate.prepareConfirmation(profile = activeProfile, copies = 1, isFixturePreview = false)
+        assertNotNull(token)
 
-        assertTrue(gate.requestSubmit(confirmed = true, isFixturePreview = false, profile = activeProfile) { executed++ })
+        assertTrue(
+            gate.requestSubmit(true, isFixturePreview = false, profile = activeProfile, copies = 1, token = token) { executed++ }
+        )
         // Immediate double tap is blocked
-        assertFalse(gate.requestSubmit(confirmed = true, isFixturePreview = false, profile = activeProfile) { executed++ })
+        assertFalse(
+            gate.requestSubmit(true, isFixturePreview = false, profile = activeProfile, copies = 1, token = token) { executed++ }
+        )
         assertEquals(1, executed)
         assertEquals(1, gate.submitCount)
         assertTrue(gate.submitInFlight)
@@ -120,9 +168,16 @@ class PrintSubmitGateTest {
     }
 
     @Test
-    fun `prepareConfirmation returns null in fixture mode or for disabled profile`() {
+    fun `profile disabled after confirmation preparation is rejected`() {
         val gate = PrintSubmitGate()
-        assertNull(gate.prepareConfirmation(activeProfile, copies = 1, isFixturePreview = true))
-        assertNull(gate.prepareConfirmation(disabledProfile, copies = 1, isFixturePreview = false))
+        var executed = 0
+        val token = gate.prepareConfirmation(activeProfile, copies = 1, isFixturePreview = false)
+        assertNotNull(token)
+
+        val nowDisabled = activeProfile.copy(isDisabled = true)
+        assertFalse(gate.requestSubmit(true, false, nowDisabled, copies = 1, token = token) { executed++ })
+        assertEquals(0, executed)
+        assertEquals(0, gate.submitCount)
+        assertFalse(gate.submitInFlight)
     }
 }

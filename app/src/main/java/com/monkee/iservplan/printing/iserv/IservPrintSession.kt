@@ -45,7 +45,7 @@ class PrintSubmitGate {
         copies: Int,
         isFixturePreview: Boolean
     ): SubmitConfirmationToken? {
-        if (isFixturePreview) {
+        if (isFixturePreview || copies < 1) {
             pendingConfirmation = null
             return null
         }
@@ -82,23 +82,26 @@ class PrintSubmitGate {
             pendingConfirmation = null
             return false
         }
-        if (profile == null || profile.isDisabled || profile.runtimeValue.isBlank()) {
+        if (profile == null || profile.isDisabled || profile.runtimeValue.isBlank() || copies < 1) {
             pendingConfirmation = null
             return false
         }
         if (submitInFlight) return false
 
-        // If a token flow is active, enforce exact single-use match
-        if (token != null) {
-            val pending = pendingConfirmation ?: return false
-            if (pending != token) return false
-            if (token.runtimeValue != profile.runtimeValue ||
-                token.copies != copies ||
-                token.contextEpoch != currentContextEpoch
-            ) {
-                pendingConfirmation = null
-                return false
-            }
+        // A submission is only allowed with the exact confirmation token created by
+        // prepareConfirmation for the current context. This blocks bypassing the dialog
+        // with a direct requestSubmit(confirmed = true) call and rejects stale tokens.
+        val pending = pendingConfirmation
+        if (pending == null || token == null || pending != token) {
+            pendingConfirmation = null
+            return false
+        }
+        if (token.runtimeValue != profile.runtimeValue ||
+            token.copies != copies ||
+            token.contextEpoch != currentContextEpoch
+        ) {
+            pendingConfirmation = null
+            return false
         }
 
         // Consume confirmation immediately so it can never be reused

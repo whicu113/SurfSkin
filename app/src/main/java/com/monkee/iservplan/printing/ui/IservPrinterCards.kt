@@ -120,7 +120,7 @@ fun IservPrinterGroupCard(
             ) {
                 when (group.status) {
                     GroupingStatus.SUGGESTED_PROFILE_FAMILY -> AppStatusPill(
-                        label = "Profilfamilie – nicht verifiziert",
+                        label = "Drucker-Gruppe (ungeprüft)",
                         color = MaterialTheme.colorScheme.tertiary
                     )
                     GroupingStatus.USER_CONFIRMED -> AppStatusPill(
@@ -132,7 +132,7 @@ fun IservPrinterGroupCard(
                         color = MaterialTheme.colorScheme.primary
                     )
                     GroupingStatus.UNRESOLVED -> AppStatusPill(
-                        label = "Einzelprofil",
+                        label = "Einzelner Drucker",
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }

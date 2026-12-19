@@ -26,9 +26,9 @@ data class IservEncodedOptions(
  * from user-confirmed links and verified physical devices.
  */
 enum class GroupingStatus(val displayBadge: String) {
-    SUGGESTED_PROFILE_FAMILY("Profilfamilie – nicht verifiziert"),
+    SUGGESTED_PROFILE_FAMILY("Drucker-Gruppe (ungeprüft)"),
     USER_CONFIRMED("Vom Nutzer bestätigt"),
-    UNRESOLVED("Einzelprofil"),
+    UNRESOLVED("Einzelner Drucker"),
     VERIFIED_DEVICE("Verifiziertes Gerät")
 }
 

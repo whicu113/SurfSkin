@@ -1,5 +1,6 @@
 package com.monkee.iservplan.printing.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -7,15 +8,20 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.monkee.iservplan.printing.core.CapabilityOrigin
+import com.monkee.iservplan.printing.core.PrintConfirmationFormatter
 import com.monkee.iservplan.printing.core.PrinterCapabilityDisplayPolicy
 import com.monkee.iservplan.printing.core.PrinterCapabilities
 import com.monkee.iservplan.printing.ipp.IppQueryOutcome
@@ -54,9 +60,14 @@ fun PrinterProfileDetailScreen(
     onOpenNativeWebView: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    BackHandler(onBack = onBack)
+
     val activeProfile = group.profiles.firstOrNull { it.runtimeValue == selectedRuntimeValue }
         ?: group.profiles.firstOrNull { !it.isDisabled }
         ?: group.profiles.first()
+    val selectedProfile = group.profiles.firstOrNull { it.runtimeValue == selectedRuntimeValue }
+    var technicalExpanded by remember { mutableStateOf(false) }
+    var expandedIpp by remember { mutableStateOf(false) }
 
     val capabilities: PrinterCapabilities? = ippOutcome?.takeIf { it.isSuccess }?.capabilities
     val capabilityRows = remember(activeProfile.encodedOptions, manualIppUri, capabilities) {
@@ -121,7 +132,7 @@ fun PrinterProfileDetailScreen(
                     }
                     if (group.status == GroupingStatus.SUGGESTED_PROFILE_FAMILY) {
                         Text(
-                            text = "Diese Profile teilen Raum und Namensstamm. Es ist nicht technisch nachgewiesen, dass sie dasselbe physische Gerät ansprechen.",
+                            text = "Diese Profile haben denselben Raum und ähnliche Namen. Es ist nicht sicher, ob sie dasselbe Gerät sind.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -238,6 +249,56 @@ fun PrinterProfileDetailScreen(
                 }
             }
 
+            item {
+                Surface(
+                    shape = RoundedCornerShape(AppRadius.md),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.30f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(AppSpacing.md),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = "Ausgewählter Drucker",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        if (selectedProfile != null) {
+                            Text(
+                                text = selectedProfile.label,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = group.room.ifBlank { "Ohne Raum" },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            val capabilityLabels = selectedProfile.encodedOptions.asLabels()
+                            if (capabilityLabels.isNotEmpty()) {
+                                Text(
+                                    text = "Fähigkeiten: ${capabilityLabels.joinToString(" · ")}",
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
+                        } else {
+                            Text(
+                                text = "Noch kein Drucker ausgewählt",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = "Tippe oben auf einen Drucker.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+
             // Section 2: Copies, page count, cost
             item {
                 Surface(
@@ -281,19 +342,13 @@ fun PrinterProfileDetailScreen(
                                 }
                             }
                         }
-                        val pagesText = when {
-                            pageState.pageCount != null && pageState.dataUnknownFlag != null ->
-                                "${pageState.pageCount} Seiten (data-unknown=${pageState.dataUnknownFlag}, Bedeutung nicht belegt)"
-                            pageState.pageCount != null -> "${pageState.pageCount} Seiten"
-                            else -> "Nicht ermittelbar"
-                        }
                         Text(
-                            text = "Seiten: $pagesText",
+                            text = "Seiten: ${PrintConfirmationFormatter.pagesLabel(pageState.pageCount)}",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Text(
-                            text = "Kosten: ${pageState.costText}",
+                            text = "Kosten: ${PrintConfirmationFormatter.costLabel(pageState.costText)}",
                             style = MaterialTheme.typography.bodySmall,
                             fontWeight = FontWeight.Medium
                         )
@@ -301,7 +356,51 @@ fun PrinterProfileDetailScreen(
                 }
             }
 
-            // Section 3: Technical printer capabilities (read-only IPP, clearly separated)
+            // Collapsed technical section: IPP capabilities, manual IPP assignment and raw diagnostics
+            item {
+                Surface(
+                    onClick = { technicalExpanded = !technicalExpanded },
+                    shape = RoundedCornerShape(AppRadius.md),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(AppSpacing.md),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Technische Details",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = "IPP-Informationen und manuelle Zuordnung",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Icon(
+                            imageVector = if (technicalExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                            contentDescription = if (technicalExpanded) "Technische Details ausblenden" else "Technische Details anzeigen"
+                        )
+                    }
+                }
+            }
+
+            if (technicalExpanded) {
+            if (isDebugBuild && !pageState.dataUnknownFlag.isNullOrBlank()) {
+                item {
+                    Text(
+                        text = "Diagnose (Debug): data-unknown=${pageState.dataUnknownFlag}",
+                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.xs)) {
                     Text(
@@ -367,7 +466,6 @@ fun PrinterProfileDetailScreen(
 
             // Optional manual IPP assignment (read-only Get-Printer-Attributes, explicit tap only)
             item {
-                var expandedIpp by remember { mutableStateOf(false) }
                 Surface(
                     shape = RoundedCornerShape(AppRadius.md),
                     color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
@@ -427,13 +525,29 @@ fun PrinterProfileDetailScreen(
                                 val challenge = outcome.pinChallenge
                                 if (challenge is PinChallenge.ConfirmationRequired) {
                                     Text(
-                                        text = "Zertifikat unbekannt (SHA-256). Bitte Fingerabdruck prüfen und bestätigen.",
+                                        text = "Zertifikat unbekannt (SHA-256). Bitte Fingerabdruck mit dem Drucker vergleichen und erst dann bestätigen.",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.tertiary
+                                    )
+                                    Text(
+                                        text = "Host: ${challenge.hostPort}\nSubjekt: ${challenge.subject}\nSHA-256:\n${challenge.actualFingerprint}",
+                                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                     OutlinedButton(onClick = { onQueryIpp(challenge.actualFingerprint) }) {
                                         Text("Zertifikat bestätigen & erneut abfragen")
                                     }
+                                } else if (challenge is PinChallenge.Mismatch) {
+                                    Text(
+                                        text = "WARNUNG: Zertifikats-Fingerabdruck hat sich geändert. Verbindung abgebrochen, gespeicherter Pin bleibt erhalten.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.error
+                                    )
+                                    Text(
+                                        text = "Erwartet: ${challenge.expectedFingerprint}\nErhalten: ${challenge.actualFingerprint}",
+                                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                                        color = MaterialTheme.colorScheme.error
+                                    )
                                 } else if (!outcome.errorMessage.isNullOrBlank()) {
                                     Text(
                                         text = outcome.errorMessage,
@@ -451,6 +565,7 @@ fun PrinterProfileDetailScreen(
                         }
                     }
                 }
+            }
             }
         }
 
@@ -478,7 +593,12 @@ fun PrinterProfileDetailScreen(
                     enabled = !pageState.isFixturePreview && !activeProfile.isDisabled && selectedRuntimeValue != null,
                     modifier = Modifier.weight(0.6f)
                 ) {
-                    Text(if (pageState.isFixturePreview) "Drucken (Demo deaktiviert)" else "Weiter zur Bestätigung")
+                    Text(
+                        text = if (pageState.isFixturePreview) "Demo deaktiviert" else "Weiter zur Bestätigung",
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         }

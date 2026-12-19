@@ -36,11 +36,13 @@ object IservPrintParser {
                 if (profilesArr != null) {
                     for (i in 0 until profilesArr.length()) {
                         val obj = profilesArr.optJSONObject(i) ?: continue
+                        val runtimeValue = obj.optString("runtimeValue").trim()
+                        if (runtimeValue.isEmpty()) continue
                         val label = obj.optString("label").trim()
                         val parsed = ProfileLabelHints.parse(label)
                         add(
                             IservPrintProfile(
-                                runtimeValue = obj.optString("runtimeValue"),
+                                runtimeValue = runtimeValue,
                                 order = obj.optInt("order", i + 1),
                                 room = obj.optString("room").trim(),
                                 label = label,
@@ -214,7 +216,8 @@ object IservPrintParser {
                 cls.contains("printerchoice-printer") -> {
                     order++
                     val inputTag = Regex("""<input[^>]*type="radio"[^>]*>""", RegexOption.IGNORE_CASE).find(inner)?.value.orEmpty()
-                    val runtimeValue = extractAttr(inputTag, "value").orEmpty()
+                    val runtimeValue = extractAttr(inputTag, "value").orEmpty().trim()
+                    if (runtimeValue.isEmpty()) continue
                     val isDisabled = Regex("""\bdisabled\b""", RegexOption.IGNORE_CASE).containsMatchIn(inputTag)
                     val isSelected = Regex("""\bchecked\b""", RegexOption.IGNORE_CASE).containsMatchIn(inputTag)
                     val labelInner = Regex("""<label[^>]*>([\s\S]*?)</label>""", RegexOption.IGNORE_CASE).find(inner)?.groupValues?.getOrNull(1) ?: inner

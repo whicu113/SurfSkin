@@ -80,6 +80,115 @@ class PrinterCapabilityDisplayPolicyTest {
     }
 
     @Test
+    fun `empty IPP response keeps all capabilities NOT_REPORTED without inventing values`() {
+        val emptyResponse = IppResponse(
+            majorVersion = 2,
+            minorVersion = 0,
+            statusCode = IppConstants.STATUS_OK,
+            requestId = 1,
+            groups = listOf(
+                IppAttributeGroup(
+                    delimiterTag = IppConstants.TAG_PRINTER_ATTRIBUTES,
+                    attributes = emptyList()
+                )
+            )
+        )
+
+        val caps = CapabilitiesEngine.evaluateCapabilities(emptyResponse)
+        assertEquals(PrinterSupportState.NOT_REPORTED, caps.mediaFormats.printerSupport)
+        assertEquals(PrinterSupportState.NOT_REPORTED, caps.mediaTypes.printerSupport)
+        assertEquals(PrinterSupportState.NOT_REPORTED, caps.mediaSources.printerSupport)
+        assertEquals(PrinterSupportState.NOT_REPORTED, caps.colorModes.printerSupport)
+        assertEquals(PrinterSupportState.NOT_REPORTED, caps.duplexModes.printerSupport)
+        assertEquals(PrinterSupportState.NOT_REPORTED, caps.outputBins.printerSupport)
+        assertEquals(PrinterSupportState.NOT_REPORTED, caps.finishings.printerSupport)
+        assertEquals(PrinterSupportState.NOT_REPORTED, caps.copiesRange.printerSupport)
+        assertEquals(PrinterSupportState.NOT_REPORTED, caps.orientations.printerSupport)
+        assertEquals(PrinterSupportState.NOT_REPORTED, caps.printQualities.printerSupport)
+        assertEquals(PrinterSupportState.NOT_REPORTED, caps.resolutions.printerSupport)
+
+        val rows = PrinterCapabilityDisplayPolicy.buildRows(
+            encodedOptions = IservEncodedOptions(),
+            hasIppTarget = true,
+            capabilities = caps
+        )
+        assertEquals(CapabilityOrigin.NOT_REPORTED, rows.first { it.title == "Papierformate" }.origin)
+        assertEquals("Nicht gemeldet", rows.first { it.title == "Farbe / Schwarz-Weiß" }.value)
+        assertEquals(CapabilityOrigin.NOT_REPORTED, rows.first { it.title == "Druckqualität" }.origin)
+        assertEquals(CapabilityOrigin.NOT_REPORTED, rows.first { it.title == "Auflösung" }.origin)
+    }
+
+    @Test
+    fun `partial IPP capabilities only report what the printer actually sent`() {
+        val partialResponse = IppResponse(
+            majorVersion = 2,
+            minorVersion = 0,
+            statusCode = IppConstants.STATUS_OK,
+            requestId = 1,
+            groups = listOf(
+                IppAttributeGroup(
+                    delimiterTag = IppConstants.TAG_PRINTER_ATTRIBUTES,
+                    attributes = listOf(
+                        IppAttribute(
+                            "print-color-mode-supported",
+                            listOf(IppValue.TextValue(IppConstants.TAG_KEYWORD, "monochrome"))
+                        )
+                    )
+                )
+            )
+        )
+        val caps = CapabilitiesEngine.evaluateCapabilities(partialResponse)
+        assertEquals(PrinterSupportState.SUPPORTED, caps.colorModes.printerSupport)
+        assertEquals(PrinterSupportState.NOT_REPORTED, caps.mediaFormats.printerSupport)
+        assertEquals(PrinterSupportState.NOT_REPORTED, caps.duplexModes.printerSupport)
+
+        val rows = PrinterCapabilityDisplayPolicy.buildRows(
+            encodedOptions = IservEncodedOptions(paperSize = "A3"),
+            hasIppTarget = true,
+            capabilities = caps
+        )
+        val color = rows.first { it.title == "Farbe / Schwarz-Weiß" }
+        assertEquals(CapabilityOrigin.REPORTED_BY_PRINTER, color.origin)
+        assertEquals("Schwarz-Weiß", color.value)
+
+        // Label hint stays labeled as an IServ name hint, never promoted to printer report
+        val paper = rows.first { it.title == "Papierformate" }
+        assertEquals(CapabilityOrigin.STATED_IN_ISERV_LABEL, paper.origin)
+        assertEquals("A3", paper.value)
+        assertEquals("Vom Drucker nicht gemeldet", paper.hint)
+
+        val mediaTypes = rows.first { it.title == "Papierarten" }
+        assertEquals(CapabilityOrigin.NOT_REPORTED, mediaTypes.origin)
+    }
+
+    @Test
+    fun `failed or unknown IPP result is never shown as printer-reported capability`() {
+        val rowsWithTargetButNoResult = PrinterCapabilityDisplayPolicy.buildRows(
+            encodedOptions = IservEncodedOptions(),
+            hasIppTarget = true,
+            capabilities = null
+        )
+        assertEquals(
+            CapabilityOrigin.NOT_DETERMINABLE,
+            rowsWithTargetButNoResult.first { it.title == "Papierformate" }.origin
+        )
+        assertEquals(
+            CapabilityOrigin.NOT_DETERMINABLE,
+            rowsWithTargetButNoResult.first { it.title == "Auflösung" }.origin
+        )
+
+        val rowsWithoutTarget = PrinterCapabilityDisplayPolicy.buildRows(
+            encodedOptions = IservEncodedOptions(duplex = "doppelseitig"),
+            hasIppTarget = false,
+            capabilities = null
+        )
+        val duplex = rowsWithoutTarget.first { it.title == "Duplex" }
+        assertEquals(CapabilityOrigin.STATED_IN_ISERV_LABEL, duplex.origin)
+        assertEquals("doppelseitig", duplex.value)
+        assertEquals(CapabilityOrigin.IPP_TARGET_NOT_ASSIGNED, rowsWithoutTarget.first { it.title == "Ausrichtung" }.origin)
+    }
+
+    @Test
     fun `redacted diagnostics report excludes all sensitive identifiers`() {
         val report = IservPrintDiagnostics(
             dataSource = "Fixture-Vorschau (Demo)",

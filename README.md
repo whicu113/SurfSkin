@@ -19,6 +19,7 @@ Inoffizielle Android-App mit eigenem Design für Schulen, die IServ nutzen: pers
 
 - **Mein Plan:** Native Material-3-Ansicht deines Stundenplans, gefiltert nach deinen Kursen (mit Unterscheidung von Leistungs- und Basisfach sowie Lehrkraft), mit Schulbeginn-Übersicht und Ausfall-Hinweisen.
 - **IServ-WebView:** Die Stundenplan-Seite deiner Schule mit angepasstem Design. Die Anpassung nutzt `adoptedStyleSheets`, weil die Seite eine strenge Content-Security-Policy sendet.
+- **Druckübersicht (Arbeitsstand auf `freebuff/next-task-for-github-repo`, noch nicht in `main`):** Zeigt die IServ-Druckprofile je Raum als kompakte Karten mit vorgeschlagenen Profilfamilien, Suche und Detailansicht. Bekannte Varianten aus dem Profilnamen (z. B. A3, doppelseitig) werden klar als Namenshinweis gekennzeichnet. Optional lässt sich pro Drucker manuell eine rein lesende IPP-Abfrage der technischen Fähigkeiten starten.
 - **Schulwecker und Pausen-Erinnerungen:** Wecker auf Basis deiner ersten tatsächlich stattfindenden Stunde, Abend-Bestätigung und optionale Pausen-Benachrichtigungen.
 - **Feed:** Endlose Wikipedia-Zusammenfassungen. Optional (standardmäßig aus) können in den Entwickleroptionen Bilder aus Reddit-Communities eingeblendet werden.
 - **Case Opening, Sammlung & QR-Tausch (lokal):** Rein lokales Sammel- und Tauschsystem (Inventar, Sammlung, lokales JSON-Backup und Offline-Tausch per QR-Code; siehe [docs/CASE_SYSTEM.md](docs/CASE_SYSTEM.md)).
@@ -36,6 +37,7 @@ SurfSkin hat keinen eigenen Server, kein Tracking, keine Analyse-Dienste und kei
 | Ziel | Wann | Zweck |
 | --- | --- | --- |
 | IServ-Server deiner Schule | bei Nutzung der App und beim Hintergrund-Abgleich | Stundenplan abrufen |
+| IPP-/IPPS-Drucker im lokalen Netzwerk (nur private Adressen) | nur wenn du in der Druckansicht eine Adresse eingibst und „IPP-Fähigkeiten abfragen“ tippst | rein lesende Abfrage (`Get-Printer-Attributes`), kein Druckauftrag |
 | `de.wikipedia.org` (inkl. `upload.wikimedia.org` für Vorschaubilder) | wenn du den Feed nutzt | Zusammenfassungen und Bilder laden |
 | `old.reddit.com`, `meme-api.com` (sowie verlinkte Bild-Hosts wie `i.redd.it`) | nur wenn du es in den Entwickleroptionen einschaltest | Bilder für den Feed laden |
 
@@ -52,14 +54,16 @@ Bei diesen Anbietern können technische Daten wie deine IP-Adresse anfallen. Es 
 | Kamera (optional) | QR-Codes für den lokalen Item-Tausch scannen |
 | Internet & Netzwerkstatus | Abruf von IServ und Feed |
 
-## Geplant: Druckfunktion (noch nicht umgesetzt)
+## Druckfunktion (Arbeitsstand auf `freebuff/next-task-for-github-repo`, noch nicht in `main`)
 
-Falls eine Druckfunktion kommt, gelten diese Grundsätze:
+Die Druckübersicht verbessert die Auswahl auf der bestehenden IServ-Druckseite:
 
-- Druck an IServ-Drucker nur über den regulären IServ-Weg mit deiner Anmeldung. Abrechnung, Guthaben und Kontingente deiner Schule bleiben unverändert wirksam.
-- Kein Druckauftrag ohne ausdrückliche Bestätigung durch dich.
-- Direktdruck an Netzwerkdrucker nur für Drucker, die du selbst auswählst, und nur wenn deine Schule das erlaubt.
-- Keine Speicherung von Passwörtern, Dokumenten oder Druckaufträgen über die Dauer des Auftrags hinaus.
+- Sie nutzt ausschließlich die vorhandene angemeldete IServ-WebView. Login, Berechtigungen, Guthaben, Kosten, Kontingente und der eigentliche Druckauftrag bleiben vollständig bei IServ.
+- Kein Druckauftrag ohne ausdrückliche Bestätigung im Bestätigungsdialog. Doppeltipps, abgebrochene Dialoge, deaktivierte Profile, veraltete Bestätigungen und die Demo-Vorschau sind gesperrt.
+- Die IPP-Abfrage ist ausschließlich lesend (`Get-Printer-Attributes`), manuell ausgelöst und nur für private/link-lokale Adressen erlaubt. Es gibt keine IPP-Druckaufträge und keine automatische Druckererkennung.
+- Zertifikats-Fingerabdrücke selbstsignierter Drucker (TOFU) werden lokal auf dem Gerät gespeichert (`surfskin_printing_tofu_pins`) und vor der Bestätigung angezeigt.
+- Es wurden keine echten Druckaufträge getestet. Die Live-Prüfung gegen eine echte `/iserv/job/...`-Druckseite steht noch aus.
+- Keine Speicherung von Passwörtern, Dokumenten oder Druckaufträgen durch das Druckmodul.
 
 ## Build und Test (Windows PowerShell)
 
