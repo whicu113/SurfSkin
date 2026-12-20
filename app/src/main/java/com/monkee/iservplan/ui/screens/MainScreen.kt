@@ -42,6 +42,7 @@ import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -60,6 +61,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.monkee.iservplan.printing.ui.PrinterTestDialog
 import com.monkee.iservplan.alarm.BackgroundSyncManager
 import com.monkee.iservplan.alarm.SchoolAlarmScheduler
 import com.monkee.iservplan.cases.ItemCatalog
@@ -73,6 +75,7 @@ import com.monkee.iservplan.data.DayWeekStatus
 import com.monkee.iservplan.data.HolidayKind
 import com.monkee.iservplan.data.HolidayPeriod
 import com.monkee.iservplan.data.HistoryEntry
+import com.monkee.iservplan.calendar.CalendarSkin
 import com.monkee.iservplan.data.JsInjector
 import com.monkee.iservplan.data.LessonHistoryStore
 import com.monkee.iservplan.data.PlanParser
@@ -81,10 +84,16 @@ import com.monkee.iservplan.data.RecapCalculator
 import com.monkee.iservplan.data.RecapPeriod
 import com.monkee.iservplan.data.RecapStats
 import com.monkee.iservplan.data.SchoolWeekType
+import com.monkee.iservplan.data.communication.CommunicationCapabilities
+import com.monkee.iservplan.data.communication.CommunicationDestinations
+import com.monkee.iservplan.data.communication.CommunicationFaultMode
+import com.monkee.iservplan.data.communication.CommunicationRuntime
 import com.monkee.iservplan.model.Lesson
 import com.monkee.iservplan.model.LessonStatus
 import com.monkee.iservplan.model.UserProfile
 import com.monkee.iservplan.model.WednesdayAbConfig
+import com.monkee.iservplan.printing.iserv.IservPrintSession
+import com.monkee.iservplan.printing.ui.IservPrintScreen
 import com.monkee.iservplan.ui.components.AppSegmentedSwitch
 import com.monkee.iservplan.ui.components.AppSettingsToggleRow
 import com.monkee.iservplan.ui.components.AppSkeletonSchedule
@@ -93,6 +102,7 @@ import com.monkee.iservplan.ui.components.AppStatusPill
 import com.monkee.iservplan.ui.components.DebugQrTestSection
 import com.monkee.iservplan.ui.theme.*
 import kotlinx.coroutines.launch
+import java.util.Locale
 
 private const val TAG = "IServPlan"
 private const val VIEW_MODE_NATIVE = 0
@@ -100,6 +110,9 @@ private const val VIEW_MODE_WEB = 1
 private const val VIEW_MODE_FEED = 2
 private const val VIEW_MODE_INVENTORY = 3
 private const val VIEW_MODE_COLLECTION = 4
+private const val VIEW_MODE_PRINT = 5
+private const val VIEW_MODE_MAIL = 6
+private const val VIEW_MODE_CHANNELS = 7
 
 /**
  * Main screen:
@@ -112,7 +125,9 @@ private const val VIEW_MODE_COLLECTION = 4
 fun MainScreen(
     prefsManager: PrefsManager,
     caseViewModel: CaseViewModel,
-    onNavigateToSetup: () -> Unit
+    onNavigateToSetup: () -> Unit,
+    initialDestination: String? = null,
+    onDestinationConsumed: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val isDebuggable = remember(context) {
@@ -128,10 +143,17 @@ fun MainScreen(
     var webView by remember { mutableStateOf<WebView?>(null) }
     var isLoading by remember { mutableStateOf(true) }
     var loadErrorMessage by remember { mutableStateOf<String?>(null) }
-    var currentUrl by remember { mutableStateOf("") }
+    var currentUrl by rememberSaveable { mutableStateOf("") }
+    var currentPageTitle by remember { mutableStateOf("") }
     var canGoBack by remember { mutableStateOf(false) }
-    var hasAutoNavigated by remember { mutableStateOf(false) }
+    var hasAutoNavigated by rememberSaveable { mutableStateOf(false) }
     var autoNavPending by remember { mutableStateOf(false) }
+    var activeFocusBlock by remember { mutableStateOf<Triple<com.monkee.iservplan.data.TimelineBlock.LessonBlock, Color, List<com.monkee.iservplan.data.FriendOverlap.CardFriendBadge>>?>(null) }
+    var debugPlanTimeOverrideMinutes by rememberSaveable { mutableStateOf<Int?>(null) }
+    var debugCardFriendsCount by rememberSaveable { mutableStateOf<Int?>(null) }
+    var calendarSkinActive by remember { mutableStateOf(false) }
+    var calendarDirectMode by rememberSaveable { mutableStateOf(false) }
+    var previousViewModeBeforeCalendar by rememberSaveable { mutableStateOf<Int?>(null) }
 
     var redditMemesEnabled by remember { mutableStateOf(prefsManager.redditMemesEnabled) }
     var redditWordFilterEnabled by remember { mutableStateOf(prefsManager.redditWordFilterEnabled) }
@@ -153,7 +175,57 @@ fun MainScreen(
     var holidays by remember { mutableStateOf(prefsManager.holidays) }
 
     // View mode: VIEW_MODE_NATIVE (default) = Mein Plan, VIEW_MODE_WEB = IServ, VIEW_MODE_FEED = Feed
-    var viewMode by remember { mutableIntStateOf(VIEW_MODE_NATIVE) }
+    var viewMode by rememberSaveable { mutableIntStateOf(VIEW_MODE_NATIVE) }
+
+    // ── Kommunikation (Mail & Kanäle) ────────────────────────────────────
+    val communicationRuntime = remember(context) { CommunicationRuntime.getInstance(context, prefsManager) }
+    val demoMailMessages by communicationRuntime.demoMailRepository.messages.collectAsState()
+    val demoChannels by communicationRuntime.demoChatRepository.channels.collectAsState()
+    var commDemoMode by remember { mutableStateOf(prefsManager.communicationDemoMode) }
+    var commFaultMode by remember { mutableStateOf(prefsManager.communicationFaultMode) }
+    var classroomModeEnabled by remember { mutableStateOf(prefsManager.classroomModeEnabled) }
+    var classroomAllowList by remember { mutableStateOf(prefsManager.classroomAllowList) }
+    var undoWindowSeconds by remember { mutableIntStateOf(prefsManager.undoWindowSeconds) }
+    var scheduledOpenRequest by remember { mutableStateOf(false) }
+    var channelsScheduledOpenRequest by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        communicationRuntime.rearmPendingWork()
+    }
+
+    LaunchedEffect(initialDestination) {
+        when (initialDestination) {
+            CommunicationDestinations.MAIL -> viewMode = VIEW_MODE_MAIL
+            CommunicationDestinations.CHANNELS -> viewMode = VIEW_MODE_CHANNELS
+            CommunicationDestinations.SCHEDULED -> {
+                viewMode = VIEW_MODE_MAIL
+                scheduledOpenRequest = true
+            }
+        }
+        if (initialDestination != null) onDestinationConsumed()
+    }
+
+    LaunchedEffect(viewMode) {
+        if (viewMode == VIEW_MODE_MAIL || viewMode == VIEW_MODE_CHANNELS) {
+            communicationRuntime.refreshFromStore()
+            communicationRuntime.restoreDueSnoozes()
+        }
+    }
+    DisposableEffect(webView, communicationRuntime) {
+        val wv = webView
+        if (wv != null) {
+            communicationRuntime.realChatRepository.attachEvaluator { script, cb ->
+                wv.evaluateJavascript(script, cb)
+            }
+            communicationRuntime.realMailRepository.attachEvaluator { script, cb ->
+                wv.evaluateJavascript(script, cb)
+            }
+        }
+        onDispose {
+            communicationRuntime.realChatRepository.attachEvaluator(null)
+            communicationRuntime.realMailRepository.attachEvaluator(null)
+        }
+    }
     val feedState = remember {
         DoomscrollFeedState(
             initialRedditMemesEnabled = redditMemesEnabled,
@@ -344,7 +416,63 @@ fun MainScreen(
     }
 
     val isAuthPage = currentUrl.contains("/login") || currentUrl.contains("/auth/auth")
+    val isTimetableWebPage = !isAuthPage && IservWebPagePolicy.isTimetableUrl(currentUrl)
+
+    // Calendar 2.0: isolated injection only on calendar routes. The self-guarding script is
+    // idempotent; a tiny probe avoids re-sending the full script on hash/history updates.
+    fun syncCalendarSkin(view: WebView, url: String) {
+        val blocked = currentOriginalIservMode || url.contains("/login") || url.contains("/auth/auth")
+        if (blocked || !CalendarSkin.isCalendarRoute(url)) {
+            if (calendarSkinActive) {
+                calendarSkinActive = false
+                view.evaluateJavascript(CalendarSkin.buildCleanupScript(), null)
+            } else if (currentOriginalIservMode && CalendarSkin.isCalendarRoute(url)) {
+                view.evaluateJavascript(CalendarSkin.buildCleanupScript(), null)
+            }
+            return
+        }
+        val probe = "(function(){try{var c=window.__surfskinCalendar;if(c&&typeof c.isDestroyed==='function'&&!c.isDestroyed()&&typeof c.sync==='function'){c.sync();return c.version||'';}return '';}catch(e){return '';}})();"
+        view.evaluateJavascript(probe) { result ->
+            if (result == null || !result.contains(CalendarSkin.VERSION)) {
+                view.evaluateJavascript(CalendarSkin.buildScript(), null)
+            }
+            calendarSkinActive = true
+        }
+    }
     val showingNativePlan = !originalIservMode && viewMode == VIEW_MODE_NATIVE && !isAuthPage
+    val isPrintMode = viewMode == VIEW_MODE_PRINT
+    val openCalendarDirect: () -> Unit = {
+        if (!calendarDirectMode) {
+            previousViewModeBeforeCalendar = viewMode
+        }
+        calendarDirectMode = true
+        showFriendsSheet = false
+        showMoreSheet = false
+        viewMode = VIEW_MODE_WEB
+        val wv = webView
+        if (wv != null) {
+            if (CalendarSkin.isCalendarRoute(currentUrl)) {
+                syncCalendarSkin(wv, currentUrl)
+            } else {
+                wv.loadUrl("$baseUrl/iserv/calendar/")
+            }
+        }
+    }
+    val openIservFiles: () -> Unit = {
+        calendarDirectMode = false
+        previousViewModeBeforeCalendar = null
+        viewMode = VIEW_MODE_WEB
+        webView?.evaluateJavascript(JsInjector.buildSmartNavigateToFilesScript()) { res ->
+            Log.d(TAG, "FilesNav result: ${res.orEmpty()}")
+            val navigated = res?.contains("navigated:") == true ||
+                res?.contains("already_on_files") == true ||
+                res?.contains("clicked:") == true
+            if (!navigated && res?.contains("login") != true) {
+                webView?.loadUrl("$baseUrl/iserv/file/-/Files")
+            }
+        }
+        Unit
+    }
 
     BackHandler(enabled = originalIservMode && canGoBack) {
         webView?.goBack()
@@ -355,44 +483,112 @@ fun MainScreen(
             viewMode == VIEW_MODE_WEB ||
                 viewMode == VIEW_MODE_FEED ||
                 viewMode == VIEW_MODE_INVENTORY ||
-                viewMode == VIEW_MODE_COLLECTION
+                viewMode == VIEW_MODE_COLLECTION ||
+                viewMode == VIEW_MODE_PRINT ||
+                viewMode == VIEW_MODE_MAIL ||
+                viewMode == VIEW_MODE_CHANNELS
             )
     ) {
-        if (viewMode == VIEW_MODE_WEB && canGoBack) {
-            webView?.goBack()
+        if (viewMode == VIEW_MODE_WEB) {
+            val wv = webView
+            if (wv != null && !originalIservMode && !isAuthPage && CalendarSkin.isCalendarRoute(currentUrl)) {
+                wv.evaluateJavascript(
+                    "(function(){try{return !!(window.__surfskinCalendar&&typeof window.__surfskinCalendar.handleBack==='function'&&window.__surfskinCalendar.handleBack());}catch(e){return false;}})();"
+                ) { result ->
+                    if (result == "true") return@evaluateJavascript
+                    if (calendarDirectMode) {
+                        if (CalendarSkin.isCalendarFormRoute(currentUrl) && canGoBack) {
+                            wv.goBack()
+                        } else {
+                            viewMode = previousViewModeBeforeCalendar ?: VIEW_MODE_NATIVE
+                            calendarDirectMode = false
+                            previousViewModeBeforeCalendar = null
+                        }
+                    } else if (canGoBack) {
+                        wv.goBack()
+                    } else {
+                        viewMode = VIEW_MODE_NATIVE
+                    }
+                }
+            } else if (calendarDirectMode) {
+                viewMode = previousViewModeBeforeCalendar ?: VIEW_MODE_NATIVE
+                calendarDirectMode = false
+                previousViewModeBeforeCalendar = null
+            } else if (canGoBack) {
+                wv?.goBack()
+            } else {
+                viewMode = VIEW_MODE_NATIVE
+            }
         } else {
             viewMode = VIEW_MODE_NATIVE
         }
+    }
+
+    val openCommunicationWeb: (String) -> Unit = { label ->
+        viewMode = VIEW_MODE_WEB
+        scope.launch {
+            snackbarHostState.currentSnackbarData?.dismiss()
+            snackbarHostState.showSnackbar(
+                message = "Lade „$label“...",
+                duration = SnackbarDuration.Short
+            )
+        }
+        webView?.evaluateJavascript(
+            """
+            (function(){
+                var btns = document.querySelectorAll('a, button, label');
+                for (var i = 0; i < btns.length; i++) {
+                    if ((btns[i].textContent || '').trim().toLowerCase().indexOf('${label.lowercase()}') !== -1) {
+                        btns[i].click();
+                        return true;
+                    }
+                }
+                return false;
+            })();
+            """.trimIndent(),
+            null
+        )
     }
 
     Scaffold(
         containerColor = if (showingNativePlan) TagesbandTheme.colors.background else MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         bottomBar = {
-            if (!originalIservMode && !isAuthPage) {
+            if (activeFocusBlock == null && MainChromePolicy.showBottomTabBar(originalIservMode, isAuthPage, isPrintMode)) {
                 val activeBottomTab = when {
-                    showFriendsSheet -> TagesbandTab.FRIENDS
+                    viewMode == VIEW_MODE_MAIL -> TagesbandTab.MAIL
+                    viewMode == VIEW_MODE_CHANNELS -> TagesbandTab.CHANNELS
+                    showFriendsSheet -> TagesbandTab.MORE
                     showMoreSheet || viewMode != VIEW_MODE_NATIVE -> TagesbandTab.MORE
                     else -> TagesbandTab.PLAN
                 }
+                val mailUnread = if (commDemoMode) demoMailMessages.count { !it.isRead } else 0
+                val channelUnread = if (commDemoMode) demoChannels.sumOf { it.unreadCount } else 0
                 TagesbandBottomTabBar(
                     activeTab = activeBottomTab,
                     onSelectTab = { tab ->
                         when (tab) {
                             TagesbandTab.PLAN -> {
+                                calendarDirectMode = false
+                                previousViewModeBeforeCalendar = null
                                 showFriendsSheet = false
                                 showMoreSheet = false
                                 if (weeklyLessons.isEmpty()) triggerFilter(false)
                                 viewMode = VIEW_MODE_NATIVE
                             }
-                            TagesbandTab.COURSES -> {
+                            TagesbandTab.MAIL -> {
+                                calendarDirectMode = false
+                                previousViewModeBeforeCalendar = null
                                 showFriendsSheet = false
                                 showMoreSheet = false
-                                onNavigateToSetup()
+                                viewMode = VIEW_MODE_MAIL
                             }
-                            TagesbandTab.FRIENDS -> {
+                            TagesbandTab.CHANNELS -> {
+                                calendarDirectMode = false
+                                previousViewModeBeforeCalendar = null
+                                showFriendsSheet = false
                                 showMoreSheet = false
-                                showFriendsSheet = true
+                                viewMode = VIEW_MODE_CHANNELS
                             }
                             TagesbandTab.MORE -> {
                                 showFriendsSheet = false
@@ -400,21 +596,41 @@ fun MainScreen(
                             }
                         }
                     },
-                    modifier = Modifier.navigationBarsPadding()
+                    badgeCounts = mapOf(
+                        TagesbandTab.MAIL to mailUnread,
+                        TagesbandTab.CHANNELS to channelUnread
+                    )
                 )
             }
         },
         topBar = {
-            if (!originalIservMode && !showingNativePlan) {
+            if (MainChromePolicy.showTopAppBar(originalIservMode, showingNativePlan, isPrintMode) &&
+                viewMode != VIEW_MODE_MAIL && viewMode != VIEW_MODE_CHANNELS &&
+                !(calendarDirectMode && viewMode == VIEW_MODE_WEB && !isAuthPage)
+            ) {
                 TopAppBar(
                 title = {
+                    val showWebPageHeader = viewMode == VIEW_MODE_WEB && !isTimetableWebPage
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            text = "Mein Stundenplan",
+                            text = if (showWebPageHeader) {
+                                IservWebPagePolicy.webPageTitle(currentPageTitle, currentUrl)
+                            } else {
+                                "Mein Stundenplan"
+                            },
                             style = MaterialTheme.typography.titleLarge,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
+                        if (showWebPageHeader) {
+                            Text(
+                                text = "IServ",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        } else {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(AppSpacing.xs)
@@ -460,12 +676,13 @@ fun MainScreen(
                                 }
                                 planDate.isBlank() -> {
                                     Text(
-                                        text = "IServ amgsnet.de",
+                                        text = "IServ",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                             }
+                        }
                         }
                     }
                 },
@@ -488,7 +705,7 @@ fun MainScreen(
                     }
                 },
                 actions = {
-                    if (viewMode != VIEW_MODE_FEED) {
+                    if (viewMode != VIEW_MODE_FEED && (viewMode != VIEW_MODE_WEB || isTimetableWebPage)) {
                         IconButton(onClick = { triggerFilter(true) }) {
                             Icon(
                                 imageVector = Icons.Rounded.FilterAlt,
@@ -531,8 +748,8 @@ fun MainScreen(
                 .padding(padding)
                 .let { if (originalIservMode) it.statusBarsPadding().navigationBarsPadding() else it }
         ) {
-            // ── Active Courses Strip (shown only in IServ WebView mode) ──
-            if (!originalIservMode && viewMode == VIEW_MODE_WEB) {
+            // ── Active Courses Strip (shown only on IServ timetable pages) ──
+            if (!originalIservMode && viewMode == VIEW_MODE_WEB && isTimetableWebPage) {
                 Surface(
                     color = MaterialTheme.colorScheme.surface,
                     modifier = Modifier.fillMaxWidth()
@@ -611,7 +828,10 @@ fun MainScreen(
             }
 
             // ── Mode Switch Bar (only shown on non-Plan views) ──
-            if (!originalIservMode && !isAuthPage && !showingNativePlan) {
+            if (MainChromePolicy.showModeSwitchBar(originalIservMode, isAuthPage, showingNativePlan, isPrintMode) &&
+                viewMode != VIEW_MODE_MAIL && viewMode != VIEW_MODE_CHANNELS &&
+                !(calendarDirectMode && viewMode == VIEW_MODE_WEB)
+            ) {
                 Surface(
                     color = MaterialTheme.colorScheme.surface,
                     modifier = Modifier.fillMaxWidth()
@@ -835,6 +1055,13 @@ fun MainScreen(
                             }, "AndroidBridge")
 
                             webChromeClient = object : WebChromeClient() {
+                                override fun onReceivedTitle(view: WebView, title: String?) {
+                                    super.onReceivedTitle(view, title)
+                                    if (!title.isNullOrBlank()) {
+                                        currentPageTitle = title
+                                    }
+                                }
+
                                 override fun onConsoleMessage(msg: ConsoleMessage): Boolean {
                                     if (msg.messageLevel() == ConsoleMessage.MessageLevel.ERROR) {
                                         Log.e(TAG, "WebConsole: ${msg.message()} (${msg.lineNumber()})")
@@ -849,6 +1076,8 @@ fun MainScreen(
                                     isLoading = true
                                     loadErrorMessage = null
                                     currentUrl = url
+                                    currentPageTitle = ""
+                                    calendarSkinActive = false
                                 }
 
                                 override fun onPageFinished(view: WebView, url: String) {
@@ -859,9 +1088,11 @@ fun MainScreen(
                                     Log.i(TAG, "onPageFinished: $url")
 
                                     val isAuth = url.contains("/login") || url.contains("/auth/auth")
+                                    syncCalendarSkin(view, url)
                                     if (!isAuth && !currentOriginalIservMode) {
                                         if (autoNav && !hasAutoNavigated &&
-                                            !url.contains("/timetable") && !url.contains("/plan")
+                                            !url.contains("/timetable") && !url.contains("/plan") &&
+                                            !CalendarSkin.isCalendarRoute(url)
                                         ) {
                                             autoNavPending = true
                                             view.evaluateJavascript(
@@ -893,6 +1124,7 @@ fun MainScreen(
                                     super.doUpdateVisitedHistory(view, url, isReload)
                                     currentUrl = url
                                     canGoBack = view.canGoBack()
+                                    syncCalendarSkin(view, url)
                                     if (!url.contains("/login") && !url.contains("/auth/auth")) {
                                         triggerFilter(false)
                                     }
@@ -900,6 +1132,7 @@ fun MainScreen(
 
                                 override fun onPageCommitVisible(view: WebView, url: String) {
                                     super.onPageCommitVisible(view, url)
+                                    syncCalendarSkin(view, url)
                                     if (!url.contains("/login") && !url.contains("/auth/auth")) {
                                         triggerFilter(false)
                                     }
@@ -924,7 +1157,7 @@ fun MainScreen(
                                 }
                             }
 
-                            loadUrl("$baseUrl/iserv/login")
+                            loadUrl(IservWebPagePolicy.resolveInitialUrl(currentUrl, baseUrl))
                             webView = this
                         }
                     },
@@ -968,6 +1201,48 @@ fun MainScreen(
                     CollectionScreen(
                         caseViewModel = caseViewModel,
                         modifier = Modifier.fillMaxSize()
+                    )
+                } else if (!originalIservMode && viewMode == VIEW_MODE_PRINT && !isAuthPage) {
+                    val printSession = remember { IservPrintSession(webViewProvider = { webView }) }
+                    IservPrintScreen(
+                        session = printSession,
+                        currentWebUrl = currentUrl,
+                        onOpenIservWeb = { viewMode = VIEW_MODE_WEB },
+                        onOpenIservFiles = openIservFiles,
+                        onClose = { viewMode = VIEW_MODE_NATIVE },
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(MaterialTheme.colorScheme.background)
+                    )
+                } else if (!originalIservMode && viewMode == VIEW_MODE_MAIL) {
+                    MailScreen(
+                        repository = if (commDemoMode) communicationRuntime.demoMailRepository
+                        else communicationRuntime.realMailRepository,
+                        capabilities = if (commDemoMode) CommunicationCapabilities.DEMO_NATIVE
+                        else communicationRuntime.realMailRepository.capabilities,
+                        runtime = communicationRuntime,
+                        lessons = weeklyLessons,
+                        wednesdayAbConfig = wednesdayAbConfig,
+                        holidays = holidays,
+                        undoWindowSeconds = undoWindowSeconds,
+                        openScheduledRequest = scheduledOpenRequest,
+                        onScheduledRequestConsumed = { scheduledOpenRequest = false },
+                        onOpenWeb = { openCommunicationWeb("Mail") }
+                    )
+                } else if (!originalIservMode && viewMode == VIEW_MODE_CHANNELS) {
+                    ChannelsScreen(
+                        repository = if (commDemoMode) communicationRuntime.demoChatRepository
+                        else communicationRuntime.realChatRepository,
+                        capabilities = if (commDemoMode) CommunicationCapabilities.DEMO_NATIVE
+                        else communicationRuntime.realChatRepository.capabilities,
+                        runtime = communicationRuntime,
+                        lessons = weeklyLessons,
+                        wednesdayAbConfig = wednesdayAbConfig,
+                        holidays = holidays,
+                        undoWindowSeconds = undoWindowSeconds,
+                        openScheduledRequest = channelsScheduledOpenRequest,
+                        onScheduledRequestConsumed = { channelsScheduledOpenRequest = false },
+                        onOpenWeb = { openCommunicationWeb("Messenger") }
                     )
                 } else if (loadErrorMessage != null && (!showingNativePlan || weeklyLessons.isEmpty())) {
                     Box(
@@ -1040,7 +1315,14 @@ fun MainScreen(
                         onRetryLoad = {
                             loadErrorMessage = null
                             webView?.reload()
-                        }
+                        },
+                        onOpenFocusLesson = { block, color, friends ->
+                            activeFocusBlock = Triple(block, color, friends)
+                        },
+                        nowTimeOverride = if (isDebuggable) debugPlanTimeOverrideMinutes?.let {
+                            java.time.LocalTime.of((it / 60).coerceIn(0, 23), (it % 60).coerceIn(0, 59))
+                        } else null,
+                        debugCardFriendsCount = if (isDebuggable) debugCardFriendsCount else null
                     )
                     if (false) {
                         NativeWeeklyPlanView(
@@ -1133,6 +1415,24 @@ fun MainScreen(
                 }
             }
         }
+    }
+
+    activeFocusBlock?.let { (focusBlock, focusColor, focusFriends) ->
+        val clockOverride = if (isDebuggable) debugPlanTimeOverrideMinutes else null
+        LessonFocusScreen(
+            block = focusBlock,
+            subjectColor = focusColor,
+            cardFriends = focusFriends,
+            onExit = { activeFocusBlock = null },
+            clockSecondsProvider = if (clockOverride != null) {
+                { clockOverride * 60 }
+            } else {
+                {
+                    val t = java.time.LocalTime.now(java.time.ZoneId.systemDefault())
+                    t.hour * 3600 + t.minute * 60 + t.second
+                }
+            }
+        )
     }
 
     val pendingRevealInstance = caseUiState.pendingReveal
@@ -1275,13 +1575,16 @@ fun MainScreen(
     }
 
     if (showMoreSheet) {
+        val moreSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         ModalBottomSheet(
             onDismissRequest = { showMoreSheet = false },
+            sheetState = moreSheetState,
             containerColor = MaterialTheme.colorScheme.surface
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
                     .padding(horizontal = AppSpacing.xl)
                     .padding(bottom = AppSpacing.xxl),
                 verticalArrangement = Arrangement.spacedBy(AppSpacing.xs)
@@ -1292,21 +1595,46 @@ fun MainScreen(
                     modifier = Modifier.padding(bottom = AppSpacing.xs)
                 )
                 val moreItems = buildList {
+                    add(Triple("Kurse", Icons.Rounded.School) {
+                        showMoreSheet = false
+                        onNavigateToSetup()
+                    })
+                    add(Triple("Freunde", Icons.Rounded.Group) {
+                        showMoreSheet = false
+                        showFriendsSheet = true
+                    })
+                    add(Triple("Kalender", Icons.Rounded.CalendarMonth) {
+                        openCalendarDirect()
+                    })
                     add(Triple("IServ Web-Ansicht", Icons.Rounded.Language) {
+                        calendarDirectMode = false
+                        previousViewModeBeforeCalendar = null
                         showMoreSheet = false
                         viewMode = VIEW_MODE_WEB
                     })
                     add(Triple("Feed", Icons.Rounded.DynamicFeed) {
+                        calendarDirectMode = false
+                        previousViewModeBeforeCalendar = null
                         showMoreSheet = false
                         viewMode = VIEW_MODE_FEED
                     })
                     add(Triple("Inventar", Icons.Rounded.Inventory2) {
+                        calendarDirectMode = false
+                        previousViewModeBeforeCalendar = null
                         showMoreSheet = false
                         viewMode = VIEW_MODE_INVENTORY
                     })
                     add(Triple("Sammlung", Icons.Rounded.CollectionsBookmark) {
+                        calendarDirectMode = false
+                        previousViewModeBeforeCalendar = null
                         showMoreSheet = false
                         viewMode = VIEW_MODE_COLLECTION
+                    })
+                    add(Triple("Drucken", Icons.Rounded.Print) {
+                        calendarDirectMode = false
+                        previousViewModeBeforeCalendar = null
+                        showMoreSheet = false
+                        viewMode = VIEW_MODE_PRINT
                     })
                     if (availableRecaps.isNotEmpty()) {
                         val latest = availableRecaps.first()
@@ -1414,6 +1742,15 @@ fun MainScreen(
             courses = courses,
             wednesdayAbConfig = wednesdayAbConfig,
             holidays = holidays,
+            communicationDemoMode = commDemoMode,
+            communicationFaultMode = commFaultMode,
+            debugPlanTimeOverrideMinutes = if (isDebuggable) debugPlanTimeOverrideMinutes else null,
+            onDebugPlanTimeOverrideChange = { debugPlanTimeOverrideMinutes = it },
+            debugCardFriendsCount = if (isDebuggable) debugCardFriendsCount else null,
+            onDebugCardFriendsCountChange = { debugCardFriendsCount = it },
+            classroomModeEnabled = classroomModeEnabled,
+            classroomAllowList = classroomAllowList,
+            undoWindowSeconds = undoWindowSeconds,
             alarmEnabled = alarmEnabled,
             alarmLeadMinutes = alarmLeadMinutes,
             eveningNoticeEnabled = eveningNoticeEnabled,
@@ -1456,6 +1793,96 @@ fun MainScreen(
                     webView?.reload()
                 } else {
                     webView?.reload()
+                }
+            },
+            onCommunicationDemoModeChange = { enabled ->
+                commDemoMode = enabled
+                prefsManager.communicationDemoMode = enabled
+                communicationRuntime.refreshFromStore()
+            },
+            onCommunicationFaultModeChange = { mode ->
+                commFaultMode = mode
+                prefsManager.communicationFaultMode = mode
+            },
+            onClassroomModeChange = { enabled ->
+                classroomModeEnabled = enabled
+                prefsManager.classroomModeEnabled = enabled
+            },
+            onAddClassroomAllow = { raw ->
+                val trimmed = raw.trim()
+                if (trimmed.isBlank() || classroomAllowList.any { it.equals(trimmed, ignoreCase = true) }) {
+                    false
+                } else {
+                    prefsManager.classroomAllowList = classroomAllowList + trimmed
+                    classroomAllowList = prefsManager.classroomAllowList
+                    true
+                }
+            },
+            onRemoveClassroomAllow = { sender ->
+                prefsManager.classroomAllowList = classroomAllowList.filterNot { it == sender }
+                classroomAllowList = prefsManager.classroomAllowList
+            },
+            onUndoWindowChange = { seconds ->
+                val value = seconds.coerceIn(5, 10)
+                undoWindowSeconds = value
+                prefsManager.undoWindowSeconds = value
+            },
+            onTestScheduledSend = {
+                if (!commDemoMode) {
+                    commDemoMode = true
+                    prefsManager.communicationDemoMode = true
+                    communicationRuntime.refreshFromStore()
+                }
+                communicationRuntime.scheduleDemoScheduledMessageIn(5L)
+                showSettingsSheet = false
+                scope.launch {
+                    snackbarHostState.currentSnackbarData?.dismiss()
+                    snackbarHostState.showSnackbar("Demo: Geplante Nachricht wird in 5 Sekunden zugestellt")
+                }
+            },
+            onTestSnooze = {
+                if (!commDemoMode) {
+                    commDemoMode = true
+                    prefsManager.communicationDemoMode = true
+                    communicationRuntime.refreshFromStore()
+                }
+                val demoMail = communicationRuntime.demoMailRepository.messages.value.firstOrNull()
+                if (demoMail != null) {
+                    communicationRuntime.snoozeMail(
+                        message = demoMail,
+                        untilMillis = System.currentTimeMillis() + 5_000L,
+                        originalPosition = 0
+                    )
+                    showSettingsSheet = false
+                    scope.launch {
+                        snackbarHostState.currentSnackbarData?.dismiss()
+                        snackbarHostState.showSnackbar("Demo: Mail wird in 5 Sekunden wieder angezeigt")
+                    }
+                }
+            },
+            onTestDigest = {
+                if (!classroomModeEnabled) {
+                    classroomModeEnabled = true
+                    prefsManager.classroomModeEnabled = true
+                }
+                communicationRuntime.triggerDemoDigestNotification()
+                showSettingsSheet = false
+                scope.launch {
+                    snackbarHostState.currentSnackbarData?.dismiss()
+                    snackbarHostState.showSnackbar("Pausen-Digest als Benachrichtigung gesendet")
+                }
+            },
+            onTestBackgroundCommunication = {
+                if (!commDemoMode) {
+                    commDemoMode = true
+                    prefsManager.communicationDemoMode = true
+                    communicationRuntime.refreshFromStore()
+                }
+                communicationRuntime.scheduleDemoBackgroundTestIn(120L)
+                showSettingsSheet = false
+                scope.launch {
+                    snackbarHostState.currentSnackbarData?.dismiss()
+                    snackbarHostState.showSnackbar("Hintergrundtest geplant: Senden, Snooze und Erinnerung in 120 Sekunden")
                 }
             },
             onRedditMemesToggle = { enabled ->
@@ -2679,6 +3106,15 @@ private fun SettingsSheet(
     courses: List<String>,
     wednesdayAbConfig: WednesdayAbConfig,
     holidays: List<HolidayPeriod>,
+    communicationDemoMode: Boolean,
+    communicationFaultMode: CommunicationFaultMode,
+    debugPlanTimeOverrideMinutes: Int? = null,
+    onDebugPlanTimeOverrideChange: (Int?) -> Unit = {},
+    debugCardFriendsCount: Int? = null,
+    onDebugCardFriendsCountChange: (Int?) -> Unit = {},
+    classroomModeEnabled: Boolean,
+    classroomAllowList: List<String>,
+    undoWindowSeconds: Int,
     alarmEnabled: Boolean,
     alarmLeadMinutes: Int,
     eveningNoticeEnabled: Boolean,
@@ -2697,6 +3133,16 @@ private fun SettingsSheet(
     onAutoNavChange: (Boolean) -> Unit,
     onProfilesEnabledChange: (Boolean) -> Unit,
     onOriginalIservModeChange: (Boolean) -> Unit,
+    onCommunicationDemoModeChange: (Boolean) -> Unit,
+    onCommunicationFaultModeChange: (CommunicationFaultMode) -> Unit,
+    onClassroomModeChange: (Boolean) -> Unit,
+    onAddClassroomAllow: (String) -> Boolean,
+    onRemoveClassroomAllow: (String) -> Unit,
+    onUndoWindowChange: (Int) -> Unit,
+    onTestScheduledSend: () -> Unit,
+    onTestSnooze: () -> Unit,
+    onTestDigest: () -> Unit,
+    onTestBackgroundCommunication: () -> Unit,
     onRedditMemesToggle: (Boolean) -> Unit,
     onRedditWordFilterToggle: (Boolean) -> Unit,
     onAddSubreddit: (String) -> Boolean,
@@ -2731,6 +3177,7 @@ private fun SettingsSheet(
 ) {
     var inDebugMenu by remember { mutableStateOf(false) }
     var inHolidayMenu by remember { mutableStateOf(false) }
+    var allowListInput by remember { mutableStateOf("") }
     val todayStatus = remember(holidays) {
         AbWeekCalendar.getDayStatus(java.time.LocalDate.now(), holidays)
     }
@@ -2837,6 +3284,120 @@ private fun SettingsSheet(
                         subtitle = "Profilauswahl in Mein Plan anzeigen, um Pläne von Freunden zu sehen",
                         checked = profilesEnabled,
                         onCheckedChange = onProfilesEnabledChange
+                    )
+
+                    Spacer(modifier = Modifier.height(AppSpacing.md))
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    Spacer(modifier = Modifier.height(AppSpacing.md))
+
+                    Text(
+                        text = "KOMMUNIKATION",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(AppSpacing.xs))
+
+                    AppSettingsToggleRow(
+                        icon = Icons.Rounded.NotificationsActive,
+                        title = "Unterrichtsmodus / Pausen-Digest",
+                        subtitle = "Hält Mail- und Kanal-Hinweise im Unterricht zurück und bündelt sie in der Pause",
+                        checked = classroomModeEnabled,
+                        onCheckedChange = onClassroomModeChange
+                    )
+
+                    AnimatedVisibility(
+                        visible = classroomModeEnabled,
+                        enter = expandVertically(tween(AppAnim.fastMs)) + fadeIn(tween(AppAnim.fastMs)),
+                        exit = shrinkVertically(tween(AppAnim.fastMs)) + fadeOut(tween(AppAnim.fastMs))
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = AppSpacing.sm, vertical = AppSpacing.xs),
+                            verticalArrangement = Arrangement.spacedBy(AppSpacing.xs)
+                        ) {
+                            Text(
+                                text = "Absender, die nie zurückgehalten werden (z. B. Sekretariat):",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            if (classroomAllowList.isNotEmpty()) {
+                                FlowRow(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(AppSpacing.xs),
+                                    verticalArrangement = Arrangement.spacedBy(AppSpacing.xs)
+                                ) {
+                                    classroomAllowList.forEach { sender ->
+                                        InputChip(
+                                            selected = false,
+                                            onClick = { onRemoveClassroomAllow(sender) },
+                                            label = { Text(sender) },
+                                            trailingIcon = {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Close,
+                                                    contentDescription = "$sender entfernen",
+                                                    modifier = Modifier.size(AppSizes.iconSmall)
+                                                )
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(AppSpacing.xs)
+                            ) {
+                                OutlinedTextField(
+                                    value = allowListInput,
+                                    onValueChange = { allowListInput = it },
+                                    placeholder = { Text("Absender erlauben") },
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(AppRadius.md),
+                                    modifier = Modifier.weight(1f)
+                                )
+                                FilledTonalIconButton(onClick = {
+                                    if (onAddClassroomAllow(allowListInput)) allowListInput = ""
+                                }) {
+                                    Icon(Icons.Rounded.Add, contentDescription = "Absender zur Ausnahmeliste hinzufügen")
+                                }
+                            }
+                            Text(
+                                text = "Dringende Hinweise (z. B. Sicherheit) werden nie zurückgehalten.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(AppSpacing.sm))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Rückgängig-Zeitfenster", style = MaterialTheme.typography.labelLarge)
+                        Text("$undoWindowSeconds Sek.", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(AppSpacing.xs)
+                    ) {
+                        (5..10).forEach { sec ->
+                            FilterChip(
+                                selected = undoWindowSeconds == sec,
+                                onClick = { onUndoWindowChange(sec) },
+                                shape = RoundedCornerShape(AppRadius.sm),
+                                label = { Text("$sec s", style = MaterialTheme.typography.labelMedium) }
+                            )
+                        }
+                    }
+                    Text(
+                        text = "Die Nachricht bleibt während des Zeitfensters nur auf deinem Gerät. Das ist kein serverseitiges Zurückholen.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
 
                     Spacer(modifier = Modifier.height(AppSpacing.md))
@@ -2968,7 +3529,7 @@ private fun SettingsSheet(
 
                             AppSettingsToggleRow(
                                 icon = Icons.Rounded.MarkEmailRead,
-                                title = "Abend-Bestätigung (${String.format("%02d:00", eveningHour)} Uhr)",
+                                title = "Abend-Bestätigung (${String.format(Locale.ROOT, "%02d:00", eveningHour)} Uhr)",
                                 subtitle = "Benachrichtigt abends mit Weckzeit & Schulbeginn",
                                 checked = eveningNoticeEnabled,
                                 onCheckedChange = { onEveningNoticeChange(it, eveningHour) }
@@ -3612,6 +4173,23 @@ private fun SettingsSheet(
                     Spacer(modifier = Modifier.height(AppSpacing.md))
 
                     Text(
+                        text = "KOMMUNIKATION & DEMO",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(AppSpacing.xs))
+
+                    AppSettingsToggleRow(
+                        icon = Icons.Rounded.Chat,
+                        title = "Demo-Modus",
+                        subtitle = "Zeigt realistische Beispieldaten für Mail & Kanäle. Es wird nichts an IServ gesendet.",
+                        checked = communicationDemoMode,
+                        onCheckedChange = onCommunicationDemoModeChange
+                    )
+
+                    Spacer(modifier = Modifier.height(AppSpacing.md))
+
+                    Text(
                         text = "FEED & REDDIT MEMES",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -3916,6 +4494,28 @@ private fun SettingsSheet(
                     )
                     Spacer(modifier = Modifier.height(AppSpacing.sm))
 
+                    var showPrinterTestDialog by remember { mutableStateOf(false) }
+                    OutlinedButton(
+                        onClick = { showPrinterTestDialog = true },
+                        shape = RoundedCornerShape(AppRadius.md),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(AppSizes.buttonHeight)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Print,
+                            contentDescription = null,
+                            modifier = Modifier.size(AppSizes.iconMedium)
+                        )
+                        Spacer(modifier = Modifier.width(AppSpacing.sm))
+                        Text("Drucker testen (IPP)", style = MaterialTheme.typography.titleSmall)
+                    }
+                    if (showPrinterTestDialog) {
+                        PrinterTestDialog(onDismiss = { showPrinterTestDialog = false })
+                    }
+
+                    Spacer(modifier = Modifier.height(AppSpacing.sm))
+
                     Button(
                         onClick = onTestRingAlarm,
                         shape = RoundedCornerShape(AppRadius.md),
@@ -3948,7 +4548,7 @@ private fun SettingsSheet(
                         )
                         Spacer(modifier = Modifier.width(AppSpacing.sm))
                         Text(
-                            text = "Abend-Bestätigung (${String.format("%02d:00", eveningHour)}) testen",
+                            text = "Abend-Bestätigung (${String.format(Locale.ROOT, "%02d:00", eveningHour)}) testen",
                             style = MaterialTheme.typography.titleSmall
                         )
                     }
@@ -4005,6 +4605,152 @@ private fun SettingsSheet(
                         )
                         Spacer(modifier = Modifier.width(AppSpacing.sm))
                         Text("Hintergrund-Plan-Sync jetzt starten", style = MaterialTheme.typography.titleSmall)
+                    }
+
+                    Spacer(modifier = Modifier.height(AppSpacing.sm))
+
+                    if (isDebuggable) {
+                        OutlinedButton(
+                            onClick = onTestBackgroundCommunication,
+                            shape = RoundedCornerShape(AppRadius.md),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(AppSizes.buttonHeight)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.NotificationsActive,
+                                contentDescription = null,
+                                modifier = Modifier.size(AppSizes.iconMedium)
+                            )
+                            Spacer(modifier = Modifier.width(AppSpacing.sm))
+                            Text("Hintergrund-Test planen (120 s)", style = MaterialTheme.typography.titleSmall)
+                        }
+                        Text(
+                            text = "Plant Demo-Senden, Snooze und Erinnerung gemeinsam in 120 Sekunden.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+
+                        Spacer(modifier = Modifier.height(AppSpacing.md))
+                        Text(
+                            text = "FAULT-INJECTION (NUR DEBUG-BUILD, NUR DEMO)",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(AppSpacing.xs))
+                        Row(horizontalArrangement = Arrangement.spacedBy(AppSpacing.sm)) {
+                            CommunicationFaultMode.values().forEach { mode ->
+                                FilterChip(
+                                    selected = communicationFaultMode == mode,
+                                    onClick = { onCommunicationFaultModeChange(mode) },
+                                    label = { Text(mode.label) }
+                                )
+                            }
+                        }
+                        Text(
+                            text = "Gilt für alle geplanten Demo-Versände, bis du wieder Aus wählst. FAILED = sofort fehlgeschlagen, UNKNOWN = Zustellung unklar.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+
+                        Spacer(modifier = Modifier.height(AppSpacing.md))
+                        Text(
+                            text = "PLAN-UHRZEIT-OVERRIDE (NUR DEBUG, NUR PLAN-UI)",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(AppSpacing.xs))
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(AppSpacing.xs)
+                        ) {
+                            listOf(
+                                "Aus" to null,
+                                "08:15" to (8 * 60 + 15),
+                                "10:30" to (10 * 60 + 30),
+                                "16:00" to (16 * 60)
+                            ).forEach { (label, mins) ->
+                                FilterChip(
+                                    selected = debugPlanTimeOverrideMinutes == mins,
+                                    onClick = { onDebugPlanTimeOverrideChange(mins) },
+                                    label = { Text(label) }
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(AppSpacing.md))
+                        Text(
+                            text = "FREUNDE-FIXTURE (NUR DEBUG, NUR FACHKARTEN)",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(AppSpacing.xs))
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(AppSpacing.xs)
+                        ) {
+                            listOf(null, 0, 1, 3, 5, 8, 12).forEach { count ->
+                                FilterChip(
+                                    selected = debugCardFriendsCount == count,
+                                    onClick = { onDebugCardFriendsCountChange(count) },
+                                    label = { Text(count?.toString() ?: "Aus") }
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(AppSpacing.sm))
+
+                    OutlinedButton(
+                        onClick = onTestScheduledSend,
+                        shape = RoundedCornerShape(AppRadius.md),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(AppSizes.buttonHeight)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Schedule,
+                            contentDescription = null,
+                            modifier = Modifier.size(AppSizes.iconMedium)
+                        )
+                        Spacer(modifier = Modifier.width(AppSpacing.sm))
+                        Text("Geplante Nachricht (5 s) testen", style = MaterialTheme.typography.titleSmall)
+                    }
+
+                    Spacer(modifier = Modifier.height(AppSpacing.sm))
+
+                    OutlinedButton(
+                        onClick = onTestSnooze,
+                        shape = RoundedCornerShape(AppRadius.md),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(AppSizes.buttonHeight)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.AvTimer,
+                            contentDescription = null,
+                            modifier = Modifier.size(AppSizes.iconMedium)
+                        )
+                        Spacer(modifier = Modifier.width(AppSpacing.sm))
+                        Text("Snooze (5 s) testen", style = MaterialTheme.typography.titleSmall)
+                    }
+
+                    Spacer(modifier = Modifier.height(AppSpacing.sm))
+
+                    OutlinedButton(
+                        onClick = onTestDigest,
+                        shape = RoundedCornerShape(AppRadius.md),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(AppSizes.buttonHeight)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.NotificationsActive,
+                            contentDescription = null,
+                            modifier = Modifier.size(AppSizes.iconMedium)
+                        )
+                        Spacer(modifier = Modifier.width(AppSpacing.sm))
+                        Text("Pausen-Digest testen", style = MaterialTheme.typography.titleSmall)
                     }
 
                     if (!exactAlarmsAllowed || !fullScreenAllowed || !batteryUnrestricted) {

@@ -1,0 +1,872 @@
+<!DOCTYPE html>
+<html lang="de-DE" data-asset-path="/iserv/" ontouchmove=""><head>
+            <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="color-scheme" content="light dark">
+<meta http-equiv="X-UA-Compatible" content="ie=edge">
+
+    <link rel="apple-touch-icon" sizes="57x57" href="/iserv/css/static/icons/apple-touch-icon-57x57.3dd45525.png">
+    <link rel="apple-touch-icon" sizes="60x60" href="/iserv/css/static/icons/apple-touch-icon-60x60.ae84814e.png">
+    <link rel="apple-touch-icon" sizes="72x72" href="/iserv/css/static/icons/apple-touch-icon-72x72.e14c17b3.png">
+    <link rel="apple-touch-icon" sizes="76x76" href="/iserv/css/static/icons/apple-touch-icon-76x76.d1cdaf18.png">
+    <link rel="apple-touch-icon" sizes="114x114" href="/iserv/css/static/icons/apple-touch-icon-114x114.750b324f.png">
+    <link rel="apple-touch-icon" sizes="120x120" href="/iserv/css/static/icons/apple-touch-icon-120x120.20854246.png">
+    <link rel="apple-touch-icon" sizes="144x144" href="/iserv/css/static/icons/apple-touch-icon-144x144.31179e61.png">
+    <link rel="apple-touch-icon" sizes="152x152" href="/iserv/css/static/icons/apple-touch-icon-152x152.09a10c7e.png">
+    <link rel="apple-touch-icon" sizes="180x180" href="/iserv/css/static/icons/apple-touch-icon-180x180.6d537ec5.png">
+    <link rel="apple-touch-icon" sizes="16x16" href="/iserv/css/static/icons/favicon-16x16.aa85ef3f.png">
+    <link rel="apple-touch-icon" sizes="32x32" href="/iserv/css/static/icons/favicon-32x32.be4d3a0c.png">
+    <link rel="apple-touch-icon" sizes="96x96" href="/iserv/css/static/icons/favicon-96x96.fdbc37a8.png">
+
+<link rel="icon" type="image/png" href="/iserv/css/static/icons/android-chrome-192x192.fc2f37a3.png" sizes="192x192">
+<link rel="icon" type="image/x-icon" href="/iserv/css/static/icons/favicon.2ebf6af2.ico">
+<link rel="mask-icon" href="/iserv/css/static/icons/safari-pinned-tab.8387f394.svg" color="#1c4174">
+
+<meta name="msapplication-TileImage" content="/iserv/css/static/icons/mstile-144x144.31179e61.png">
+<meta name="apple-mobile-web-app-title" content="IServ">
+<meta name="application-name" content="IServ">
+<meta name="msapplication-TileColor" content="#da532c">
+<meta name="theme-color" content="#1c4174">
+<link rel="manifest" href="/iserv/manifest.json">
+                                    
+                        
+    <title>
+                    Drucken - IServ - school.example
+            </title>
+            
+    <link rel="stylesheet" href="/iserv/css/static/css/iserv.23ae9f73.css">
+    <link rel="stylesheet" href="/iserv/static/css/portal-web.70923fba.css">
+
+                            <link rel="stylesheet" href="/iserv/bundles/iservbootstrap/css/bootstrap.efa9d847.css">
+                    <link rel="stylesheet" href="/iserv/bundles/iservform/js/form.d4ea0f7f.css">
+                    <link rel="stylesheet" href="/iserv/bundles/iservautocomplete/js/autocomplete.e0cf971d.css">
+                    <link rel="stylesheet" href="/iserv/js/static/js/iserv.64afe7c0.css">
+                    <link rel="stylesheet" href="/iserv/assets/core/css/core.030ee707.css">
+                    <link rel="stylesheet" href="/iserv/assets/mail/css/global/mail.0ebb6331.css">
+                    <link rel="stylesheet" href="/iserv/bundles/iservfilesystem/css/global.44037b59.css">
+                    <link rel="stylesheet" href="/iserv/assets/addressbook/css/global.b7f279fa.css">
+                    <link rel="stylesheet" href="/iserv/audio/static/css/audio.98f541f1.css">
+                    <link rel="stylesheet" href="/iserv/assets/file/css/global.be324c5d.css">
+                    <link rel="stylesheet" href="/iserv/assets/print/css/print.9f884694.css">
+            
+
+        <link rel="stylesheet" href="/iserv/messenger/static/assets/notifications-wcogsepa.css">
+</head>
+<body class="topbar-with-title " data-layout-sidebar-expanded="false">
+    <a href="#content" class="sr-only sr-only-focusable">Zum Hauptinhalt springen</a>
+
+    <div id="wrapper" class="inactive" tabindex="-1">
+                    <!-- Sidebar -->
+            
+<div id="sidebar-wrapper" role="navigation" tabindex="-1" class="no-legacy" data-iserv-tour-id="UUID_PLACEHOLDER" aria-hidden="true" inert="">
+    <div class="sidebar sidebar-header">
+        <button type="button" class="btn btn-link sidebar-close" id="hide-sidebar-button"><span class="fal fa-xmark"></span> <span class="sr-only">Navigation schließen</span></button>
+        <a href="/iserv/" aria-label="Zurück zur Startseite" class="sidebar-brand" data-iserv-tour-id="UUID_PLACEHOLDER">
+            <picture class="dark">
+    <source srcset="/iserv/css/static/img/logo_white.118ffce4.svg" type="image/svg+xml">
+    <img src="/iserv/css/static/img/logo_white.ae6b12dc.png" height="32" alt="IServ">
+</picture>
+<picture class="light">
+    <source srcset="/iserv/css/static/img/logo.a0b67669.svg" type="image/svg+xml">
+    <img src="/iserv/css/static/img/logo.c377acd3.png" height="32" alt="IServ">
+</picture>
+
+            <span class="sr-only">Sie befinden sich auf dem IServ von</span>
+            <span>Albertus-Magnus-Gymnasium</span>
+        </a>
+    </div>
+    <div class="sidebar sidebar-profile">
+        <div class="dropdown">
+            <a href="#" class="dropdown-toggle" type="button" id="dropdownProfileMenu" aria-haspopup="true" aria-expanded="false" tabindex="0" data-iserv-tour-id="UUID_PLACEHOLDER">
+                <picture aria-hidden="true"><source srcset="https://school.example/iserv/avatar/api/id/USER_UUID_PLACEHOLDER 1x, https://school.example/iserv/avatar/api/id/USER_UUID_PLACEHOLDER 2x" type="image/webp"><img class="avatar img-rounded" src="https://school.example/iserv/avatar/api/id/USER_UUID_PLACEHOLDER" width="30" height="30" alt="" aria-hidden="true" loading="lazy"></picture> <span class="profile-username">REDACTED</span> <span class="fal fa-caret-down"></span>
+            </a>
+            <ul class="dropdown-menu" aria-labelledby="dropdownProfileMenu" data-iserv-tour-id="UUID_PLACEHOLDER">
+                <li role="presentation"><a role="menuitem" href="/iserv/account/my"><span aria-hidden="true"><span class="fal fa-circle-user"></span></span>Mein Konto</a></li>
+                <li role="presentation"><a role="menuitem" href="/iserv/notification/"><span aria-hidden="true"><span class="fal fa-bell"></span></span>Benachrichtigungen</a></li>
+                <li role="presentation"><a role="menuitem" href="/iserv/account/settings"><span aria-hidden="true"><span class="fal fa-cog"></span></span>Einstellungen</a></li>
+                <li role="presentation"><a role="menuitem" href="/iserv/account/info"><span aria-hidden="true"><span class="fal fa-list"></span></span>Informationen</a></li>
+                <li role="separator" class="divider"></li>
+                <li id="logout-row" role="presentation">
+                    <form action="https://school.example/iserv/auth/logout" method="post">
+                                                    <input type="hidden" name="id_token_hint" value="CSRF_TOKEN_PLACEHOLDER">
+                                                    <input type="hidden" name="post_logout_redirect_uri" value="https://school.example/iserv/">
+                                                <button role="menuitem" type="submit"><span aria-hidden="true"><span class="fal fa-right-from-bracket"></span></span>Abmelden</button>
+                    </form>
+                </li>
+            </ul>
+        </div>
+    </div>
+    <div class="sidebar" id="sidebar-search">
+        <input type="search" id="sidebar-menu-search" name="sidebar-menu-search" placeholder="Module filtern..." aria-label="Module filtern" aria-live="polite">
+    </div>
+    <div class="sidebar sidebar-nav" id="sidebar-navigation">
+        <div class="nav-divider quick-access">
+            <span>Schnellzugriff</span>
+            <span role="button" tabindex="0" id="nav-edit" aria-label="Schnellzugriff bearbeiten" title="Schnellzugriff bearbeiten" class="btn btn-sm btn-link" data-iserv-tour-id="UUID_PLACEHOLDER">
+                <span class="fal fa-pen-to-square"></span>
+            </span>
+            <span role="button" tabindex="0" id="nav-edit-finish" aria-label="Bearbeiten des Schnellzugriffs beenden" title="Bearbeiten des Schnellzugriffs beenden" class="btn btn-sm btn-link hidden" data-iserv-tour-id="UUID_PLACEHOLDER">
+                <span class="fal fa-check"></span> Fertig
+            </span>
+        </div>
+        <ul class="quick-access" data-iserv-tour-id="UUID_PLACEHOLDER">
+                                    <li class="nav-item nav-module nav-favorite menu-item-mail" data-menu-item-name="mail">
+        <a href="/iserv/mail">
+                                    <img src="/iserv/assets/mail/img/mail.28331b71.svg" alt="" class="nav-svg-icon" aria-hidden="true">
+                            <span class="item-label">E-Mail</span>
+        <div class="icon-container"></div>        <span class="badge highlight" aria-label="eine Benachrichtigung">1</span></a>
+    </li>
+
+                                    <li class="nav-item nav-module nav-favorite menu-item-file" data-menu-item-name="file">
+        <a href="/iserv/file/-/Files">
+                                    <img src="/iserv/assets/file/img/file.a9483925.svg" alt="" class="nav-svg-icon" aria-hidden="true">
+                            <span class="item-label">Dateien</span>
+        <div class="icon-container"></div>        </a>
+    </li>
+
+                                    <li class="nav-item nav-module nav-favorite menu-item-calendar" data-menu-item-name="calendar">
+        <a href="/iserv/calendar">
+                                    <img src="/iserv/calendar/static/assets/calendar-CvXVXbER.png" alt="" class="nav-svg-icon" aria-hidden="true">
+                            <span class="item-label">Kalender</span>
+        <div class="icon-container"></div>        </a>
+    </li>
+
+                                    <li class="nav-item nav-module nav-favorite menu-item-timetable" data-menu-item-name="timetable">
+        <a href="/iserv/timetable">
+                                    <img src="/iserv/assets/timetable/img/timetable.7cd9847e.svg" alt="" class="nav-svg-icon" aria-hidden="true">
+                            <span class="item-label" style="display: none !important;">Stundenplan (veraltet)</span>
+        <div class="icon-container"></div>        </a>
+    </li>
+
+                                    <li class="nav-item nav-module nav-favorite menu-item-messenger" data-menu-item-name="messenger">
+        <a href="/iserv/messenger">
+                                    <img src="/iserv/messenger/static/assets/messenger-D4PhcqNR.svg" alt="" class="nav-svg-icon" aria-hidden="true">
+                            <span class="item-label">Messenger</span>
+        <div class="icon-container"></div>        <span class="badge highlight" aria-label="eine Benachrichtigung">1</span></a>
+    </li>
+
+                                    <li class="nav-item nav-module nav-favorite menu-item-help" data-menu-item-name="help">
+        <a href="/iserv/help">
+                                    <img src="/iserv/static/module/help/help.svg" alt="" class="nav-svg-icon" aria-hidden="true">
+                            <span class="item-label">IServ Hilfe-Center</span>
+        <div class="icon-container"></div>        </a>
+    </li>
+
+                                    <li class="nav-item nav-module nav-favorite menu-item-videoconference" data-menu-item-name="videoconference">
+        <a href="/iserv/videoconference/">
+                                    <img src="/iserv/videoconference/static/assets/videoconference-WkKpqTaN.svg" alt="" class="nav-svg-icon" aria-hidden="true">
+                            <span class="item-label">Videokonferenzen</span>
+        <div class="icon-container"></div>        </a>
+    </li>
+
+                    </ul>
+                                    <ul class="nav-highlight">
+                        <li class="nav-item nav-module menu-item-eduplacesconnector" data-menu-item-name="eduplacesconnector">
+        <a href="/iserv/eduplacesconnector/" target="_blank">
+                                    <img src="/iserv/eduplacesconnector/static/img/eduplaces.v2.svg" alt="" class="nav-svg-icon" aria-hidden="true">
+                            <span class="item-label">Eduplaces</span>
+        <div class="icon-container"></div>        </a>
+    </li>
+
+            </ul>
+                <div class="nav-divider all-modules" data-iserv-tour-id="UUID_PLACEHOLDER">
+                            <a tabindex="0" aria-label="Alle Module anzeigen, manche Module haben Benachrichtigungen" id="menu-all-modules" aria-expanded="false" data-iserv-tour-id="UUID_PLACEHOLDER">
+                    <span>
+                        Alle Module
+                        <span id="menu-all-modules-has-badge" class=""><span class="has-badge" aria-hidden="true">●</span></span>
+                    </span>
+                    <div class="pull-right" id="menu-show-more"><span class="fal fa-chevron-right"></span></div>
+                    <div class="pull-right" id="menu-show-fewer"><span class="fal fa-chevron-down"></span></div>
+                </a>
+                    </div>
+        <ul class="all-modules" data-iserv-tour-id="UUID_PLACEHOLDER">
+                                                        <li class="nav-item nav-module menu-item-addressbook" data-menu-item-name="addressbook">
+        <a href="/iserv/addressbook/personal">
+                                    <img src="/iserv/assets/addressbook/img/addressbook.5b8c507a.svg" alt="" class="nav-svg-icon" aria-hidden="true">
+                            <span class="item-label">Adressbuch</span>
+        <div class="icon-container"></div>        </a>
+    </li>
+
+                                                                        <li class="nav-item nav-module menu-item-exercise" data-menu-item-name="exercise">
+        <a href="/iserv/exercise/enter">
+                                    <img src="/iserv/assets/exercise/img/exercise.1575da75.svg" alt="" class="nav-svg-icon" aria-hidden="true">
+                            <span class="item-label">Aufgaben</span>
+        <div class="icon-container"></div>        </a>
+    </li>
+
+                                                                        <li class="nav-item nav-module menu-item-file" data-menu-item-name="file">
+        <a href="/iserv/file/-/Files">
+                                    <img src="/iserv/assets/file/img/file.a9483925.svg" alt="" class="nav-svg-icon" aria-hidden="true">
+                            <span class="item-label">Dateien</span>
+        <div class="icon-container"></div>        </a>
+    </li>
+
+                                                                        <li class="nav-item nav-module menu-item-print" data-menu-item-name="print">
+        <a href="/iserv/print">
+                                    <img src="/iserv/assets/print/img/printer.06b0be72.svg" alt="" class="nav-svg-icon" aria-hidden="true">
+                            <span class="item-label">Drucken</span>
+        <div class="icon-container"></div>        </a>
+    </li>
+
+                                                                        <li class="nav-item nav-module menu-item-mail" data-menu-item-name="mail">
+        <a href="/iserv/mail">
+                                    <img src="/iserv/assets/mail/img/mail.28331b71.svg" alt="" class="nav-svg-icon" aria-hidden="true">
+                            <span class="item-label">E-Mail</span>
+        <div class="icon-container"></div>        <span class="badge highlight" aria-label="eine Benachrichtigung">1</span></a>
+    </li>
+
+                                                                                                    <li class="nav-item nav-module menu-item-forum" data-menu-item-name="forum">
+        <a href="/iserv/forums">
+                                    <img src="/iserv/assets/forum/img/forum.af84fc3d.svg" alt="" class="nav-svg-icon" aria-hidden="true">
+                            <span class="item-label">Foren</span>
+        <div class="icon-container"></div>        </a>
+    </li>
+
+                                                                        <li class="nav-item nav-module menu-item-custom_2" data-menu-item-name="custom_2">
+        <a href="https://server.amgs.de/gw/webacc/" target="_blank">
+                                    <span class="navigation-menu-icon menu-item fal fa-question" data-color="#2737e6" style="color: rgb(39, 55, 230);"></span>
+                            <span class="item-label">GroupWise</span>
+        <div class="icon-container"></div>        </a>
+    </li>
+
+                                                                        <li class="nav-item nav-module menu-item-help" data-menu-item-name="help">
+        <a href="/iserv/help">
+                                    <img src="/iserv/static/module/help/help.svg" alt="" class="nav-svg-icon" aria-hidden="true">
+                            <span class="item-label">IServ Hilfe-Center</span>
+        <div class="icon-container"></div>        </a>
+    </li>
+
+                                                                        <li class="nav-item nav-module menu-item-calendar" data-menu-item-name="calendar">
+        <a href="/iserv/calendar">
+                                    <img src="/iserv/calendar/static/assets/calendar-CvXVXbER.png" alt="" class="nav-svg-icon" aria-hidden="true">
+                            <span class="item-label">Kalender</span>
+        <div class="icon-container"></div>        </a>
+    </li>
+
+                                                                        <li class="nav-item nav-module menu-item-courseselection" data-menu-item-name="courseselection">
+        <a href="/iserv/courseselection">
+                                    <img src="/iserv/assets/course-selection/img/course-selection.1838d9b8.svg" alt="" class="nav-svg-icon" aria-hidden="true">
+                            <span class="item-label">Kurswahlen</span>
+        <div class="icon-container"></div>        </a>
+    </li>
+
+                                                                        <li class="nav-item nav-module menu-item-messenger" data-menu-item-name="messenger">
+        <a href="/iserv/messenger">
+                                    <img src="/iserv/messenger/static/assets/messenger-D4PhcqNR.svg" alt="" class="nav-svg-icon" aria-hidden="true">
+                            <span class="item-label">Messenger</span>
+        <div class="icon-container"></div>        <span class="badge highlight" aria-label="eine Benachrichtigung">1</span></a>
+    </li>
+
+                                                                        <li class="nav-item nav-module menu-item-methodenguide" data-menu-item-name="methodenguide">
+        <a href="/iserv/methodenguide">
+                                    <img src="/iserv/assets/methoden-guide/img/methodenguide.b7d3b319.svg" alt="" class="nav-svg-icon" aria-hidden="true">
+                            <span class="item-label">MethodenGuide</span>
+        <div class="icon-container"></div>        </a>
+    </li>
+
+                                                                        <li class="nav-item nav-module menu-item-news" data-menu-item-name="news">
+        <a href="/iserv/news" lang="en">
+                                    <img src="/iserv/assets/news/img/news.47b6100b.svg" alt="" class="nav-svg-icon" aria-hidden="true">
+                            <span class="item-label">News</span>
+        <div class="icon-container"></div>        </a>
+    </li>
+
+                                                                        <li class="nav-item nav-module menu-item-office" data-menu-item-name="office">
+        <a href="/iserv/office">
+                                    <img src="/iserv/assets/office/img/office.80c87511.svg" alt="" class="nav-svg-icon" aria-hidden="true">
+                            <span class="item-label">Office</span>
+        <div class="icon-container"></div>        </a>
+    </li>
+
+                                                                        <li class="nav-item nav-module menu-item-dsa-timetable" data-menu-item-name="dsa-timetable">
+        <a href="/iserv/dsa-timetable/timetable">
+                                    <img src="/iserv/dsa-timetable/static/img/timetable.svg" alt="" class="nav-svg-icon" aria-hidden="true">
+                            <span class="item-label" style="display: none !important;">Stundenplan</span>
+        <div class="icon-container"></div>        </a>
+    </li>
+
+                                                                        <li class="nav-item nav-module menu-item-timetable" data-menu-item-name="timetable">
+        <a href="/iserv/timetable">
+                                    <img src="/iserv/assets/timetable/img/timetable.7cd9847e.svg" alt="" class="nav-svg-icon" aria-hidden="true">
+                            <span class="item-label" style="display: none !important;">Stundenplan (veraltet)</span>
+        <div class="icon-container"></div>        </a>
+    </li>
+
+                                                                        <li class="nav-item nav-module menu-item-etherpad" data-menu-item-name="etherpad">
+        <a href="/iserv/etherpad">
+                                    <img src="/iserv/assets/etherpad/img/etherpad.e943a832.svg" alt="" class="nav-svg-icon" aria-hidden="true">
+                            <span class="item-label">Texte</span>
+        <div class="icon-container"></div>        </a>
+    </li>
+
+                                                                        <li class="nav-item nav-module menu-item-todo" data-menu-item-name="todo">
+        <a href="/iserv/todo/home">
+                                    <img src="/iserv/todo/static/assets/todo-CnN1llEE.svg" alt="" class="nav-svg-icon" aria-hidden="true">
+                            <span class="item-label">To-do</span>
+        <div class="icon-container"></div>        </a>
+    </li>
+
+                                                                        <li class="nav-item nav-module menu-item-poll" data-menu-item-name="poll">
+        <a href="/iserv/poll">
+                                    <img src="/iserv/assets/poll/img/poll.7c40818e.svg" alt="" class="nav-svg-icon" aria-hidden="true">
+                            <span class="item-label">Umfragen</span>
+        <div class="icon-container"></div>        </a>
+    </li>
+
+                                                                        <li class="nav-item nav-module menu-item-mailinglist" data-menu-item-name="mailinglist">
+        <a href="/iserv/mailinglist">
+                                    <img src="/iserv/assets/mailinglist/img/mailinglist.65d8a904.svg" alt="" class="nav-svg-icon" aria-hidden="true">
+                            <span class="item-label">Verteilerlisten</span>
+        <div class="icon-container"></div>        </a>
+    </li>
+
+                                                                        <li class="nav-item nav-module menu-item-videoconference" data-menu-item-name="videoconference">
+        <a href="/iserv/videoconference/">
+                                    <img src="/iserv/videoconference/static/assets/videoconference-WkKpqTaN.svg" alt="" class="nav-svg-icon" aria-hidden="true">
+                            <span class="item-label">Videokonferenzen</span>
+        <div class="icon-container"></div>        </a>
+    </li>
+
+                                        <li class="nav-item hidden" id="no-items-element">
+                <span class="item-label">Keine Einträge gefunden</span>
+            </li>
+        </ul>
+        <template id="nav-add-page-template">
+            <div class="nav-divider nav-add-page">Aktuelle Seite</div>
+            <ul class="nav-add-page" id="nav-add-page">
+                <li class="nav-item current">
+                    <a>
+                        <img>
+                        <span class="item-label"></span>
+                        <div class="icon-container"></div>
+                    </a>
+                </li>
+            </ul>
+        </template>
+    </div><div class="sidebar sidebar-legal-notice">
+            <a href="/iserv/app/legal">Impressum</a>
+        </div></div>
+        
+        <!-- Page content -->
+        <div id="page-content-wrapper">
+            <div id="content-overlay" class="hidden"></div>
+                            
+        
+                    
+                        
+                    
+
+<div id="topbar" role="banner" data-iserv-tour-id="UUID_PLACEHOLDER">
+    <div class="topbar-navigation">
+                    <div class="topbar-toggle">
+                                    <button id="sidebar-toggle" class="btn btn-icon" aria-expanded="false"><span class="fal fa-bars"></span><span class="sr-only">Navigation umschalten</span></button>
+                            </div>
+                <div class="topbar-buttons">
+                            <a id="topbar-btn-up" class="btn btn-icon" title="Eine Ebene höher gehen" aria-label="Eine Ebene höher gehen" data-is-homepage="0" href="/iserv/print"><span class="fal fa-arrow-turn-up fa-flip-horizontal"></span></a>
+                    </div>
+        <iserv-breadcrumbs class="topbar-breadcrumbs"><ol class="breadcrumbs"><iserv-breadcrumb url="/iserv/" label="Home" homeelement="true" class="breadcrumb-home"><li class="breadcrumb-home"><a href="/iserv/" class="bc" title="Home"><img src="data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMjQiIGhlaWdodD0iMjQiIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj4KPHBhdGggZmlsbC1ydWxlPSJldmVub2RkIiBjbGlwLXJ1bGU9ImV2ZW5vZGQiIGQ9Ik0xMi43MDcxIDQuMTIxMjZDMTIuMzE2NiAzLjczMDc0IDExLjY4MzQgMy43MzA3NCAxMS4yOTI5IDQuMTIxMjZMMi43MDcxMSAxMi43MDdDMi4zMTY1OCAxMy4wOTc2IDEuNjgzNDIgMTMuMDk3NiAxLjI5Mjg5IDEyLjcwN0MwLjkwMjM2OSAxMi4zMTY1IDAuOTAyMzY5IDExLjY4MzQgMS4yOTI4OSAxMS4yOTI4TDkuODc4NjggMi43MDcwNUMxMS4wNTAzIDEuNTM1NDcgMTIuOTQ5NyAxLjUzNTQ4IDE0LjEyMTMgMi43MDcwNUwxOCA2LjU4NTczVjMuOTk5OTRDMTggMy40NDc2NiAxOC40NDc3IDIuOTk5OTQgMTkgMi45OTk5NEMxOS41NTIzIDIuOTk5OTQgMjAgMy40NDc2NiAyMCAzLjk5OTk0VjguNTg1NzNMMjIuNzA3MSAxMS4yOTI4QzIzLjA5NzYgMTEuNjgzNCAyMy4wOTc2IDEyLjMxNjUgMjIuNzA3MSAxMi43MDdDMjIuMzE2NiAxMy4wOTc2IDIxLjY4MzQgMTMuMDk3NiAyMS4yOTI5IDEyLjcwN0wxMi43MDcxIDQuMTIxMjZaIiBmaWxsPSIjMUE5OEZGIi8+CjxwYXRoIGQ9Ik0xMS4yOTI5IDUuNzA3Mkw0LjU4NTc5IDEyLjQxNDNDNC4yMTA3MSAxMi43ODk0IDQgMTMuMjk4MSA0IDEzLjgyODVWMjAuMDAwMUM0IDIxLjEwNDcgNC44OTU0MyAyMi4wMDAxIDYgMjIuMDAwMUgxOEMxOS4xMDQ2IDIyLjAwMDEgMjAgMjEuMTA0NyAyMCAyMC4wMDAxVjEzLjgyODVDMjAgMTMuMjk4MSAxOS43ODkzIDEyLjc4OTQgMTkuNDE0MiAxMi40MTQzTDEyLjcwNzEgNS43MDcyQzEyLjMxNjYgNS4zMTY2OCAxMS42ODM0IDUuMzE2NjggMTEuMjkyOSA1LjcwNzJaIiBmaWxsPSIjOTlEMUZGIi8+Cjwvc3ZnPgo=" alt=""><span class="sr-only">Home</span></a><span class="divider" aria-hidden="true">»</span></li></iserv-breadcrumb><iserv-breadcrumb label="Drucken" url="/iserv/print" class="breadcrumb-first"><li class="breadcrumb-first"><a href="/iserv/print" class="bc" title="Drucken">Drucken</a><span class="divider" aria-hidden="true">»</span></li></iserv-breadcrumb><iserv-breadcrumb label="REDACTED" islast="true" class="hidden-xs hidden-sm active" divider="false"><li class="hidden-xs hidden-sm active"><span class="bc breadcrumb-current" title="REDACTED">REDACTED</span></li></iserv-breadcrumb></ol></iserv-breadcrumbs>
+        <div class="topbar-right">
+            <div id="topbar-toolbar">
+                <div id="messages" class="dropdown btn-group hidden">  <button class="btn btn-link btn-xs dropdown-toggle" type="button" id="messageMenu" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false" aria-label="Meldungen">    <span class="fal fa-circle-info"></span><span class="badge" aria-hidden="true"></span>  </button>  <div class="dropdown-container notifications">    <div class="dropdown-toolbar clearfix">      <div class="dropdown-toolbar-actions"><button class="btn btn-link btn-nopad" id="messages-clear-button">Liste leeren</button></div>      <h3 class="dropdown-toolbar-title">Meldungen</h3>    </div>    <ul class="dropdown-menu" aria-labelledby="messageMenu"></ul>  </div></div>
+                <div id="iserv-notifications" class="dropdown">
+            <button class="btn btn-link btn-xs dropdown-toggle" type="button" id="notificationMenu" aria-haspopup="true" aria-expanded="false" aria-label="3 Benachrichtigungen">
+                <span class="fal fa-bell fa-fw" aria-hidden="true"></span>
+                <span class="badge" aria-hidden="true">3</span>
+            </button>
+            <div class="dropdown-container notifications">
+                <div class="dropdown-toolbar clearfix">
+                    <div class="dropdown-toolbar-actions">
+                        <button class="btn btn-link p0" type="button" id="notifications-read-all" data-href="/iserv/notification/api/v1/notifications/readall">Alle als gelesen markieren</button>
+                    </div>
+                    <h3 id="notification-dropdown-title" class="dropdown-toolbar-title" aria-label="Benachrichtigungen">Benachrichtigungen</h3>
+                    <div id="dropdown-toolbar-warning" class="mt text-center hidden">
+                        <span class="imr text-warning">
+                            <span class="fal fa-triangle-exclamation fa-fw" aria-hidden="true"></span>
+                        </span>
+                        <span id="notifications-dropdown-warning-text">Sie haben mehr als 99 ungelesene Benachrichtigungen! Auf der Benachrichtigungsseite erhalten Sie eine vollständige Liste.</span>
+                    </div>
+                </div>
+                <ul class="dropdown-menu" aria-labelledby="notificationMenu"><li class="notification notification-group notification-auto-grouping" data-group-id="timetable">
+            <div class="media">
+                <div class="media-left">
+                    <div class="media-object text-muted" aria-hidden="true"><span class="glyphicon-pro glyphicon-pro-clock" aria-hidden="true"></span></div>
+                </div>
+                <div class="media-body">
+                    <button class="btn btn-xs btn-link notification-group-toggle pull-right" title="Details anzeigen">
+                        <span class="fal fa-chevron-right fa-fw" aria-hidden="true"></span>
+                    </button>
+                    <span class="notification-title"><a class="notification-link" href="/iserv/notification/goto/6473422">Stundenplan</a><span class="badge"></span></span>
+                    <div class="notification-content notification-group-toggle">
+                        <ul class="notification-preview list-unstyled"><li data-preview-of="6530919"><span>: </span>Stundenplanänderung für Donnerstag, den 17.12.</li><li data-preview-of="6530918"><span>: </span>Stundenplanänderung für Donnerstag, den 17.12.</li><li data-preview-of="6473422"><span>Kommentar: Aufgaben machen: </span>Stundenplanänderung für Dienstag, den 08.12.</li></ul>
+                    </div>
+                    <div class="notification-meta"><small class="timestamp" title="17.12.2026 07:28">vor 1 Tag</small></div>
+                    <ul class="media-list notification-group-toggle hidden"><li class="notification" data-id="6530919" data-child-of="timetable">
+            <div class="media">
+                <div class="media-left">
+                    <div class="media-object text-muted" aria-hidden="true"><span class="glyphicon-pro glyphicon-pro-clock" aria-hidden="true"></span></div>
+                </div>
+                <div class="media-body">
+                    <div class="notification-message">6. Stunde M3 (Kd) entfällt.</div>
+                    <span class="notification-title"><a class="notification-link" href="/iserv/notification/goto/6530919">: </a></span>
+                    <span class="notification-content">Stundenplanänderung für Donnerstag, den 17.12.</span>
+                    <div class="notification-meta">
+                        <small class="timestamp" title="17.12.2026 07:28">vor 1 Tag</small>
+                    </div>
+                </div>
+            </div>
+        </li><li class="notification" data-id="6530918" data-child-of="timetable">
+            <div class="media">
+                <div class="media-left">
+                    <div class="media-object text-muted" aria-hidden="true"><span class="glyphicon-pro glyphicon-pro-clock" aria-hidden="true"></span></div>
+                </div>
+                <div class="media-body">
+                    <div class="notification-message">5. Stunde M3 (Kd) entfällt.</div>
+                    <span class="notification-title"><a class="notification-link" href="/iserv/notification/goto/6530918">: </a></span>
+                    <span class="notification-content">Stundenplanänderung für Donnerstag, den 17.12.</span>
+                    <div class="notification-meta">
+                        <small class="timestamp" title="17.12.2026 07:28">vor 1 Tag</small>
+                    </div>
+                </div>
+            </div>
+        </li><li class="notification" data-id="6473422" data-child-of="timetable">
+            <div class="media">
+                <div class="media-left">
+                    <div class="media-object text-muted" aria-hidden="true"><span class="glyphicon-pro glyphicon-pro-clock" aria-hidden="true"></span></div>
+                </div>
+                <div class="media-body">
+                    <div class="notification-message">9. Stunde m2 (Be) entfällt.</div>
+                    <span class="notification-title"><a class="notification-link" href="/iserv/notification/goto/6473422">Kommentar: Aufgaben machen: </a></span>
+                    <span class="notification-content">Stundenplanänderung für Dienstag, den 08.12.</span>
+                    <div class="notification-meta">
+                        <small class="timestamp" title="07.12.2026 21:20">vor 11 Tagen</small>
+                    </div>
+                </div>
+            </div>
+        </li></ul>
+                </div>
+            </div>
+        </li></ul>
+                <div class="dropdown-footer text-center">
+                    <a id="notifications-all-link" href="/iserv/notification/unread">Alle Benachrichtigungen</a>
+                </div>
+            </div>
+        </div><div id="iserv-static-notifications" aria-live="polite" aria-atomic="true">
+            <ul class="notifications"></ul>
+        </div>
+                <div id="iserv-messenger-notifications" class="dropdown btn-group hidden"><button class="btn btn-link btn-xs" id="iserv-messenger-notification-bubble" type="button">
+                <span class="fal fa-comment"></span>
+                <span class="badge"></span>
+            </button><div class="dropdown-container notifications" id="iserv-messenger-notifications-container">
+                <div class="dropdown-toolbar">
+                    <div class="dropdown-toolbar-actions">
+                    </div>
+                    <div class="dropdown-toolbar-title">
+                        Nachrichten
+                    </div>
+                </div>
+                <ul class="dropdown-menu">
+                </ul>
+                <div class="dropdown-toolbar-actions">
+                    <button class="btn btn-link toggle-all-groups" type="button">
+                        Alle einklappen
+                    </button>
+                    <a class="btn btn-link toggle-all-groups pull-right" href="/iserv/messenger" "="">
+                        <span class="fal fa-comments"></span>
+                        Zum Messenger
+                    </a>
+                </div>
+            </div></div>
+                <div class="more-actions dropdown">
+                    <button class="btn btn-link dropdown-toggle" type="button" id="topbarMoreActions" aria-haspopup="true" aria-expanded="false" aria-label="Hilfe" data-iserv-tour-id="UUID_PLACEHOLDER">
+                        <span class="hidden-xs hidden-sm">
+                            Hilfe
+                            <span class="caret"></span>
+                        </span>
+                        <span class="hidden-md hidden-lg"><span class="fal fa-ellipsis-vertical"></span></span>
+                    </button>
+                    <ul class="dropdown-menu p-2" aria-labelledby="topbarMoreActions" data-iserv-tour-id="UUID_PLACEHOLDER">
+                                                    <li class="dropdown-title help-dropdown-title text-bold text-small mb-2" id="topbarSupportSectionTitle">Unterstützung</li>
+                                                                                        <li class="hidden" role="presentation">
+                                    <button role="menuitem" type="button" id="topbarProductTour" data-autostart="true">
+                                        <span class="fal fa-arrows-turn-to-dots fa-fw"></span>
+                                        <span class="menuitem-label">Produkttour</span>
+                                    </button>
+                                </li>
+                                                                                        <li role="presentation">
+                                    <a role="menuitem" href="https://iserv.eu/doc/modules/print/" target="_blank">
+                                        <span class="fal fa-books fa-fw"></span>
+                                        <span class="menuitem-label">Dokumentation</span>
+                                        <span class="fal fa-arrow-up-right-from-square fa-fw fa-xs external-link-icon"></span>
+                                    </a>
+                                </li>
+                                                                                        <li role="presentation">
+                                    <a role="menuitem" href="https://hilfe.iserv.de/" referrerpolicy="no-referrer-when-downgrade" target="_blank" rel="noopener">
+                                        <span class="fal fa-circle-question fa-fw"></span>
+                                        <span class="menuitem-label">IServ Hilfe-Center</span>
+                                        <span class="fal fa-arrow-up-right-from-square fa-fw fa-xs external-link-icon"></span>
+                                    </a>
+                                </li>
+                                                                                                </ul>
+                </div>
+            </div>
+        </div>
+    </div>
+<div class="hidden-md hidden-lg" id="topbar-title"><span>REDACTED</span></div></div>
+            
+            <div id="content" tabindex="-1" role="main">
+                                                    <div class="row">
+        <div class="col-xs-12">
+            
+
+
+                    
+
+
+
+                    <div class="page-content inset">
+                        <div class="row print-job">
+
+        <div class="col-md-6">
+            <div class="panel panel-default">
+                <div class="panel-heading">
+                    Drucker
+                                    </div>
+                <div class="panel-body">
+                    <div id="job-data" data-pages="5" data-unknown="1"></div>
+
+                    
+                        
+                    
+                    
+        
+                    
+
+    
+    
+    
+    
+    
+                
+    <form name="print" method="post" action="" class="form-horizontal" role="form">
+    
+
+                        
+                            
+                        
+    <div class="form-group">
+                            <label class="control-label col-md-3 required" for="print_copies">
+                Kopien<span class="text-danger" title="Dies ist ein Pflichtfeld." aria-hidden="true">&nbsp;*</span></label>
+    
+        <div class="col-md-9">
+                            
+    
+    
+    
+            <input type="number" id="print_copies" name="print[copies]" required="required" min="1" max="100" help_text="Sofern sie die Anzahl Kopien bereits im Druck-Dialog Ihrer Anwendung auf dem Computer festgelegt haben, belassen Sie den Wert in IServ auf &quot;1&quot;." class="form-control" aria-describedby="form_help_print_copies" value="1">    
+    
+                            <span id="form_help_print_copies" class="help-block">Sofern sie die Anzahl Kopien bereits im Druck-Dialog Ihrer Anwendung auf dem Computer festgelegt haben, belassen Sie den Wert in IServ auf "1".<br><span>Es werden 5 Seiten gedruckt.</span></span>
+    
+                
+    
+        </div>
+        </div>
+
+    
+                        
+                                                <div class="form-group">
+                            <label class="control-label col-md-3"></label>
+                            <div class="col-md-9">
+                                <table class="table printerchoice">
+                                    <tbody><tr class="printerchoice-heading">
+                                        <th>Drucker</th>
+                                                                            </tr>
+                                                                                                                <tr class="printerchoice-room other-room" style="display: table-row;">
+                                            <th colspan="3">Kueche-U02</th>
+                                        </tr>
+                                                                                    <tr class="printerchoice-printer other-room" style="display: table-row;">
+                                                <td>
+                                                    <input id="print_printer_PROFILE_01" type="radio" value="PROFILE_01" required="required" name="print[printerchoice]">
+                                                    <label for="print_printer_PROFILE_01">BR-2150-7B</label>
+                                                </td>
+                                                                                            </tr>
+                                                                                                                                                                <tr class="printerchoice-room other-room" style="display: table-row;">
+                                            <th colspan="3">Klasse7c</th>
+                                        </tr>
+                                                                                    <tr class="printerchoice-printer other-room" style="display: table-row;">
+                                                <td>
+                                                    <input id="print_printer_PROFILE_02" type="radio" value="PROFILE_02" required="required" name="print[printerchoice]">
+                                                    <label for="print_printer_PROFILE_02">BR_2150_7C</label>
+                                                </td>
+                                                                                            </tr>
+                                                                                                                                                                <tr class="printerchoice-room other-room" style="display: table-row;">
+                                            <th colspan="3">Informatikraum</th>
+                                        </tr>
+                                                                                    <tr class="printerchoice-printer other-room" style="display: table-row;">
+                                                <td>
+                                                    <input id="print_printer_PROFILE_03" type="radio" value="PROFILE_03" required="required" name="print[printerchoice]">
+                                                    <label for="print_printer_PROFILE_03">BR_2150_INF</label>
+                                                </td>
+                                                                                            </tr>
+                                                                                                                                                                <tr class="printerchoice-room other-room" style="display: table-row;">
+                                            <th colspan="3">Lehrerzimmer</th>
+                                        </tr>
+                                                                                    <tr class="printerchoice-printer other-room" style="display: table-row;">
+                                                <td>
+                                                    <input id="print_printer_PROFILE_04" type="radio" value="PROFILE_04" required="required" name="print[printerchoice]">
+                                                    <label for="print_printer_PROFILE_04">BR_2150_LZ</label>
+                                                </td>
+                                                                                            </tr>
+                                                                                                                                <tr class="printerchoice-printer other-room" style="display: table-row;">
+                                                <td>
+                                                    <input id="print_printer_PROFILE_05" type="radio" value="PROFILE_05" required="required" name="print[printerchoice]">
+                                                    <label for="print_printer_PROFILE_05">BR_2150_R203</label>
+                                                </td>
+                                                                                            </tr>
+                                                                                                                                <tr class="printerchoice-printer other-room" style="display: table-row;">
+                                                <td>
+                                                    <input id="print_printer_PROFILE_06" type="radio" value="PROFILE_06" required="required" name="print[printerchoice]">
+                                                    <label for="print_printer_PROFILE_06">Canon-LZ-links-A3</label>
+                                                </td>
+                                                                                            </tr>
+                                                                                                                                <tr class="printerchoice-printer other-room" style="display: table-row;">
+                                                <td>
+                                                    <input id="print_printer_PROFILE_07" type="radio" value="PROFILE_07" required="required" name="print[printerchoice]">
+                                                    <label for="print_printer_PROFILE_07">Canon-LZ-links-A3-doppelseitig</label>
+                                                </td>
+                                                                                            </tr>
+                                                                                                                                <tr class="printerchoice-printer other-room" style="display: table-row;">
+                                                <td>
+                                                    <input id="print_printer_PROFILE_08" type="radio" value="PROFILE_08" required="required" name="print[printerchoice]">
+                                                    <label for="print_printer_PROFILE_08">Canon-LZ-rechts-A3</label>
+                                                </td>
+                                                                                            </tr>
+                                                                                                                                <tr class="printerchoice-printer other-room" style="display: table-row;">
+                                                <td>
+                                                    <input id="print_printer_PROFILE_09" type="radio" value="PROFILE_09" required="required" name="print[printerchoice]">
+                                                    <label for="print_printer_PROFILE_09">Canon-LZ-rechts-A3-doppelseitig</label>
+                                                </td>
+                                                                                            </tr>
+                                                                                                                                <tr class="printerchoice-printer other-room" style="display: table-row;">
+                                                <td>
+                                                    <input id="print_printer_PROFILE_10" type="radio" value="PROFILE_10" required="required" name="print[printerchoice]">
+                                                    <label for="print_printer_PROFILE_10">Canon-LZ-rechts-MP-Fach</label>
+                                                </td>
+                                                                                            </tr>
+                                                                                                                                <tr class="printerchoice-printer other-room" style="display: table-row;">
+                                                <td>
+                                                    <input id="print_printer_PROFILE_11" type="radio" value="PROFILE_11" required="required" name="print[printerchoice]">
+                                                    <label for="print_printer_PROFILE_11">HP-LJPro400-LZ-doppelseitig</label>
+                                                </td>
+                                                                                            </tr>
+                                                                                                                                <tr class="printerchoice-printer other-room" style="display: table-row;">
+                                                <td>
+                                                    <input id="print_printer_PROFILE_12" type="radio" value="PROFILE_12" required="required" name="print[printerchoice]">
+                                                    <label for="print_printer_PROFILE_12">HP-LJPro400-LZ-einseitig</label>
+                                                </td>
+                                                                                            </tr>
+                                                                                                                                <tr class="printerchoice-printer other-room" style="display: table-row;">
+                                                <td>
+                                                    <input id="print_printer_PROFILE_13" type="radio" value="PROFILE_13" required="required" name="print[printerchoice]">
+                                                    <label for="print_printer_PROFILE_13">HP_P2055dn-LZ</label>
+                                                </td>
+                                                                                            </tr>
+                                                                                                                                <tr class="printerchoice-printer other-room" style="display: table-row;">
+                                                <td>
+                                                    <input id="print_printer_PROFILE_14" type="radio" value="PROFILE_14" required="required" name="print[printerchoice]">
+                                                    <label for="print_printer_PROFILE_14">HP_P2055dn-LZ-doppelseitig</label>
+                                                </td>
+                                                                                            </tr>
+                                                                                                                                <tr class="printerchoice-printer other-room" style="display: table-row;">
+                                                <td>
+                                                    <input id="print_printer_PROFILE_15" type="radio" value="PROFILE_15" required="required" name="print[printerchoice]">
+                                                    <label for="print_printer_PROFILE_15">Oki650_LZ_doppelseitig</label>
+                                                </td>
+                                                                                            </tr>
+                                                                                                                                <tr class="printerchoice-printer other-room" style="display: table-row;">
+                                                <td>
+                                                    <input id="print_printer_PROFILE_16" type="radio" value="PROFILE_16" required="required" name="print[printerchoice]">
+                                                    <label for="print_printer_PROFILE_16">Oki650_LZ_EinzugVorne</label>
+                                                </td>
+                                                                                            </tr>
+                                                                                                                                <tr class="printerchoice-printer other-room" style="display: table-row;">
+                                                <td>
+                                                    <input id="print_printer_PROFILE_17" type="radio" value="PROFILE_17" required="required" name="print[printerchoice]">
+                                                    <label for="print_printer_PROFILE_17">Test</label>
+                                                </td>
+                                                                                            </tr>
+                                                                                                                                                                <tr class="printerchoice-room other-room" style="display: table-row;">
+                                            <th colspan="3">VUN</th>
+                                        </tr>
+                                                                                    <tr class="printerchoice-printer other-room" style="display: table-row;">
+                                                <td>
+                                                    <input id="print_printer_PROFILE_18" type="radio" value="PROFILE_18" required="required" name="print[printerchoice]">
+                                                    <label for="print_printer_PROFILE_18">BR_2150_VUN</label>
+                                                </td>
+                                                                                            </tr>
+                                                                                                                                                                <tr class="printerchoice-room other-room" style="display: table-row;">
+                                            <th colspan="3">Naturwissenschaften</th>
+                                        </tr>
+                                                                                    <tr class="printerchoice-printer other-room" style="display: table-row;">
+                                                <td>
+                                                    <input id="print_printer_PROFILE_19" type="radio" value="PROFILE_19" required="required" name="print[printerchoice]">
+                                                    <label for="print_printer_PROFILE_19">Hp-P2055dn-Ch</label>
+                                                </td>
+                                                                                            </tr>
+                                                                                                                                <tr class="printerchoice-printer other-room" style="display: table-row;">
+                                                <td>
+                                                    <input id="print_printer_PROFILE_20" type="radio" value="PROFILE_20" required="required" name="print[printerchoice]">
+                                                    <label for="print_printer_PROFILE_20">Hp-P2055dn-Ch-doppelseitig</label>
+                                                </td>
+                                                                                            </tr>
+                                                                                                                                                                <tr class="printerchoice-room other-room" style="display: table-row;">
+                                            <th colspan="3">IPADS-Lehrer</th>
+                                        </tr>
+                                                                                    <tr class="printerchoice-printer other-room" style="display: table-row;">
+                                                <td>
+                                                    <input id="print_printer_PROFILE_21" type="radio" value="PROFILE_21" required="required" name="print[printerchoice]">
+                                                    <label for="print_printer_PROFILE_21">Oki AirPrint</label>
+                                                </td>
+                                                                                            </tr>
+                                                                                                                                <tr class="printerchoice-printer other-room" style="display: table-row;">
+                                                <td>
+                                                    <input id="print_printer_PROFILE_22" type="radio" value="PROFILE_22" required="required" name="print[printerchoice]">
+                                                    <label for="print_printer_PROFILE_22">Oki AirPrint</label>
+                                                </td>
+                                                                                            </tr>
+                                                                                                                                <tr class="printerchoice-printer other-room" style="display: table-row;">
+                                                <td>
+                                                    <input id="print_printer_PROFILE_23" type="radio" value="PROFILE_23" required="required" name="print[printerchoice]">
+                                                    <label for="print_printer_PROFILE_23">Oki AirPrint</label>
+                                                </td>
+                                                                                            </tr>
+                                                                                                                                                                <tr class="printerchoice-room other-room" style="display: table-row;">
+                                            <th colspan="3">Weitere</th>
+                                        </tr>
+                                                                                    <tr class="printerchoice-printer other-room" style="display: table-row;">
+                                                <td>
+                                                    <input id="print_printer_PROFILE_24" type="radio" value="PROFILE_24" required="required" name="print[printerchoice]">
+                                                    <label for="print_printer_PROFILE_24">OKI DATA CORP C650</label>
+                                                </td>
+                                                                                            </tr>
+                                                                                                                                                                                                                                                <tr class="warning" style="display: none !important;"><td colspan="2">Sie benutzen eine externe IP. Nur Drucker ohne Raum- oder Netzwerkbeschränkung sind verfügbar.</td></tr>
+                                                                                                            </tbody></table>
+                            </div>
+                        </div>
+                        
+                                                                                            
+    <div class="form-group ">
+                <div class="col-md-offset-3 col-md-9">
+            
+                                                                <button type="submit" id="print_actions_print" name="print[actions][print]" class="btn btn-success"><span class="fal fa-print bootstrap-button-icon"></span>Drucken</button>&nbsp;                                                 <button type="button" id="print_actions_allprinters" name="print[actions][allprinters]" class="btn btn-default pull-right" style="display: none;"><span class="fal fa-eye bootstrap-button-icon"></span>Alle Drucker anzeigen</button>&nbsp;     
+
+                    </div>
+            </div>
+
+                                            
+    
+    
+    
+            <input type="hidden" id="print__token" name="print[_token]" class="form-control" value="CSRF_TOKEN_PLACEHOLDER">    
+
+            
+        </form>
+            
+                
+                
+                
+            
+
+                                                        </div>
+            </div>
+        </div>
+
+        <div class="col-md-3">
+
+            <div class="panel panel-default">
+                <div class="panel-heading">PDF-Download</div>
+                <div class="panel-body">
+                    <div class="btn-toolbar">
+                        <a id="download-btn" class="btn btn-default" href="/iserv/job/JOB_TOKEN_PLACEHOLDER/download" target="_blank"><span class="fal fa-circle-arrow-down"></span>Dokument als PDF herunterladen</a>
+                    </div>
+                </div>
+            </div>
+
+            <div class="panel panel-default">
+                <div class="panel-heading">Metadaten</div>
+                <div class="panel-body">
+                    <div>Name:
+                        <a href="#rename" class="editable editable-click job-name" id="jobname" data-type="text" data-pk="1" data-url="/iserv/job/JOB_TOKEN_PLACEHOLDER/rename">document.pdf</a>
+                    </div>
+                    <div>103.72 KB</div>
+                    <div>18.12.2026 14:40</div>
+                    <div>5 Seiten</div>
+                    <div>Deckungsgrad: 4%</div>
+                </div>
+            </div>
+
+        </div>
+
+        <div class="col-md-3">
+            <div class="panel panel-default">
+                <div class="panel-heading">Vorschau</div>
+                <div class="panel-body preview">
+                    <img src="/iserv/thumbnail/JOB_TOKEN_PLACEHOLDER/0">
+                </div>
+            </div>
+        </div>
+
+    </div>
+
+                                            </div>
+
+                    <script id="current-user" type="application/json">{"username":"beispiel.nutzer","displayName":"Beispiel Nutzer"}</script><script id="request-data" type="application/json">{"telemetry_request_id":"TELEMETRY_ID_PLACEHOLDER"}</script>                                                    
+        </div>
+    </div>
+            </div>
+        </div>
+        <div id="messages-container" class="hidden">
+            
+                                        
+                                        
+                    </div>
+                <div id="messages-growl-container" aria-live="polite"></div>
+    </div>
+    <script src="/iserv/static/js/portal.cc5c37f4.js"></script>
+    <script src="/iserv/static/js/polyfill.bdd60f78.js"></script>
+            <script src="/iserv/static/js/lang/de.612cc60f.js"></script>
+        
+                            <script type="application/javascript" src="/iserv/js/static/js/jquery.1b0df37c.js"></script>
+                    <script type="application/javascript" src="/iserv/js/static/js/bootstrap.6800989c.js"></script>
+                    <script type="application/javascript" src="/iserv/js/static/js/polyfill.08b5e03a.js"></script>
+                    <script type="application/javascript" src="/iserv/js/static/js/iserv.64afe7c0.js"></script>
+                    <script type="application/javascript" src="/iserv/bundles/iservbootstrap/js/bootstrap.f9b1d643.js"></script>
+                    <script type="application/javascript" src="/iserv/bundles/iservtwigcomponents/js/components.1c7b5b38.js"></script>
+                    <script type="application/javascript" src="/iserv/bundles/iservform/js/form.d4ea0f7f.js"></script>
+                    <script type="application/javascript" src="/iserv/bundles/iservautocomplete/js/autocomplete.e0cf971d.js"></script>
+                    <script type="application/javascript" src="/iserv/assets/base/js/routing.fd97a588.js"></script>
+                    <script type="application/javascript" src="/iserv/js/assets/de.b3de27fb.js"></script>
+                    <script type="application/javascript" src="/iserv/bundles/iservfilesystem/js/lang/de.bb94ddd7.js"></script>
+                    <script type="application/javascript" src="/iserv/js/static/js/lang/de_DE.cab7d119.js"></script>
+                    <script type="application/javascript" src="/iserv/bundles/iservform/js/form.de.451a60ff.js"></script>
+                    <script type="application/javascript" src="/iserv/assets/core/js/core.e5010a06.js"></script>
+                    <script type="application/javascript" src="/iserv/assets/telemetry/js/global/telemetry.19867445.js"></script>
+                    <script type="application/javascript" src="/iserv/assets/mail/js/global/mail.ccf63f35.js"></script>
+                    <script type="application/javascript" src="/iserv/bundles/iservfilesystem/js/global.c6200db1.js"></script>
+                    <script type="application/javascript" src="/iserv/audio/static/js/audio.01ead5c4.js"></script>
+                    <script type="application/javascript" src="/iserv/assets/file/js/global.4c2b797e.js"></script>
+                    <script type="application/javascript" src="/iserv/js/assets/fos_js_routes.8622cd62.js"></script>
+                    <script type="text/javascript" src="/iserv/assets/print/js/job.42ff0134.js"></script>
+            
+
+
+        <script id="locked-user-data" type="application/json">{"displayname":"Beispiel Nutzer","username":"beispiel.nutzer","sessionMaxLifetimeString":"16 Stunden"}</script>
+    <script src="/iserv/static/js/legacy/ajax-intercept.3ef237b4.js"></script>
+
+        <script src="/iserv/avatar/static/js/avatar_global.f5bf7ba1.js"></script>
+
+        <script src="/iserv/messenger/static/assets/overlay-loader-Bq-AuMwD.js" type="module"></script>
+
+        <script src="/iserv/static/js/app/notifications.5e7a9b34.js"></script>
+
+
+</body></html>

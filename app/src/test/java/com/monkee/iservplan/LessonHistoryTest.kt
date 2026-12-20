@@ -163,4 +163,41 @@ class LessonHistoryTest {
         val roundTripped = PlanParser.parseWeeklyLessons(PlanParser.lessonsToJson(lessons))
         assertEquals("07.12.2026", roundTripped.first().date)
     }
+
+    @Test
+    fun `backup export, import merge preserves existing days and rejects broken or oversized files`() {
+        val dec7 = LocalDate.of(2026, 12, 7)
+        val dec8 = LocalDate.of(2026, 12, 8)
+        val dec9 = LocalDate.of(2026, 12, 9)
+
+        val existing = listOf(
+            HistoryEntry(dec7, 1, "WI", "3.11", LessonStatus.CANCELLED),
+            HistoryEntry(dec8, 1, "M3", "1.32", LessonStatus.NORMAL)
+        )
+        val toExport = listOf(
+            // dec7 has DIFFERENT status in backup -> must NOT overwrite existing dec7!
+            HistoryEntry(dec7, 1, "WI", "3.11", LessonStatus.NORMAL),
+            // dec9 is missing locally -> must be added!
+            HistoryEntry(dec9, 3, "E1", "2.10", LessonStatus.NORMAL),
+            HistoryEntry(dec9, 4, "E1", "2.10", LessonStatus.NORMAL)
+        )
+
+        val exportedJson = LessonHistoryLogic.entriesToJson(toExport)
+        val imported = LessonHistoryLogic.parseBackupJson(exportedJson).getOrThrow()
+        val merged = LessonHistoryLogic.mergeImportedHistory(existing, imported)
+
+        assertEquals(4, merged.size)
+        // Existing dec7 stayed CANCELLED and dec8 stayed intact
+        assertEquals(LessonStatus.CANCELLED, merged.first { it.date == dec7 }.status)
+        assertEquals("M3", merged.first { it.date == dec8 }.course)
+        // Missing dec9 was added
+        assertEquals(2, merged.count { it.date == dec9 })
+
+        // Broken JSON / missing entries / invalid status / >2MB must fail
+        assertTrue(LessonHistoryLogic.parseBackupJson("not-json").isFailure)
+        assertTrue(LessonHistoryLogic.parseBackupJson("""{"version":1}""").isFailure)
+        assertTrue(LessonHistoryLogic.parseBackupJson("""{"entries":[{"date":"bad","period":1,"status":"NORMAL"}]}""").isFailure)
+        val huge = "x".repeat(LessonHistoryLogic.MAX_BACKUP_BYTES + 1)
+        assertTrue(LessonHistoryLogic.parseBackupJson(huge).isFailure)
+    }
 }

@@ -629,6 +629,23 @@ object SchoolAlarmScheduler {
         } catch (_: Exception) {
             LessonStatus.NORMAL
         }
+        if (status == LessonStatus.CANCELLED ||
+            PlanParser.isBreakTargetCancelled(
+                lessons = prefsManager.getCachedWeeklyLessons(),
+                nextStartTime = nextStart,
+                nextCourse = nextCourse,
+                wednesdayAbConfig = prefsManager.wednesdayAbConfig,
+                holidays = prefsManager.holidays
+            )
+        ) {
+            Log.i(TAG, "Skipping break notification for cancelled lesson $nextCourse at $nextStart")
+            syncBreakReminder(
+                context = context,
+                prefsManager = prefsManager,
+                now = LocalDateTime.now().plusMinutes(1)
+            )
+            return
+        }
         val statusPrefix = when (status) {
             LessonStatus.SUBSTITUTION -> "Vertretung: "
             LessonStatus.ROOM_CHANGE -> "Raumänderung: "
