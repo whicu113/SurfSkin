@@ -66,6 +66,15 @@ object PlanParser {
         val previousCourse: String
     )
 
+    data class MergedLessonBlock(
+        val lesson: Lesson,
+        val startTime: String,
+        val endTime: String,
+        val periodLabel: String,
+        val sortMinutes: Int,
+        val slots: List<PeriodTimeInfo> = emptyList()
+    )
+
     private val DEFAULT_PERIOD_TIMES: Map<Int, Pair<String, String>> = mapOf(
         1 to ("07:55" to "08:40"),
         2 to ("08:45" to "09:30"),
@@ -198,6 +207,106 @@ object PlanParser {
         val firstNum = nums.firstOrNull() ?: return emptyList()
         val lastNum = if (nums.size >= 2 && nums.last() > firstNum) nums.last() else firstNum
         return (firstNum..lastNum).filter { it != 7 }
+    }
+
+    /**
+     * Merges directly consecutive periods on the same day with identical course, room, status,
+     * and info into a single display block (e.g. "07:55".."09:30" · "1.–2. Std.").
+     * Only affects UI display; alarms, breaks, and history continue using unmerged lessons.
+     */
+    fun mergeConsecutiveLessonsForDisplay(dayLessons: List<Lesson>): List<MergedLessonBlock> {
+        if (dayLessons.isEmpty()) return emptyList()
+
+        data class Enriched(
+            val lesson: Lesson,
+            val timeInfo: PeriodTimeInfo,
+            val firstPeriod: Int?,
+            val lastPeriod: Int?
+        )
+
+        val sorted = dayLessons.map { lesson ->
+            val t = resolvePeriodTime(lesson.period)
+            val nums = extractPeriodNumbers(lesson.period)
+            Enriched(
+                lesson = lesson,
+                timeInfo = t,
+                firstPeriod = nums.firstOrNull(),
+                lastPeriod = nums.lastOrNull()
+            )
+        }.sortedBy { it.timeInfo.sortMinutes }
+
+        val result = ArrayList<MergedLessonBlock>(sorted.size)
+        var curFirstPeriod: Int? = null
+        var curLastPeriod: Int? = null
+
+        for (item in sorted) {
+            val prev = result.lastOrNull()
+            val canMerge = prev != null &&
+                curLastPeriod != null &&
+                item.firstPeriod != null &&
+                item.firstPeriod == curLastPeriod + 1 &&
+                prev.lesson.course.trim() == item.lesson.course.trim() &&
+                prev.lesson.room.trim() == item.lesson.room.trim() &&
+                prev.lesson.status == item.lesson.status &&
+                prev.lesson.info.trim() == item.lesson.info.trim()
+
+            if (canMerge) {
+                val mergedLast = item.lastPeriod ?: item.firstPeriod
+                curLastPeriod = mergedLast
+                val newLabel = if (curFirstPeriod != null && mergedLast != null && mergedLast > curFirstPeriod) {
+                    "$curFirstPeriod.–$mergedLast. Std."
+                } else {
+                    prev!!.periodLabel
+                }
+                result[result.lastIndex] = prev!!.copy(
+                    endTime = item.timeInfo.endTime.ifBlank { prev.endTime },
+                    periodLabel = newLabel,
+                    slots = prev.slots + item.timeInfo
+                )
+            } else {
+                curFirstPeriod = item.firstPeriod
+                curLastPeriod = item.lastPeriod
+                result.add(
+                    MergedLessonBlock(
+                        lesson = item.lesson,
+                        startTime = item.timeInfo.startTime,
+                        endTime = item.timeInfo.endTime,
+                        periodLabel = item.timeInfo.periodLabel.ifBlank { item.lesson.period.ifBlank { "-" } },
+                        sortMinutes = item.timeInfo.sortMinutes,
+                        slots = listOf(item.timeInfo)
+                    )
+                )
+            }
+        }
+        return result
+    }
+
+    /**
+     * Returns true if [lesson.info] merely repeats the grade, course, and room without adding
+     * extra information (e.g. "12 s3 SH1" for course "s3", room "SH1").
+     */
+    fun isRedundantLessonInfo(lesson: Lesson): Boolean {
+        val cleaned = lesson.info
+            .replace("(???)", "")
+            .replace("???", "")
+            .replace(Regex("\\s{2,}"), " ")
+            .trim()
+        if (cleaned.isEmpty()) return true
+
+        val courseClean = lesson.course.substringBefore(" (").trim()
+        val subjectClean = lesson.subject.substringBefore(" (").trim()
+        val roomClean = lesson.room.replace("(???)", "").replace("???", "").trim()
+
+        val remainingTokens = cleaned.split(Regex("\\s+")).filter { tok ->
+            val t = tok.trim(',', ';', '.', ' ')
+            if (t.isEmpty()) return@filter false
+            if (Regex("^(10|11|12|13|[jkq][12]|ef)$", RegexOption.IGNORE_CASE).matches(t)) return@filter false
+            if (courseClean.isNotEmpty() && t.equals(courseClean, ignoreCase = false)) return@filter false
+            if (subjectClean.isNotEmpty() && t.equals(subjectClean, ignoreCase = false)) return@filter false
+            if (roomClean.isNotEmpty() && t.equals(roomClean, ignoreCase = true)) return@filter false
+            true
+        }
+        return remainingTokens.isEmpty()
     }
 
     /**
@@ -473,11 +582,15 @@ object PlanParser {
             val rawActiveDayLessons = lessons
                 .filter { lesson ->
                     val d = lesson.day.trim()
-                    lesson.status != LessonStatus.CANCELLED && (
+                    val explicitDate = LessonHistoryLogic.parseColumnDate(lesson.date)
+                    val dateMatches = if (explicitDate != null) {
+                        explicitDate == date
+                    } else {
                         d.equals(germanDay, ignoreCase = true) ||
                             d.startsWith(germanDay, ignoreCase = true) ||
                             d.contains(shortDate)
-                        )
+                    }
+                    lesson.status != LessonStatus.CANCELLED && dateMatches
                 }
             val activeDayLessons = applyWednesdayAbFilter(rawActiveDayLessons, date, wednesdayAbConfig, holidays)
                 .map { it to resolvePeriodTime(it.period) }
@@ -544,6 +657,52 @@ object PlanParser {
             }
         }
         return null
+    }
+
+    /**
+     * Checks whether a previously scheduled break target ([nextStartTime], [nextCourse]) is now
+     * cancelled (or falls on a holiday) in [lessons] for [now]'s date.
+     */
+    fun isBreakTargetCancelled(
+        lessons: List<Lesson>,
+        nextStartTime: String,
+        nextCourse: String,
+        now: LocalDateTime = LocalDateTime.now(),
+        wednesdayAbConfig: WednesdayAbConfig = WednesdayAbConfig(),
+        holidays: List<HolidayPeriod> = AbWeekCalendar.DEFAULT_HOLIDAYS
+    ): Boolean {
+        val date = now.toLocalDate()
+        if (AbWeekCalendar.isHoliday(date, holidays)) return true
+        if (lessons.isEmpty()) return false
+
+        val germanDay = when (date.dayOfWeek) {
+            DayOfWeek.MONDAY -> "Montag"
+            DayOfWeek.TUESDAY -> "Dienstag"
+            DayOfWeek.WEDNESDAY -> "Mittwoch"
+            DayOfWeek.THURSDAY -> "Donnerstag"
+            DayOfWeek.FRIDAY -> "Freitag"
+            DayOfWeek.SATURDAY -> "Samstag"
+            DayOfWeek.SUNDAY -> return false
+        }
+        val shortDate = date.format(DateTimeFormatter.ofPattern("dd.MM"))
+
+        val dayLessons = lessons.filter { lesson ->
+            val explicitDate = LessonHistoryLogic.parseColumnDate(lesson.date)
+            if (explicitDate != null) {
+                explicitDate == date
+            } else {
+                val d = lesson.day.trim()
+                d.equals(germanDay, ignoreCase = true) ||
+                    d.startsWith(germanDay, ignoreCase = true) ||
+                    d.contains(shortDate)
+            }
+        }
+        val filtered = applyWednesdayAbFilter(dayLessons, date, wednesdayAbConfig, holidays)
+        val matching = filtered.filter { lesson ->
+            resolvePeriodTime(lesson.period).startTime == nextStartTime &&
+                lesson.course.ifBlank { "Unterricht" } == nextCourse
+        }
+        return matching.isNotEmpty() && matching.all { it.status == LessonStatus.CANCELLED }
     }
 
     private val CORE_WEEKDAYS = listOf("Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag")
@@ -614,6 +773,28 @@ object PlanParser {
         }
 
         return availableDays.first()
+    }
+
+    /**
+     * Formats the week date range from extracted lesson dates (e.g. "07.12.–11.12.2026"),
+     * falling back to [fallbackPlanDate] if no lesson carries an explicit date.
+     */
+    fun formatWeekDateRange(
+        lessons: List<Lesson>,
+        fallbackPlanDate: String = ""
+    ): String {
+        val dates = lessons.mapNotNull { LessonHistoryLogic.parseColumnDate(it.date) }.distinct().sorted()
+        if (dates.isEmpty()) return fallbackPlanDate
+        val minDate = dates.first()
+        val maxDate = dates.last()
+        val fullFmt = DateTimeFormatter.ofPattern("dd.MM.yyyy")
+        if (minDate == maxDate) return minDate.format(fullFmt)
+        return if (minDate.year == maxDate.year) {
+            val shortFmt = DateTimeFormatter.ofPattern("dd.MM.")
+            "${minDate.format(shortFmt)}–${maxDate.format(fullFmt)}"
+        } else {
+            "${minDate.format(fullFmt)}–${maxDate.format(fullFmt)}"
+        }
     }
 
     fun parseFilterStats(json: String): FilterStats {

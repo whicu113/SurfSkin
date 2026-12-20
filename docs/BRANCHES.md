@@ -66,6 +66,20 @@ getesteten Stand `feat/communication-modern` (`631fe86`); die Doku wird dort üb
 - Befehl: `./gradlew lintDebug testDebugUnitTest installDebug --console=plain` mit
   `JAVA_HOME` auf JDK 17 (`/tmp/jdk17dl/jdk-17.0.21.1+2`).
 
+## Merge-Vorbereitung `feat/integration-merge` (20.12.2026)
+
+- Branch `feat/integration-merge` erstellt von `feat/integration` (`d8f90b7`) und `origin/main` (`4019fca`) gemergt (`git merge --no-ff --no-commit origin/main`).
+- **`origin/main` (`4019fca`) blieb unberührt.**
+- **Automatisch gemergt (behalten von `origin/main`):**
+  - `alarm/BackgroundPlanSyncWorker.kt`, `alarm/SchoolAlarmScheduler.kt` (Pausenbenachrichtigungen bei Entfall)
+  - `data/JsInjector.kt`, `data/LessonHistory.kt`, `data/PrefsManager.kt` (Backup/Restore mit Merge & 2-MB-Limit, Session-Persistenz)
+  - `app/src/test/java/com/monkee/iservplan/LessonHistoryTest.kt`
+- **Konflikte und Auflösung:**
+  - `AGENTS.md`, `docs/STATUS.md`: **`--ours`** (`feat/integration` gewinnt, da aktueller als `origin/main`).
+  - `MainActivity.kt`, `ui/screens/MainScreen.kt`, `ui/screens/SetupScreen.kt`: **`--ours`** (`feat/integration` Tagesband-/Mail-/Kanäle-/Kalender-/Printing-/Fokus-/Freunde-UI gewinnt gegenüber dem älteren UI-Cleanup auf `main`).
+  - `data/PlanParser.kt`: **manuell zusammengeführt** (`MergedLessonBlock` von `origin/main` übernommen, Konstantenname `DEFAULT_PERIOD_TIMES` von `feat/integration` behalten).
+  - `app/src/test/java/com/monkee/iservplan/PlanParserAndInjectorTest.kt`: **manuell zusammengeführt** (alle Tests von beiden Branches behalten).
+
 ## Remote-Branches löschen
 
 Kein Remote-Branch wurde gelöscht: `feat/printing`, `feat/tagesband-profiles` und

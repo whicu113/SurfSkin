@@ -174,7 +174,82 @@ object LessonHistoryLogic {
             emptyList()
         }
     }
+
+    const val MAX_BACKUP_BYTES: Int = 2 * 1024 * 1024
+
+    fun parseBackupJson(json: String): Result<List<HistoryEntry>> {
+        if (json.isBlank()) {
+            return Result.failure(IllegalArgumentException("Leere Datei"))
+        }
+        val bytes = json.toByteArray(Charsets.UTF_8).size
+        if (bytes > MAX_BACKUP_BYTES) {
+            return Result.failure(IllegalArgumentException("Datei ist größer als 2 MB"))
+        }
+        return try {
+            val root = JSONObject(json)
+            val arr = root.optJSONArray("entries")
+                ?: return Result.failure(IllegalArgumentException("Feld 'entries' fehlt"))
+            val result = ArrayList<HistoryEntry>(arr.length())
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i)
+                    ?: return Result.failure(IllegalArgumentException("Ungültiger Eintrag #$i"))
+                val date = try {
+                    LocalDate.parse(obj.optString("date", ""))
+                } catch (_: Exception) {
+                    return Result.failure(IllegalArgumentException("Ungültiges Datum in Eintrag #$i"))
+                }
+                val period = obj.optInt("period", -1)
+                if (period <= 0 || period == 7) continue
+                val statusName = obj.optString("status", "")
+                val status = LessonStatus.entries.firstOrNull { it.name == statusName }
+                    ?: return Result.failure(IllegalArgumentException("Ungültiger Status in Eintrag #$i"))
+                result.add(
+                    HistoryEntry(
+                        date = date,
+                        period = period,
+                        course = obj.optString("course", ""),
+                        room = obj.optString("room", ""),
+                        status = status
+                    )
+                )
+            }
+            Result.success(
+                result
+                    .distinctBy { it.date to it.period }
+                    .sortedWith(compareBy({ it.date }, { it.period }))
+            )
+        } catch (e: Exception) {
+            Result.failure(IllegalArgumentException("Ungültige JSON-Datei"))
+        }
+    }
+
+    /**
+     * Merges [imported] entries into [existing] without modifying or deleting any existing days.
+     * Only dates missing from [existing] are added.
+     */
+    fun mergeImportedHistory(
+        existing: List<HistoryEntry>,
+        imported: List<HistoryEntry>
+    ): List<HistoryEntry> {
+        if (imported.isEmpty()) {
+            return existing.sortedWith(compareBy({ it.date }, { it.period }))
+        }
+        val existingDates = existing.map { it.date }.toHashSet()
+        val additions = imported.filter { it.date !in existingDates }
+        if (additions.isEmpty()) {
+            return existing.sortedWith(compareBy({ it.date }, { it.period }))
+        }
+        return (existing + additions)
+            .distinctBy { it.date to it.period }
+            .sortedWith(compareBy({ it.date }, { it.period }))
+    }
 }
+
+data class HistoryImportResult(
+    val entries: List<HistoryEntry>,
+    val addedDaysCount: Int,
+    val addedEntriesCount: Int
+)
 
 class LessonHistoryStore(context: Context) {
 
@@ -213,6 +288,31 @@ class LessonHistoryStore(context: Context) {
             writeAtomic(LessonHistoryLogic.entriesToJson(merged))
         }
         merged
+    }
+
+    fun exportBackupJson(): String = synchronized(LOCK) {
+        LessonHistoryLogic.entriesToJson(loadEntries())
+    }
+
+    fun importBackupJson(rawJson: String): Result<HistoryImportResult> = synchronized(LOCK) {
+        val parsed = LessonHistoryLogic.parseBackupJson(rawJson).getOrElse {
+            return Result.failure(it)
+        }
+        val existing = loadEntries()
+        val existingDates = existing.map { it.date }.toHashSet()
+        val additions = parsed.filter { it.date !in existingDates }
+        val merged = LessonHistoryLogic.mergeImportedHistory(existing, parsed)
+        if (merged != existing) {
+            writeAtomic(LessonHistoryLogic.entriesToJson(merged))
+        }
+        val addedDays = additions.map { it.date }.distinct().size
+        Result.success(
+            HistoryImportResult(
+                entries = merged,
+                addedDaysCount = addedDays,
+                addedEntriesCount = additions.size
+            )
+        )
     }
 
     private fun writeAtomic(json: String) {
