@@ -48,7 +48,7 @@ app/src/main/
 │           ├── ChannelsScreen.kt        # Native demo Kanäle + WebView fallback, reactions, replies, pin/mute
 │           ├── CommunicationShared.kt   # Shared communication UI components/fallback screen
 │           └── DoomscrollFeed.kt        # Endless German Wikipedia summary feed + Reddit memes (Developer Options opt-in)
-└── test/java/com/monkee/iservplan/      # 34 JVM test classes (260 tests)
+└── test/java/com/monkee/iservplan/      # 34 JVM test classes (263 tests)
 ```
 
 ---
@@ -73,7 +73,7 @@ app/src/main/
 - **Exact alarm (`AlarmManager.setAlarmClock`)** managed by `SchoolAlarmScheduler`; `AlarmService` runs as `mediaPlayback` foreground service with USAGE_ALARM audio + vibration + full-screen `AlarmRingingActivity`.
 - **Evening Check (`22:00`, configurable `20:00–23:00`)** and **Morning Sync (`wake - 40m`)** via `goAsync()` + partial `WakeLock` + `HeadlessPlanFetcher`; **Periodic Background Sync** every 4 hours via WorkManager when alarm/break notifications are enabled.
 - **Break Reminders:** opt-in; only after at least one active lesson earlier that day; skips 0-minute breaks; auto-deletes 5 minutes after `nextStartTime` via `setTimeoutAfter` + `ACTION_BREAK_EXPIRE`.
-- **Settings vs Developer Options:** user-facing toggles in `SettingsSheet`; **Developer Options** holds feed controls, diagnostics, alarm/sync tests, communication tests (`Geplante Nachricht (5 s) testen`, `Hintergrund-Test planen (120 s)`) and debug-only `FAULT-INJECTION` chips.
+- **Settings vs Developer Options:** user-facing toggles in `SettingsSheet`; **Developer Options** holds feed controls, diagnostics, alarm/sync tests, `Geplante Nachricht (5 s) testen`, and debug-only `Hintergrund-Test planen (120 s)` plus `FAULT-INJECTION` chips.
 
 ### D. Doomscroll Feed (`DoomscrollFeed.kt`)
 - **Wikipedia-only default:** random German Wikipedia summaries via one batch request (`grnlimit=15`), filters disambiguations, invalid pageids and stubs (<70 chars).
@@ -84,10 +84,10 @@ app/src/main/
 - **Real repositories:** `IservMailRepository` / `IservChatRepository` return `WEBVIEW_FALLBACK` capabilities, empty lists and `SendResult.NotSupported`; they never pretend success. `CommunicationExecution` in non-demo mode marks a stray scheduled item `FAILED` with a clear message.
 - **Persistence:** atomic JSON files in `filesDir` (+ `.bak` fallback): `communication_outbox_v1.json`, `communication_snooze_v1.json`, `communication_reminders_v1.json`.
 - **Background work:** WorkManager unique names `communication_outbox_<id>` (`ScheduledSendWorker`, `NetworkType.CONNECTED`), `communication_snooze_<id>` (`SnoozeRestoreWorker`), `communication_reminder_<id>` (`ReminderNotifyWorker`). `ScheduledSendWorker` handles at-most-once state machine: early runs defer/re-arm (never send before `scheduledAtMillis`), interrupted `SENDING` → `UNKNOWN`, `UNKNOWN` never auto-retried, confirmed failure retried only up to `MAX_RETRIES = 3`.
-- **Background policies (`CommunicationBackgroundPolicy.kt`):** `CommunicationWorkPolicy` gives pure, unit-tested rules for deferral, re-arm after boot/start/time change, snooze/reminder rescheduling and debug fault outcomes. `CommunicationRuntime.rearmPendingWork()` re-enqueues pending outbox/snooze/reminder work; called from `SchoolAlarmReceiver` (`BOOT_COMPLETED`, `MY_PACKAGE_REPLACED`, `TIME_SET`, `TIMEZONE_CHANGED`) and `MainScreen` start. Worker-side reschedules use `ExistingWorkPolicy.APPEND_OR_REPLACE`; cancel/delete cancels unique work.
+- **Background policies (`CommunicationBackgroundPolicy.kt`):** `CommunicationWorkPolicy` gives pure, unit-tested rules for deferral, re-arm after boot/start/time change, snooze/reminder rescheduling, debug fault outcomes and notification retention. `CommunicationRuntime.rearmPendingWork()` re-enqueues pending outbox/snooze/reminder work; called from `SchoolAlarmReceiver` (`BOOT_COMPLETED`, `MY_PACKAGE_REPLACED`, `TIME_SET`, `TIMEZONE_CHANGED`) and `MainScreen` start. For `SENDING` outbox items re-arm uses `ExistingWorkPolicy.KEEP` so an in-flight worker is not cancelled; only `SCHEDULED` items are replaced. Worker-side reschedules use `ExistingWorkPolicy.APPEND_OR_REPLACE`; cancel/delete cancels unique work.
 - **Debug fault injection:** `PrefsManager.communicationFaultMode` (`communication_fault_mode`), chips in Developer Options. Honoured only if `FLAG_DEBUGGABLE` **and** `communicationDemoMode`; never affects real sends. `FAILED` → `Fault-Injection: Versand fehlgeschlagen`; `UNKNOWN` → `Fault-Injection: Zustellung unklar`.
 - **Security:** no credentials/tokens/message contents in logs. No real IMAP/SMTP credentials are stored in the app today. Never log secrets or message bodies; any future credentials go only in Keystore/EncryptedSharedPreferences with opt-in.
-- **Notifications:** channels `communication_outbox`, `communication_snooze`, `communication_digest`, `communication_reminder`; deep-link destinations `mail`, `channels`, `scheduled` (`CommunicationDestinations`). Delivered reminders are removed from the store after posting.
+- **Notifications:** channels `communication_outbox`, `communication_snooze`, `communication_digest`, `communication_reminder`; deep-link destinations `mail`, `channels`, `scheduled` (`CommunicationDestinations`). Posting returns `Boolean`; delivered reminders are removed only after posting succeeded, and undelivered snoozes/reminders stay persisted when `POST_NOTIFICATIONS` is missing.
 - **Docs:** `docs/MAILCHANNELS_HANDOFF.md` (architecture, device verification, IMAP/SMTP plan, Messenger spike) and `docs/COMMUNICATION_REDTEAM.md` (failure-mode table).
 
 ---
@@ -96,8 +96,8 @@ app/src/main/
 
 ### Confirmed Working (after final edits, 20.12.2026)
 
-1. **Unit tests (`testDebugUnitTest` on JDK 17):** `260/260` passing across 34 test classes, including all parser/alarm/break/case/printing suites plus communication suites (`CommunicationOutboxTest`, `CommunicationSchedulingTest`, `CommunicationSnoozeDigestDateTest`, and `CommunicationBackgroundPolicyTest` with 9 regression tests for early-send deferral, re-arm, snooze/reminder clock bugs, fault injection).
-2. **Lint (`lintDebug` on JDK 17):** `0 errors`; remaining warnings are pre-existing/out of scope (dependency versions, targetSdk 35, printing, battery-life, obsolete lint check, etc.).
+1. **Unit tests (`testDebugUnitTest` on JDK 17):** `263/263` passing across 34 test classes, including all parser/alarm/break/case/printing suites plus communication suites (`CommunicationOutboxTest`, `CommunicationSchedulingTest`, `CommunicationSnoozeDigestDateTest`, and `CommunicationBackgroundPolicyTest` with 12 regression tests for early-send deferral, re-arm, SENDING keep policy, notification retention, snooze/reminder clock bugs and fault injection).
+2. **Lint (`lintDebug` on JDK 17):** `0 errors, 27 warnings`; all remaining warnings are pre-existing/out of scope (e.g. `AppStateCard` ModifierParameter, dependency versions, targetSdk 35, printing, battery-life, obsolete lint check).
 3. **Build/install:** `assembleDebug` and `installDebug` succeeded on the connected `A142` (Android 17, wireless ADB) and kept app data.
 4. **Device verification of communication background behavior (`A142`, Android 17, 20.12.2026, demo mode, `POST_NOTIFICATIONS` granted, `Europe/Berlin`):**
    - **FAILED injection (5 s):** outbox `FAILED`, `attempts=1`, `lastError=Fault-Injection: Versand fehlgeschlagen`; UI `Fehlgeschlagen` + error; no auto-retry.
@@ -107,7 +107,7 @@ app/src/main/
    - **Force-stop:** after scheduling the 120-s test and `am force-stop`, no package jobs remained in jobscheduler, no process ran, and outbox stayed `SCHEDULED attempts=0` 98 s past due (no delivery). After opening the app, overdue work was re-armed and delivered (`SENT attempts=1`, snooze/reminder removed). In an earlier run reopened before due, the remaining 40 s delay was re-armed and delivered at target. Force-stop is an OS limitation: the app cannot wake until reopened.
    - **Doze:** scheduled test, app backgrounded, battery unplugged, `dumpsys deviceidle force-idle`; 20 s after due in deep Doze (`mWakefulness=Dozing`, `mScreenOn=false`, `mState=IDLE`) outbox was still `SCHEDULED attempts=0` with snooze/reminder pending. After `dumpsys deviceidle unforce` + `battery reset`, deep state became `ACTIVE` and all three jobs were delivered (`SENT attempts=1`, snooze/reminder removed). Delivery is deferred in Doze (documented limitation).
    - **Timezone/clock:** switched to `Asia/Tokyo` (`auto_time_zone=0`; `TIMEZONE_CHANGED` broadcast observed) with target epoch unchanged and outbox `SCHEDULED`; moved clock 10 min back (`auto_time=0`) with no early send (`SCHEDULED attempts=0`); moved clock to target + 5 s → `SENT attempts=1` within ~9 s, snooze/reminder removed. Restored `Europe/Berlin`, `auto_time=1`, `auto_time_zone=1`, device time within 1 s of host.
-   - **UI:** Developer Options showed the background-test button and debug-only fault chips; status screens reflected `FAILED`/`UNKNOWN`/`SENT` correctly.
+   - **UI:** Developer Options showed the debug-only background-test button and fault chips; status screens reflected `FAILED`/`UNKNOWN`/`SENT` correctly.
 5. **Printing/previous work:** see `docs/PRINTING_HANDOFF.md` and git history; no regressions expected from communication-only changes.
 
 ### Not Yet End-to-End Verified / Open (honest list)

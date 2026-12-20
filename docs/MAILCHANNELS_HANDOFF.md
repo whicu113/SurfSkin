@@ -62,17 +62,23 @@ die noch offenen Schritte für native Mail-/Kanal-Anbindung.
   - Re-Arm nach Boot, App-Start, Paket-Update und Uhrzeit-/Zeitzonenwechsel über
     `CommunicationRuntime.rearmPendingWork()`; `SchoolAlarmReceiver` ruft dies für
     `BOOT_COMPLETED`, `MY_PACKAGE_REPLACED`, `TIME_SET` und `TIMEZONE_CHANGED` auf,
-    `MainScreen` beim Start.
+    `MainScreen` beim Start. Für Items im Status `SENDING` nutzt das Re-Arm
+    `ExistingWorkPolicy.KEEP`, damit ein laufender Sende-Worker nicht abgebrochen wird;
+    nur `SCHEDULED`-Items werden mit neu berechneter Verzögerung ersetzt.
   - Snooze- und Erinnerungs-Worker planen bei zu frühem Lauf neu (`APPEND_OR_REPLACE`),
     statt fälschlich eine Erinnerung anzulegen oder zu früh zu feuern.
-  - Eine zugestellte Erinnerung wird nach dem Posten aus dem Store entfernt.
+  - Eine zugestellte Erinnerung wird nur dann aus dem Store entfernt, wenn die
+    Benachrichtigung tatsächlich gepostet wurde (`postReminder` liefert `Boolean`). Fehlt
+    `POST_NOTIFICATIONS`, bleiben Erinnerung und fällige Snoozes gespeichert, statt still
+    verloren zu gehen.
 - **Debug-Fault-Injection:** Developer Options → `FAULT-INJECTION` (`Aus`/`FAILED`/`UNKNOWN`).
   Wird nur in `FLAG_DEBUGGABLE`-Builds **und** nur im Demo-Modus angewandt; ein echter Versand
   kann dadurch nie beeinflusst werden. `FAILED` erzeugt `Fault-Injection: Versand fehlgeschlagen`,
   `UNKNOWN` erzeugt `Fault-Injection: Zustellung unklar` und wird nie automatisch wiederholt.
-- **Debug-Hintergrundtest:** Developer Options → `Hintergrund-Test planen (120 s)` plant
-  gemeinsam einen Demo-Versand, eine Snooze-Wiederherstellung und eine lokale Erinnerung.
-  `Geplante Nachricht (5 s) testen` plant nur einen Demo-Versand.
+- **Debug-Hintergrundtest:** Developer Options → `Hintergrund-Test planen (120 s)` (nur in
+  Debug-Builds sichtbar) plant gemeinsam einen Demo-Versand, eine Snooze-Wiederherstellung
+  und eine lokale Erinnerung. `Geplante Nachricht (5 s) testen` plant nur einen Demo-Versand.
+  Die Fault-Chips gelten für alle folgenden Demo-Versände, bis `Aus` gewählt wird.
 
 ## 5. Geräteprüfung (A142, Android 17, 20.12.2026)
 
@@ -190,8 +196,9 @@ JAVA_HOME=/pfad/zu/jdk-17 ./gradlew assembleDebug installDebug --console=plain
 
 Hinweis: `gradle/gradle-daemon-jvm.properties` kann in dieser Umgebung Java 25 erzwingen und
 `lintDebug` auf JDK 17 stören; die Datei darf nicht dauerhaft geändert werden. Der letzte
-vollständige Lauf auf JDK 17 ergab `260/260` Unit-Tests grün, `lintDebug` ohne Fehler und
-`assembleDebug`/`installDebug` erfolgreich (Details im Abschlussbericht).
+vollständige Lauf auf JDK 17 ergab `263/263` Unit-Tests grün, `lintDebug` mit 0 Fehlern
+(27 vorbestehende Warnungen, u. a. `AppStateCard`-ModifierReihenfolge und Abhängigkeitsversionen)
+und `assembleDebug`/`installDebug` erfolgreich (Details im Abschlussbericht).
 
 ## 9. Bekannte Grenzen
 

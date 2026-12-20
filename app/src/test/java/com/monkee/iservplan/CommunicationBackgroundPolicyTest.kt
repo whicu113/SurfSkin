@@ -7,6 +7,7 @@ import com.monkee.iservplan.data.communication.OutboxItem
 import com.monkee.iservplan.data.communication.OutboxKind
 import com.monkee.iservplan.data.communication.OutboxLogic
 import com.monkee.iservplan.data.communication.OutboxStatus
+import com.monkee.iservplan.data.communication.RearmPolicy
 import com.monkee.iservplan.data.communication.ReminderWorkerDecision
 import com.monkee.iservplan.data.communication.SnoozeItem
 import com.monkee.iservplan.data.communication.SnoozeKind
@@ -168,5 +169,33 @@ class CommunicationBackgroundPolicyTest {
         assertNull(CommunicationWorkPolicy.forcedFaultOutcome(sending, CommunicationFaultMode.NONE))
         // Sanity: the normal SENDING state is still valid for confirmation.
         assertEquals(OutboxStatus.SENT, OutboxLogic.confirmSent(sending)!!.status)
+    }
+
+    @Test
+    fun `rearm keeps existing work for SENDING so an in-flight send is not cancelled`() {
+        val sending = scheduled().copy(status = OutboxStatus.SENDING, sendingStartedAtMillis = now)
+        assertEquals(RearmPolicy.KEEP_EXISTING, CommunicationWorkPolicy.outboxRearmPolicy(sending))
+        assertEquals(RearmPolicy.REPLACE, CommunicationWorkPolicy.outboxRearmPolicy(scheduled()))
+    }
+
+    @Test
+    fun `snoozes without posted notification stay persisted`() {
+        val all = listOf(
+            snooze("due_delivered", until = now - 1_000L),
+            snooze("due_missing_permission", until = now - 500L),
+            snooze("future", until = now + 5_000L)
+        )
+        val kept = CommunicationWorkPolicy.snoozesToKeepAfterRestore(
+            all = all,
+            nowMillis = now,
+            deliveredIds = setOf("due_delivered")
+        )
+        assertEquals(setOf("due_missing_permission", "future"), kept.map { it.id }.toSet())
+    }
+
+    @Test
+    fun `reminder is only removed after a posted notification`() {
+        assertFalse(CommunicationWorkPolicy.shouldRemoveReminderAfterNotify(false))
+        assertTrue(CommunicationWorkPolicy.shouldRemoveReminderAfterNotify(true))
     }
 }

@@ -28,6 +28,11 @@ sealed interface ReminderWorkerDecision {
     data class Reschedule(val delayMillis: Long) : ReminderWorkerDecision
 }
 
+enum class RearmPolicy {
+    KEEP_EXISTING,
+    REPLACE
+}
+
 /**
  * Pure planning rules for background communication work.
  *
@@ -61,6 +66,13 @@ object CommunicationWorkPolicy {
                 OutboxStatus.CANCELLED -> null
             }
         }
+
+    /**
+     * Existing work must never be replaced for an item in SENDING: the send is already running.
+     * Replacing it would cancel the worker and turn a potentially successful send into UNKNOWN.
+     */
+    fun outboxRearmPolicy(item: OutboxItem): RearmPolicy =
+        if (item.status == OutboxStatus.SENDING) RearmPolicy.KEEP_EXISTING else RearmPolicy.REPLACE
 
     /** Pending (not yet expired) snoozes that must keep their restore worker. */
     fun snoozeWork(items: List<SnoozeItem>, nowMillis: Long): List<PendingCommunicationWork> =
@@ -111,4 +123,17 @@ object CommunicationWorkPolicy {
                 "Fault-Injection: Zustellung unklar"
             )
         }
+
+    /** Keeps due snoozes whose restore notification could not be posted. */
+    fun snoozesToKeepAfterRestore(
+        all: List<SnoozeItem>,
+        nowMillis: Long,
+        deliveredIds: Set<String>
+    ): List<SnoozeItem> {
+        val (pending, due) = SnoozeLogic.restore(all, nowMillis)
+        return pending + due.filter { it.id !in deliveredIds }
+    }
+
+    /** A delivered reminder may only be removed after its notification was actually posted. */
+    fun shouldRemoveReminderAfterNotify(posted: Boolean): Boolean = posted
 }

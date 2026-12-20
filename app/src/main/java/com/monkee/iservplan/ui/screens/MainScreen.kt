@@ -4458,28 +4458,28 @@ private fun SettingsSheet(
 
                     Spacer(modifier = Modifier.height(AppSpacing.sm))
 
-                    OutlinedButton(
-                        onClick = onTestBackgroundCommunication,
-                        shape = RoundedCornerShape(AppRadius.md),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(AppSizes.buttonHeight)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.NotificationsActive,
-                            contentDescription = null,
-                            modifier = Modifier.size(AppSizes.iconMedium)
-                        )
-                        Spacer(modifier = Modifier.width(AppSpacing.sm))
-                        Text("Hintergrund-Test planen (120 s)", style = MaterialTheme.typography.titleSmall)
-                    }
-                    Text(
-                        text = "Plant Demo-Senden, Snooze und Erinnerung gemeinsam in 120 Sekunden.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-
                     if (isDebuggable) {
+                        OutlinedButton(
+                            onClick = onTestBackgroundCommunication,
+                            shape = RoundedCornerShape(AppRadius.md),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(AppSizes.buttonHeight)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.NotificationsActive,
+                                contentDescription = null,
+                                modifier = Modifier.size(AppSizes.iconMedium)
+                            )
+                            Spacer(modifier = Modifier.width(AppSpacing.sm))
+                            Text("Hintergrund-Test planen (120 s)", style = MaterialTheme.typography.titleSmall)
+                        }
+                        Text(
+                            text = "Plant Demo-Senden, Snooze und Erinnerung gemeinsam in 120 Sekunden.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+
                         Spacer(modifier = Modifier.height(AppSpacing.md))
                         Text(
                             text = "FAULT-INJECTION (NUR DEBUG-BUILD, NUR DEMO)",
@@ -4497,7 +4497,7 @@ private fun SettingsSheet(
                             }
                         }
                         Text(
-                            text = "Gilt nur für den nächsten geplanten Demo-Versand. FAILED = sofort fehlgeschlagen, UNKNOWN = Zustellung unklar.",
+                            text = "Gilt für alle geplanten Demo-Versände, bis du wieder Aus wählst. FAILED = sofort fehlgeschlagen, UNKNOWN = Zustellung unklar.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

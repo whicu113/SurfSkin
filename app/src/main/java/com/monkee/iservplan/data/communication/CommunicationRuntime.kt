@@ -147,8 +147,16 @@ class CommunicationRuntime(
      */
     fun rearmPendingWork(nowMillis: Long = System.currentTimeMillis()) {
         restoreDueSnoozes(nowMillis)
+        val outboxById = _outbox.value.associateBy { it.id }
         CommunicationWorkPolicy.outboxWork(_outbox.value, nowMillis).forEach { work ->
-            enqueueOutbox(work.id, work.delayMillis, ExistingWorkPolicy.REPLACE)
+            val policy = outboxById[work.id]
+                ?.let { CommunicationWorkPolicy.outboxRearmPolicy(it) }
+                ?: RearmPolicy.REPLACE
+            enqueueOutbox(
+                work.id,
+                work.delayMillis,
+                if (policy == RearmPolicy.KEEP_EXISTING) ExistingWorkPolicy.KEEP else ExistingWorkPolicy.REPLACE
+            )
         }
         CommunicationWorkPolicy.snoozeWork(_snoozes.value, nowMillis).forEach { work ->
             enqueueSnoozeRestore(work.id, work.delayMillis, ExistingWorkPolicy.REPLACE)
@@ -340,12 +348,15 @@ class CommunicationRuntime(
 
     /** Restores all expired snoozes. Returns the restored items so the UI can update. */
     fun restoreDueSnoozes(nowMillis: Long = System.currentTimeMillis()): List<SnoozeItem> {
-        val (pending, due) = SnoozeLogic.restore(_snoozes.value, nowMillis)
-        if (due.isNotEmpty()) {
-            persistSnoozes(pending)
-            due.forEach { CommunicationNotifications.postSnoozeRestored(appContext, it) }
+        val (_, due) = SnoozeLogic.restore(_snoozes.value, nowMillis)
+        if (due.isEmpty()) return emptyList()
+        val delivered = due.filter { CommunicationNotifications.postSnoozeRestored(appContext, it) }
+        val deliveredIds = delivered.map { it.id }.toSet()
+        val remaining = CommunicationWorkPolicy.snoozesToKeepAfterRestore(_snoozes.value, nowMillis, deliveredIds)
+        if (remaining != _snoozes.value) {
+            persistSnoozes(remaining)
         }
-        return due
+        return delivered
     }
 
     private fun enqueueSnoozeRestore(
@@ -575,20 +586,22 @@ object CommunicationNotifications {
         text: String,
         destination: String,
         groupKey: String? = null
-    ) {
-        if (!canPost(context)) return
-        ensureChannels(context)
-        val builder = NotificationCompat.Builder(context, channelId)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
-            .setContentTitle(title)
-            .setContentText(text)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
-            .setAutoCancel(true)
-            .setContentIntent(destinationIntent(context, destination, notificationId))
-            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
-        if (groupKey != null) builder.setGroup(groupKey).setGroupSummary(false)
-        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        manager.notify(notificationId, builder.build())
+    ): Boolean {
+        if (!canPost(context)) return false
+        return runCatching {
+            ensureChannels(context)
+            val builder = NotificationCompat.Builder(context, channelId)
+                .setSmallIcon(R.drawable.ic_launcher_foreground)
+                .setContentTitle(title)
+                .setContentText(text)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+                .setAutoCancel(true)
+                .setContentIntent(destinationIntent(context, destination, notificationId))
+                .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            if (groupKey != null) builder.setGroup(groupKey).setGroupSummary(false)
+            val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            manager.notify(notificationId, builder.build())
+        }.isSuccess
     }
 
     fun postOutboxStatus(context: Context, item: OutboxItem) {
@@ -620,9 +633,9 @@ object CommunicationNotifications {
         )
     }
 
-    fun postSnoozeRestored(context: Context, item: SnoozeItem) {
+    fun postSnoozeRestored(context: Context, item: SnoozeItem): Boolean {
         val destination = if (item.kind == SnoozeKind.MAIL) CommunicationDestinations.MAIL else CommunicationDestinations.CHANNELS
-        post(
+        return post(
             context = context,
             channelId = CHANNEL_SNOOZE,
             notificationId = NOTIFICATION_SNOOZE_BASE + (item.id.hashCode() and 0x3FF),
@@ -690,8 +703,8 @@ object CommunicationNotifications {
         }
     }
 
-    fun postReminder(context: Context, reminder: LocalReminder) {
-        post(
+    fun postReminder(context: Context, reminder: LocalReminder): Boolean {
+        return post(
             context = context,
             channelId = CHANNEL_REMINDER,
             notificationId = NOTIFICATION_REMINDER_BASE + (reminder.id.hashCode() and 0x3FF),
