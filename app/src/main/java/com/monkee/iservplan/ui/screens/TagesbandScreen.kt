@@ -55,6 +55,9 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.layout.Layout
+import android.content.res.Configuration
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -74,6 +77,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.monkee.iservplan.data.BlockVisualState
 import com.monkee.iservplan.data.DayTimelineLayout
 import com.monkee.iservplan.data.FriendOverlap
+import com.monkee.iservplan.data.LessonFocusLogic
 import com.monkee.iservplan.data.SubjectColorManager
 import com.monkee.iservplan.data.TagesbandCopy
 import com.monkee.iservplan.data.TagesbandLayout
@@ -120,7 +124,9 @@ fun TagesbandPlanScreen(
     allExtractedLessons: List<Lesson> = emptyList(),
     onOpenIserv: () -> Unit,
     onRetryLoad: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onOpenFocusLesson: ((TimelineBlock.LessonBlock, Color, List<FriendOverlap.CardFriendBadge>) -> Unit)? = null,
+    nowTimeOverride: LocalTime? = null
 ) {
     val colors = TagesbandTheme.colors
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -206,11 +212,13 @@ fun TagesbandPlanScreen(
         }
     }
 
-    val timeline = remember(dayLessons, selectedTab.isToday, nowTime) {
+    val isPortrait = LocalConfiguration.current.orientation != Configuration.ORIENTATION_LANDSCAPE
+    val effectiveNowTime = nowTimeOverride ?: nowTime
+    val timeline = remember(dayLessons, selectedTab.isToday, effectiveNowTime) {
         TagesbandLayout.buildDayTimeline(
             lessons = dayLessons,
             isToday = selectedTab.isToday,
-            nowTime = nowTime
+            nowTime = effectiveNowTime
         )
     }
 
@@ -225,6 +233,29 @@ fun TagesbandPlanScreen(
         holidays
     ) {
         FriendOverlap.computeMultiFriendTimeline(
+            timeline = timeline,
+            myDayLessons = dayLessons,
+            friends = friendProfiles,
+            allExtractedLessons = allExtractedLessons,
+            friendColorMap = friendColorMap,
+            dayName = selectedTab.dayName,
+            date = selectedTab.date,
+            myWednesdayAbConfig = wednesdayAbConfig,
+            holidays = holidays
+        )
+    }
+
+    val cardFriendsByBlockId = remember(
+        timeline,
+        dayLessons,
+        friendProfiles,
+        allExtractedLessons,
+        friendColorMap,
+        selectedTab,
+        wednesdayAbConfig,
+        holidays
+    ) {
+        FriendOverlap.computeFriendsOnCourseCards(
             timeline = timeline,
             myDayLessons = dayLessons,
             friends = friendProfiles,
@@ -354,7 +385,13 @@ fun TagesbandPlanScreen(
                         colorAssignments = colorAssignments,
                         multiFriendTimeline = multiFriendTimeline,
                         isToday = selectedTab.isToday,
-                        nowMinutes = nowTime.hour * 60 + nowTime.minute
+                        nowMinutes = effectiveNowTime.hour * 60 + effectiveNowTime.minute,
+                        cardFriendsByBlockId = cardFriendsByBlockId,
+                        onBlockClick = { block, color, friends ->
+                            if (LessonFocusLogic.isEligibleForFocus(block, isPortrait)) {
+                                onOpenFocusLesson?.invoke(block, color, friends)
+                            }
+                        }
                     )
                 }
             }
@@ -447,7 +484,9 @@ fun TagesbandTimelineCanvas(
     multiFriendTimeline: FriendOverlap.MultiFriendTimelineResult,
     isToday: Boolean,
     nowMinutes: Int,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    cardFriendsByBlockId: Map<String, List<FriendOverlap.CardFriendBadge>> = emptyMap(),
+    onBlockClick: ((TimelineBlock.LessonBlock, Color, List<FriendOverlap.CardFriendBadge>) -> Unit)? = null
 ) {
     val colors = TagesbandTheme.colors
     val friendAvatars = multiFriendTimeline.displayedFriends
@@ -497,9 +536,15 @@ fun TagesbandTimelineCanvas(
                             }
                             val isCurrent = block.visualState == BlockVisualState.CURRENT
                             val extra = if (isCurrent) TagesbandDimens.currentBlockExtraWidthPerSide else 0.dp
+                            val cardColor = SubjectColorManager.getSubjectColor(block.courseCode, colorAssignments)
+                            val cardFriends = cardFriendsByBlockId[block.id].orEmpty()
                             LessonBlockCard(
                                 block = block,
-                                subjectColor = SubjectColorManager.getSubjectColor(block.courseCode, colorAssignments),
+                                subjectColor = cardColor,
+                                cardFriends = cardFriends,
+                                onClick = if (isCurrent && onBlockClick != null) {
+                                    { onBlockClick(block, cardColor, cardFriends) }
+                                } else null,
                                 modifier = Modifier
                                     .width(colWidth + extra * 2)
                                     .heightIn(min = block.heightDp.dp)
@@ -806,10 +851,94 @@ private fun LeftRailAvatarCluster(
 }
 
 @Composable
+fun CardFriendAvatarGrid(
+    friends: List<FriendOverlap.CardFriendBadge>,
+    cardFillColor: Color,
+    textColor: Color,
+    modifier: Modifier = Modifier
+) {
+    if (friends.isEmpty()) return
+    val fontScale = LocalDensity.current.fontScale
+    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+        val layout = remember(friends, maxWidth, fontScale) {
+            FriendOverlap.layoutCardFriendBadges(
+                badges = friends,
+                availableWidthDp = maxWidth.value,
+                fontScale = fontScale
+            )
+        }
+        val avatarSize = (22f * fontScale.coerceIn(0.85f, 1.25f)).dp
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            layout.rows.forEachIndexed { rowIdx, rowBadges ->
+                val isLastRow = rowIdx == layout.rows.lastIndex
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    rowBadges.forEach { badge ->
+                        val bg = FriendColorPalette[badge.colorIndex % FriendColorPalette.size]
+                        val fg = SubjectColorManager.contrastTextColor(bg)
+                        Box(
+                            modifier = Modifier
+                                .size(avatarSize)
+                                .clip(CircleShape)
+                                .background(bg)
+                                .border(1.dp, cardFillColor, CircleShape)
+                                .semantics {
+                                    contentDescription = "${badge.friend.name} im gleichen Kurs"
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = badge.initials,
+                                style = TextStyle(
+                                    fontFamily = SpaceGroteskFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 9.sp,
+                                    lineHeight = 10.sp
+                                ),
+                                color = fg,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+                    if (isLastRow && layout.overflowCount > 0) {
+                        Box(
+                            modifier = Modifier
+                                .height(avatarSize)
+                                .clip(CircleShape)
+                                .background(textColor.copy(alpha = 0.16f))
+                                .padding(horizontal = 6.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "+${layout.overflowCount}",
+                                style = TextStyle(
+                                    fontFamily = InterFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 10.sp,
+                                    lineHeight = 11.sp
+                                ),
+                                color = textColor,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 fun LessonBlockCard(
     block: TimelineBlock.LessonBlock,
     subjectColor: Color,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    cardFriends: List<FriendOverlap.CardFriendBadge> = emptyList(),
+    onClick: (() -> Unit)? = null
 ) {
     val colors = TagesbandTheme.colors
     val cornerRadius = if (block.visualState == BlockVisualState.CURRENT) {
@@ -963,6 +1092,7 @@ fun LessonBlockCard(
             .then(shadowMod)
             .clip(RoundedCornerShape(cornerRadius))
             .background(fillColor)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(
                 horizontal = TagesbandDimens.blockPaddingHorizontal,
                 vertical = TagesbandDimens.blockPaddingVertical
@@ -979,18 +1109,28 @@ fun LessonBlockCard(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.Top
                 ) {
-                    Text(
-                        text = block.courseCode,
-                        style = TextStyle(
-                            fontFamily = SpaceGroteskFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 40.sp,
-                            lineHeight = 40.sp,
-                            letterSpacing = (-1.2).sp
-                        ),
-                        color = textColor,
-                        maxLines = 1
-                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = block.courseCode,
+                            style = TextStyle(
+                                fontFamily = SpaceGroteskFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 40.sp,
+                                lineHeight = 40.sp,
+                                letterSpacing = (-1.2).sp
+                            ),
+                            color = textColor,
+                            maxLines = 1
+                        )
+                        if (cardFriends.isNotEmpty()) {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            CardFriendAvatarGrid(
+                                friends = cardFriends,
+                                cardFillColor = fillColor,
+                                textColor = textColor
+                            )
+                        }
+                    }
                     // Countdown: "noch 23 Min" or "noch 1 Std. 05"
                     Row(verticalAlignment = Alignment.Bottom) {
                         Text(
@@ -1150,6 +1290,14 @@ fun LessonBlockCard(
                             color = textColor,
                             maxLines = 1
                         )
+                        if (cardFriends.isNotEmpty()) {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            CardFriendAvatarGrid(
+                                friends = cardFriends,
+                                cardFillColor = fillColor,
+                                textColor = textColor
+                            )
+                        }
                         val statusBadge = when (block.status) {
                             LessonStatus.ROOM_CHANGE -> TagesbandCopy.CHIP_ROOM_CHANGED
                             LessonStatus.SUBSTITUTION -> TagesbandCopy.CHIP_SUBSTITUTION

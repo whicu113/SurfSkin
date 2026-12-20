@@ -36,7 +36,11 @@ Updated: 2026-12-20
   - Temurin JDK 17: **`289/289` unit tests** (40 classes, 0 failures), **`lintDebug` 0 errors** (28 warnings), **`assembleDebug` green** (`gradle-daemon-jvm.properties` restored).
   - Visually verified on `A142` (Demo OFF): real **Kanäle** (`27 Räume`, `Alle · 27`, `Ungelesen · 1`, zero adjacent color collisions), real **Mail** (`Posteingang · 1`, `Gesendet`, `Entwürfe`, `Archiv`, filter tiles, `In IServ öffnen`, zero adjacent dot collisions), **Kalender** (padded orange buttons, white `Tag` pill, white `So 20` border).
   - Honest note: on Activity recreation (rotation + `font_scale=1.3`), `viewMode` survives (`rememberSaveable`), but the freshly recreated `WebView` reloads `/iserv/timetable` instead of the last visited URL (`/iserv/calendar/`).
-- [x] Step 6: Documentation updated, committed, and pushed to `origin/feat/integration`.
+- [x] Step 5d (Feature A + Feature B, 18:56–19:04 CET):
+  - **Feature A (Friends on subject card):** `FriendOverlap.computeFriendsOnCourseCards` + `layoutCardFriendBadges` + `CardFriendAvatarGrid` in `TagesbandScreen.kt` (time-axis `LeftRailAvatarCluster` untouched; `>=5` friends wrap into 2 rows, `+N` chip beyond `MAX_CARD_VISIBLE_FRIENDS = 8`); `FriendCardBadgesTest` (4 tests green).
+  - **Feature B (Portrait Lesson Focus Mode):** `LessonFocusLogic.kt` + `LessonFocusScreen.kt` (full-screen, system bars hidden, `FLAG_KEEP_SCREEN_ON`, 1s live progress, exit on tap/Back/landscape/lesson end, `@Preview` composables); wired into `TagesbandScreen.kt` and `MainScreen.kt` (bottom bar hidden); `LessonFocusLogicTest` (2 tests green).
+  - **Temurin JDK 17 gates:** `295/295` unit tests (42 classes, 0 failures), `lintDebug` 0 errors (28 warnings), `assembleDebug` + `installDebug` on `A142` succeeded (`gradle-daemon-jvm.properties` restored).
+  - **Verified on A142:** Plan tab (`v4_plan_card_friends.png`) renders cleanly with zero crashes and no regression on cards without friends. Live test with active shared-course friends and during an actual running school lesson remains open (Sunday evening).
 
 ## Honestly Unverified / Open Items
 1. `lintDebug` on JDK 17 could not run because only JDK 25 (`25.0.3`) is present in this environment; Java 25 triggers the known AGP lint version parser crash.

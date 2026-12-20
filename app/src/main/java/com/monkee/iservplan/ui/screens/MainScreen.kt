@@ -148,6 +148,7 @@ fun MainScreen(
     var canGoBack by remember { mutableStateOf(false) }
     var hasAutoNavigated by remember { mutableStateOf(false) }
     var autoNavPending by remember { mutableStateOf(false) }
+    var activeFocusBlock by remember { mutableStateOf<Triple<com.monkee.iservplan.data.TimelineBlock.LessonBlock, Color, List<com.monkee.iservplan.data.FriendOverlap.CardFriendBadge>>?>(null) }
     var calendarSkinActive by remember { mutableStateOf(false) }
     var calendarDirectMode by rememberSaveable { mutableStateOf(false) }
     var previousViewModeBeforeCalendar by rememberSaveable { mutableStateOf<Int?>(null) }
@@ -551,7 +552,7 @@ fun MainScreen(
         containerColor = if (showingNativePlan) TagesbandTheme.colors.background else MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         bottomBar = {
-            if (MainChromePolicy.showBottomTabBar(originalIservMode, isAuthPage, isPrintMode)) {
+            if (activeFocusBlock == null && MainChromePolicy.showBottomTabBar(originalIservMode, isAuthPage, isPrintMode)) {
                 val activeBottomTab = when {
                     viewMode == VIEW_MODE_MAIL -> TagesbandTab.MAIL
                     viewMode == VIEW_MODE_CHANNELS -> TagesbandTab.CHANNELS
@@ -1312,6 +1313,9 @@ fun MainScreen(
                         onRetryLoad = {
                             loadErrorMessage = null
                             webView?.reload()
+                        },
+                        onOpenFocusLesson = { block, color, friends ->
+                            activeFocusBlock = Triple(block, color, friends)
                         }
                     )
                     if (false) {
@@ -1405,6 +1409,15 @@ fun MainScreen(
                 }
             }
         }
+    }
+
+    activeFocusBlock?.let { (focusBlock, focusColor, focusFriends) ->
+        LessonFocusScreen(
+            block = focusBlock,
+            subjectColor = focusColor,
+            cardFriends = focusFriends,
+            onExit = { activeFocusBlock = null }
+        )
     }
 
     val pendingRevealInstance = caseUiState.pendingReveal
