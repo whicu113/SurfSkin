@@ -126,7 +126,8 @@ fun TagesbandPlanScreen(
     onRetryLoad: () -> Unit,
     modifier: Modifier = Modifier,
     onOpenFocusLesson: ((TimelineBlock.LessonBlock, Color, List<FriendOverlap.CardFriendBadge>) -> Unit)? = null,
-    nowTimeOverride: LocalTime? = null
+    nowTimeOverride: LocalTime? = null,
+    debugCardFriendsCount: Int? = null
 ) {
     val colors = TagesbandTheme.colors
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -253,19 +254,39 @@ fun TagesbandPlanScreen(
         friendColorMap,
         selectedTab,
         wednesdayAbConfig,
-        holidays
+        holidays,
+        debugCardFriendsCount
     ) {
-        FriendOverlap.computeFriendsOnCourseCards(
-            timeline = timeline,
-            myDayLessons = dayLessons,
-            friends = friendProfiles,
-            allExtractedLessons = allExtractedLessons,
-            friendColorMap = friendColorMap,
-            dayName = selectedTab.dayName,
-            date = selectedTab.date,
-            myWednesdayAbConfig = wednesdayAbConfig,
-            holidays = holidays
-        )
+        if (debugCardFriendsCount != null) {
+            val fixtureNames = listOf(
+                "Charlotte", "Lukas", "Maximilian-Alexander", "Anna-Sophie",
+                "Kilian", "Katharina-Elisabeth", "Jonas", "Emily",
+                "Sebastian", "Viktoria", "Tim", "Franziska"
+            )
+            val fixtureBadges = (0 until debugCardFriendsCount.coerceAtLeast(0)).map { idx ->
+                val name = fixtureNames[idx % fixtureNames.size]
+                FriendOverlap.CardFriendBadge(
+                    friend = UserProfile(id = "dbg_$idx", name = name, isOwn = false, courses = emptyList()),
+                    colorIndex = idx % FriendColorPalette.size,
+                    initials = FriendOverlap.formatTwoLetterInitials(name)
+                )
+            }
+            timeline.blocks.filterIsInstance<TimelineBlock.LessonBlock>().associate { blk ->
+                blk.id to if (blk.visualState == BlockVisualState.CANCELLED) emptyList() else fixtureBadges
+            }
+        } else {
+            FriendOverlap.computeFriendsOnCourseCards(
+                timeline = timeline,
+                myDayLessons = dayLessons,
+                friends = friendProfiles,
+                allExtractedLessons = allExtractedLessons,
+                friendColorMap = friendColorMap,
+                dayName = selectedTab.dayName,
+                date = selectedTab.date,
+                myWednesdayAbConfig = wednesdayAbConfig,
+                holidays = holidays
+            )
+        }
     }
 
     val subtitle = remember(dayLessons, selectedTab.isToday, nowTime) {

@@ -143,12 +143,14 @@ fun MainScreen(
     var webView by remember { mutableStateOf<WebView?>(null) }
     var isLoading by remember { mutableStateOf(true) }
     var loadErrorMessage by remember { mutableStateOf<String?>(null) }
-    var currentUrl by remember { mutableStateOf("") }
+    var currentUrl by rememberSaveable { mutableStateOf("") }
     var currentPageTitle by remember { mutableStateOf("") }
     var canGoBack by remember { mutableStateOf(false) }
-    var hasAutoNavigated by remember { mutableStateOf(false) }
+    var hasAutoNavigated by rememberSaveable { mutableStateOf(false) }
     var autoNavPending by remember { mutableStateOf(false) }
     var activeFocusBlock by remember { mutableStateOf<Triple<com.monkee.iservplan.data.TimelineBlock.LessonBlock, Color, List<com.monkee.iservplan.data.FriendOverlap.CardFriendBadge>>?>(null) }
+    var debugPlanTimeOverrideMinutes by rememberSaveable { mutableStateOf<Int?>(null) }
+    var debugCardFriendsCount by rememberSaveable { mutableStateOf<Int?>(null) }
     var calendarSkinActive by remember { mutableStateOf(false) }
     var calendarDirectMode by rememberSaveable { mutableStateOf(false) }
     var previousViewModeBeforeCalendar by rememberSaveable { mutableStateOf<Int?>(null) }
@@ -1155,7 +1157,7 @@ fun MainScreen(
                                 }
                             }
 
-                            loadUrl("$baseUrl/iserv/login")
+                            loadUrl(IservWebPagePolicy.resolveInitialUrl(currentUrl, baseUrl))
                             webView = this
                         }
                     },
@@ -1316,7 +1318,11 @@ fun MainScreen(
                         },
                         onOpenFocusLesson = { block, color, friends ->
                             activeFocusBlock = Triple(block, color, friends)
-                        }
+                        },
+                        nowTimeOverride = if (isDebuggable) debugPlanTimeOverrideMinutes?.let {
+                            java.time.LocalTime.of((it / 60).coerceIn(0, 23), (it % 60).coerceIn(0, 59))
+                        } else null,
+                        debugCardFriendsCount = if (isDebuggable) debugCardFriendsCount else null
                     )
                     if (false) {
                         NativeWeeklyPlanView(
@@ -1412,11 +1418,20 @@ fun MainScreen(
     }
 
     activeFocusBlock?.let { (focusBlock, focusColor, focusFriends) ->
+        val clockOverride = if (isDebuggable) debugPlanTimeOverrideMinutes else null
         LessonFocusScreen(
             block = focusBlock,
             subjectColor = focusColor,
             cardFriends = focusFriends,
-            onExit = { activeFocusBlock = null }
+            onExit = { activeFocusBlock = null },
+            clockSecondsProvider = if (clockOverride != null) {
+                { clockOverride * 60 }
+            } else {
+                {
+                    val t = java.time.LocalTime.now(java.time.ZoneId.systemDefault())
+                    t.hour * 3600 + t.minute * 60 + t.second
+                }
+            }
         )
     }
 
@@ -1729,6 +1744,10 @@ fun MainScreen(
             holidays = holidays,
             communicationDemoMode = commDemoMode,
             communicationFaultMode = commFaultMode,
+            debugPlanTimeOverrideMinutes = if (isDebuggable) debugPlanTimeOverrideMinutes else null,
+            onDebugPlanTimeOverrideChange = { debugPlanTimeOverrideMinutes = it },
+            debugCardFriendsCount = if (isDebuggable) debugCardFriendsCount else null,
+            onDebugCardFriendsCountChange = { debugCardFriendsCount = it },
             classroomModeEnabled = classroomModeEnabled,
             classroomAllowList = classroomAllowList,
             undoWindowSeconds = undoWindowSeconds,
@@ -3089,6 +3108,10 @@ private fun SettingsSheet(
     holidays: List<HolidayPeriod>,
     communicationDemoMode: Boolean,
     communicationFaultMode: CommunicationFaultMode,
+    debugPlanTimeOverrideMinutes: Int? = null,
+    onDebugPlanTimeOverrideChange: (Int?) -> Unit = {},
+    debugCardFriendsCount: Int? = null,
+    onDebugCardFriendsCountChange: (Int?) -> Unit = {},
     classroomModeEnabled: Boolean,
     classroomAllowList: List<String>,
     undoWindowSeconds: Int,
@@ -4629,6 +4652,51 @@ private fun SettingsSheet(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+
+                        Spacer(modifier = Modifier.height(AppSpacing.md))
+                        Text(
+                            text = "PLAN-UHRZEIT-OVERRIDE (NUR DEBUG, NUR PLAN-UI)",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(AppSpacing.xs))
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(AppSpacing.xs)
+                        ) {
+                            listOf(
+                                "Aus" to null,
+                                "08:15" to (8 * 60 + 15),
+                                "10:30" to (10 * 60 + 30),
+                                "16:00" to (16 * 60)
+                            ).forEach { (label, mins) ->
+                                FilterChip(
+                                    selected = debugPlanTimeOverrideMinutes == mins,
+                                    onClick = { onDebugPlanTimeOverrideChange(mins) },
+                                    label = { Text(label) }
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(AppSpacing.md))
+                        Text(
+                            text = "FREUNDE-FIXTURE (NUR DEBUG, NUR FACHKARTEN)",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(AppSpacing.xs))
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(AppSpacing.xs)
+                        ) {
+                            listOf(null, 0, 1, 3, 5, 8, 12).forEach { count ->
+                                FilterChip(
+                                    selected = debugCardFriendsCount == count,
+                                    onClick = { onDebugCardFriendsCountChange(count) },
+                                    label = { Text(count?.toString() ?: "Aus") }
+                                )
+                            }
+                        }
                     }
 
                     Spacer(modifier = Modifier.height(AppSpacing.sm))
