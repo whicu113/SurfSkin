@@ -526,11 +526,15 @@ private fun downloadBitmap(url: String): Bitmap? {
     }
 }
 
+@Suppress("ProduceStateDoesNotAssignValue") // false positive: value is assigned below
 @Composable
 private fun FeedImage(url: String, fullImage: Boolean = false) {
     val bitmap by produceState<Bitmap?>(initialValue = imageCache.get(url), key1 = url) {
-        if (value == null || value?.isRecycled == true) {
-            value = withContext(Dispatchers.IO) { downloadBitmap(url) }
+        val cached = value
+        value = if (cached == null || cached.isRecycled) {
+            withContext(Dispatchers.IO) { downloadBitmap(url) }
+        } else {
+            cached
         }
     }
     val validBitmap = bitmap?.takeIf { !it.isRecycled }

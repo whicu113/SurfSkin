@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -99,8 +100,8 @@ import kotlin.math.ceil
 
 enum class TagesbandTab {
     PLAN,
-    COURSES,
-    FRIENDS,
+    MAIL,
+    CHANNELS,
     MORE
 }
 
@@ -1409,13 +1410,15 @@ private fun TagesbandStateBlock(
 fun TagesbandBottomTabBar(
     activeTab: TagesbandTab,
     onSelectTab: (TagesbandTab) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    badgeCounts: Map<TagesbandTab, Int> = emptyMap()
 ) {
     val colors = TagesbandTheme.colors
     Column(
         modifier = modifier
             .fillMaxWidth()
             .background(colors.tabBar)
+            .navigationBarsPadding()
     ) {
         Box(
             modifier = Modifier
@@ -1433,8 +1436,8 @@ fun TagesbandBottomTabBar(
                 val isSelected = tab == activeTab
                 val label = when (tab) {
                     TagesbandTab.PLAN -> TagesbandCopy.TAB_PLAN
-                    TagesbandTab.COURSES -> TagesbandCopy.TAB_COURSES
-                    TagesbandTab.FRIENDS -> TagesbandCopy.TAB_FRIENDS
+                    TagesbandTab.MAIL -> TagesbandCopy.TAB_MAIL
+                    TagesbandTab.CHANNELS -> TagesbandCopy.TAB_CHANNELS
                     TagesbandTab.MORE -> TagesbandCopy.TAB_MORE
                 }
                 val tint = if (isSelected) colors.ink else colors.textSecondary
@@ -1463,7 +1466,33 @@ fun TagesbandBottomTabBar(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center
                     ) {
-                        TabLineIcon(tab = tab, color = tint)
+                        Box(contentAlignment = Alignment.Center) {
+                            TabLineIcon(tab = tab, color = tint)
+                            val badge = badgeCounts[tab] ?: 0
+                            if (badge > 0) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .offset(x = 7.dp, y = (-5).dp)
+                                        .size(16.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(colors.activeTabAccent),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = if (badge > 9) "9+" else badge.toString(),
+                                        style = TextStyle(
+                                            fontFamily = InterFontFamily,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 9.sp,
+                                            lineHeight = 11.sp
+                                        ),
+                                        color = colors.tabBar,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
                             text = label,
@@ -1514,53 +1543,52 @@ private fun TabLineIcon(
                     style = stroke
                 )
             }
-            TagesbandTab.COURSES -> {
-                // Notebook / course card
+            TagesbandTab.MAIL -> {
+                // Envelope outline
                 drawRoundRect(
                     color = color,
-                    topLeft = Offset(w * 0.20f, h * 0.16f),
-                    size = Size(w * 0.60f, h * 0.68f),
+                    topLeft = Offset(w * 0.12f, h * 0.24f),
+                    size = Size(w * 0.76f, h * 0.52f),
+                    cornerRadius = CornerRadius(2.5.dp.toPx(), 2.5.dp.toPx()),
+                    style = stroke
+                )
+                drawLine(
+                    color = color,
+                    start = Offset(w * 0.14f, h * 0.28f),
+                    end = Offset(w * 0.50f, h * 0.56f),
+                    strokeWidth = stroke.width,
+                    cap = StrokeCap.Round
+                )
+                drawLine(
+                    color = color,
+                    start = Offset(w * 0.86f, h * 0.28f),
+                    end = Offset(w * 0.50f, h * 0.56f),
+                    strokeWidth = stroke.width,
+                    cap = StrokeCap.Round
+                )
+            }
+            TagesbandTab.CHANNELS -> {
+                // Speech bubble outline
+                drawRoundRect(
+                    color = color,
+                    topLeft = Offset(w * 0.14f, h * 0.18f),
+                    size = Size(w * 0.72f, h * 0.50f),
                     cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx()),
                     style = stroke
                 )
                 drawLine(
                     color = color,
-                    start = Offset(w * 0.20f, h * 0.42f),
-                    end = Offset(w * 0.80f, h * 0.42f),
-                    strokeWidth = stroke.width
+                    start = Offset(w * 0.32f, h * 0.68f),
+                    end = Offset(w * 0.26f, h * 0.84f),
+                    strokeWidth = stroke.width,
+                    cap = StrokeCap.Round
                 )
-            }
-            TagesbandTab.FRIENDS -> {
-                // Two people outline
-                drawCircle(
+                drawLine(
                     color = color,
-                    radius = w * 0.13f,
-                    center = Offset(w * 0.36f, h * 0.34f),
-                    style = stroke
-                )
-                drawArc(
-                    color = color,
-                    startAngle = 180f,
-                    sweepAngle = 180f,
-                    useCenter = false,
-                    topLeft = Offset(w * 0.14f, h * 0.54f),
-                    size = Size(w * 0.44f, h * 0.44f),
-                    style = stroke
-                )
-                drawCircle(
-                    color = color,
-                    radius = w * 0.10f,
-                    center = Offset(w * 0.68f, h * 0.38f),
-                    style = stroke
-                )
-                drawArc(
-                    color = color,
-                    startAngle = 210f,
-                    sweepAngle = 140f,
-                    useCenter = false,
-                    topLeft = Offset(w * 0.52f, h * 0.56f),
-                    size = Size(w * 0.34f, h * 0.38f),
-                    style = stroke
+                    start = Offset(w * 0.26f, h * 0.84f),
+                    end = Offset(w * 0.46f, h * 0.68f),
+                    strokeWidth = stroke.width,
+                    cap = StrokeCap.Round
                 )
             }
             TagesbandTab.MORE -> {

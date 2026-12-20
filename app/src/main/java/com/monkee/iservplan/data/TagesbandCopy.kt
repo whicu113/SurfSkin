@@ -6,6 +6,8 @@ package com.monkee.iservplan.data
  */
 object TagesbandCopy {
     const val TAB_PLAN = "Plan"
+    const val TAB_MAIL = "Mail"
+    const val TAB_CHANNELS = "Kanäle"
     const val TAB_COURSES = "Kurse"
     const val TAB_FRIENDS = "Freunde"
     const val TAB_MORE = "Mehr"

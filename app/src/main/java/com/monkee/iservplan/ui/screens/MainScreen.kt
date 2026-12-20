@@ -82,6 +82,9 @@ import com.monkee.iservplan.data.RecapCalculator
 import com.monkee.iservplan.data.RecapPeriod
 import com.monkee.iservplan.data.RecapStats
 import com.monkee.iservplan.data.SchoolWeekType
+import com.monkee.iservplan.data.communication.CommunicationCapabilities
+import com.monkee.iservplan.data.communication.CommunicationDestinations
+import com.monkee.iservplan.data.communication.CommunicationRuntime
 import com.monkee.iservplan.model.Lesson
 import com.monkee.iservplan.model.LessonStatus
 import com.monkee.iservplan.model.UserProfile
@@ -104,6 +107,8 @@ private const val VIEW_MODE_FEED = 2
 private const val VIEW_MODE_INVENTORY = 3
 private const val VIEW_MODE_COLLECTION = 4
 private const val VIEW_MODE_PRINT = 5
+private const val VIEW_MODE_MAIL = 6
+private const val VIEW_MODE_CHANNELS = 7
 
 /**
  * Main screen:
@@ -116,7 +121,9 @@ private const val VIEW_MODE_PRINT = 5
 fun MainScreen(
     prefsManager: PrefsManager,
     caseViewModel: CaseViewModel,
-    onNavigateToSetup: () -> Unit
+    onNavigateToSetup: () -> Unit,
+    initialDestination: String? = null,
+    onDestinationConsumed: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val isDebuggable = remember(context) {
@@ -159,6 +166,36 @@ fun MainScreen(
 
     // View mode: VIEW_MODE_NATIVE (default) = Mein Plan, VIEW_MODE_WEB = IServ, VIEW_MODE_FEED = Feed
     var viewMode by remember { mutableIntStateOf(VIEW_MODE_NATIVE) }
+
+    // ── Kommunikation (Mail & Kanäle) ────────────────────────────────────
+    val communicationRuntime = remember(context) { CommunicationRuntime.getInstance(context, prefsManager) }
+    val demoMailMessages by communicationRuntime.demoMailRepository.messages.collectAsState()
+    val demoChannels by communicationRuntime.demoChatRepository.channels.collectAsState()
+    var commDemoMode by remember { mutableStateOf(prefsManager.communicationDemoMode) }
+    var classroomModeEnabled by remember { mutableStateOf(prefsManager.classroomModeEnabled) }
+    var classroomAllowList by remember { mutableStateOf(prefsManager.classroomAllowList) }
+    var undoWindowSeconds by remember { mutableIntStateOf(prefsManager.undoWindowSeconds) }
+    var scheduledOpenRequest by remember { mutableStateOf(false) }
+    var channelsScheduledOpenRequest by remember { mutableStateOf(false) }
+
+    LaunchedEffect(initialDestination) {
+        when (initialDestination) {
+            CommunicationDestinations.MAIL -> viewMode = VIEW_MODE_MAIL
+            CommunicationDestinations.CHANNELS -> viewMode = VIEW_MODE_CHANNELS
+            CommunicationDestinations.SCHEDULED -> {
+                viewMode = VIEW_MODE_MAIL
+                scheduledOpenRequest = true
+            }
+        }
+        if (initialDestination != null) onDestinationConsumed()
+    }
+
+    LaunchedEffect(viewMode) {
+        if (viewMode == VIEW_MODE_MAIL || viewMode == VIEW_MODE_CHANNELS) {
+            communicationRuntime.refreshFromStore()
+            communicationRuntime.restoreDueSnoozes()
+        }
+    }
     val feedState = remember {
         DoomscrollFeedState(
             initialRedditMemesEnabled = redditMemesEnabled,
@@ -376,7 +413,9 @@ fun MainScreen(
                 viewMode == VIEW_MODE_FEED ||
                 viewMode == VIEW_MODE_INVENTORY ||
                 viewMode == VIEW_MODE_COLLECTION ||
-                viewMode == VIEW_MODE_PRINT
+                viewMode == VIEW_MODE_PRINT ||
+                viewMode == VIEW_MODE_MAIL ||
+                viewMode == VIEW_MODE_CHANNELS
             )
     ) {
         if (viewMode == VIEW_MODE_WEB && canGoBack) {
@@ -386,16 +425,46 @@ fun MainScreen(
         }
     }
 
+    val openCommunicationWeb: (String) -> Unit = { label ->
+        viewMode = VIEW_MODE_WEB
+        scope.launch {
+            snackbarHostState.currentSnackbarData?.dismiss()
+            snackbarHostState.showSnackbar(
+                message = "Lade „$label“...",
+                duration = SnackbarDuration.Short
+            )
+        }
+        webView?.evaluateJavascript(
+            """
+            (function(){
+                var btns = document.querySelectorAll('a, button, label');
+                for (var i = 0; i < btns.length; i++) {
+                    if ((btns[i].textContent || '').trim().toLowerCase().indexOf('${label.lowercase()}') !== -1) {
+                        btns[i].click();
+                        return true;
+                    }
+                }
+                return false;
+            })();
+            """.trimIndent(),
+            null
+        )
+    }
+
     Scaffold(
         containerColor = if (showingNativePlan) TagesbandTheme.colors.background else MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         bottomBar = {
             if (MainChromePolicy.showBottomTabBar(originalIservMode, isAuthPage, isPrintMode)) {
                 val activeBottomTab = when {
-                    showFriendsSheet -> TagesbandTab.FRIENDS
+                    viewMode == VIEW_MODE_MAIL -> TagesbandTab.MAIL
+                    viewMode == VIEW_MODE_CHANNELS -> TagesbandTab.CHANNELS
+                    showFriendsSheet -> TagesbandTab.MORE
                     showMoreSheet || viewMode != VIEW_MODE_NATIVE -> TagesbandTab.MORE
                     else -> TagesbandTab.PLAN
                 }
+                val mailUnread = if (commDemoMode) demoMailMessages.count { !it.isRead } else 0
+                val channelUnread = if (commDemoMode) demoChannels.sumOf { it.unreadCount } else 0
                 TagesbandBottomTabBar(
                     activeTab = activeBottomTab,
                     onSelectTab = { tab ->
@@ -406,14 +475,15 @@ fun MainScreen(
                                 if (weeklyLessons.isEmpty()) triggerFilter(false)
                                 viewMode = VIEW_MODE_NATIVE
                             }
-                            TagesbandTab.COURSES -> {
+                            TagesbandTab.MAIL -> {
                                 showFriendsSheet = false
                                 showMoreSheet = false
-                                onNavigateToSetup()
+                                viewMode = VIEW_MODE_MAIL
                             }
-                            TagesbandTab.FRIENDS -> {
+                            TagesbandTab.CHANNELS -> {
+                                showFriendsSheet = false
                                 showMoreSheet = false
-                                showFriendsSheet = true
+                                viewMode = VIEW_MODE_CHANNELS
                             }
                             TagesbandTab.MORE -> {
                                 showFriendsSheet = false
@@ -421,12 +491,17 @@ fun MainScreen(
                             }
                         }
                     },
-                    modifier = Modifier.navigationBarsPadding()
+                    badgeCounts = mapOf(
+                        TagesbandTab.MAIL to mailUnread,
+                        TagesbandTab.CHANNELS to channelUnread
+                    )
                 )
             }
         },
         topBar = {
-            if (MainChromePolicy.showTopAppBar(originalIservMode, showingNativePlan, isPrintMode)) {
+            if (MainChromePolicy.showTopAppBar(originalIservMode, showingNativePlan, isPrintMode) &&
+                viewMode != VIEW_MODE_MAIL && viewMode != VIEW_MODE_CHANNELS
+            ) {
                 TopAppBar(
                 title = {
                     val showWebPageHeader = viewMode == VIEW_MODE_WEB && !isTimetableWebPage
@@ -647,7 +722,9 @@ fun MainScreen(
             }
 
             // ── Mode Switch Bar (only shown on non-Plan views) ──
-            if (MainChromePolicy.showModeSwitchBar(originalIservMode, isAuthPage, showingNativePlan, isPrintMode)) {
+            if (MainChromePolicy.showModeSwitchBar(originalIservMode, isAuthPage, showingNativePlan, isPrintMode) &&
+                viewMode != VIEW_MODE_MAIL && viewMode != VIEW_MODE_CHANNELS
+            ) {
                 Surface(
                     color = MaterialTheme.colorScheme.surface,
                     modifier = Modifier.fillMaxWidth()
@@ -1025,6 +1102,36 @@ fun MainScreen(
                             .fillMaxSize()
                             .background(MaterialTheme.colorScheme.background)
                     )
+                } else if (!originalIservMode && viewMode == VIEW_MODE_MAIL) {
+                    MailScreen(
+                        repository = if (commDemoMode) communicationRuntime.demoMailRepository
+                        else communicationRuntime.realMailRepository,
+                        capabilities = if (commDemoMode) CommunicationCapabilities.DEMO_NATIVE
+                        else CommunicationCapabilities.WEBVIEW_FALLBACK,
+                        runtime = communicationRuntime,
+                        lessons = weeklyLessons,
+                        wednesdayAbConfig = wednesdayAbConfig,
+                        holidays = holidays,
+                        undoWindowSeconds = undoWindowSeconds,
+                        openScheduledRequest = scheduledOpenRequest,
+                        onScheduledRequestConsumed = { scheduledOpenRequest = false },
+                        onOpenWeb = { openCommunicationWeb("Mail") }
+                    )
+                } else if (!originalIservMode && viewMode == VIEW_MODE_CHANNELS) {
+                    ChannelsScreen(
+                        repository = if (commDemoMode) communicationRuntime.demoChatRepository
+                        else communicationRuntime.realChatRepository,
+                        capabilities = if (commDemoMode) CommunicationCapabilities.DEMO_NATIVE
+                        else CommunicationCapabilities.WEBVIEW_FALLBACK,
+                        runtime = communicationRuntime,
+                        lessons = weeklyLessons,
+                        wednesdayAbConfig = wednesdayAbConfig,
+                        holidays = holidays,
+                        undoWindowSeconds = undoWindowSeconds,
+                        openScheduledRequest = channelsScheduledOpenRequest,
+                        onScheduledRequestConsumed = { channelsScheduledOpenRequest = false },
+                        onOpenWeb = { openCommunicationWeb("Messenger") }
+                    )
                 } else if (loadErrorMessage != null && (!showingNativePlan || weeklyLessons.isEmpty())) {
                     Box(
                         modifier = Modifier
@@ -1331,13 +1438,16 @@ fun MainScreen(
     }
 
     if (showMoreSheet) {
+        val moreSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         ModalBottomSheet(
             onDismissRequest = { showMoreSheet = false },
+            sheetState = moreSheetState,
             containerColor = MaterialTheme.colorScheme.surface
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
                     .padding(horizontal = AppSpacing.xl)
                     .padding(bottom = AppSpacing.xxl),
                 verticalArrangement = Arrangement.spacedBy(AppSpacing.xs)
@@ -1348,6 +1458,14 @@ fun MainScreen(
                     modifier = Modifier.padding(bottom = AppSpacing.xs)
                 )
                 val moreItems = buildList {
+                    add(Triple("Kurse", Icons.Rounded.School) {
+                        showMoreSheet = false
+                        onNavigateToSetup()
+                    })
+                    add(Triple("Freunde", Icons.Rounded.Group) {
+                        showMoreSheet = false
+                        showFriendsSheet = true
+                    })
                     add(Triple("IServ Web-Ansicht", Icons.Rounded.Language) {
                         showMoreSheet = false
                         viewMode = VIEW_MODE_WEB
@@ -1474,6 +1592,10 @@ fun MainScreen(
             courses = courses,
             wednesdayAbConfig = wednesdayAbConfig,
             holidays = holidays,
+            communicationDemoMode = commDemoMode,
+            classroomModeEnabled = classroomModeEnabled,
+            classroomAllowList = classroomAllowList,
+            undoWindowSeconds = undoWindowSeconds,
             alarmEnabled = alarmEnabled,
             alarmLeadMinutes = alarmLeadMinutes,
             eveningNoticeEnabled = eveningNoticeEnabled,
@@ -1516,6 +1638,79 @@ fun MainScreen(
                     webView?.reload()
                 } else {
                     webView?.reload()
+                }
+            },
+            onCommunicationDemoModeChange = { enabled ->
+                commDemoMode = enabled
+                prefsManager.communicationDemoMode = enabled
+                communicationRuntime.refreshFromStore()
+            },
+            onClassroomModeChange = { enabled ->
+                classroomModeEnabled = enabled
+                prefsManager.classroomModeEnabled = enabled
+            },
+            onAddClassroomAllow = { raw ->
+                val trimmed = raw.trim()
+                if (trimmed.isBlank() || classroomAllowList.any { it.equals(trimmed, ignoreCase = true) }) {
+                    false
+                } else {
+                    prefsManager.classroomAllowList = classroomAllowList + trimmed
+                    classroomAllowList = prefsManager.classroomAllowList
+                    true
+                }
+            },
+            onRemoveClassroomAllow = { sender ->
+                prefsManager.classroomAllowList = classroomAllowList.filterNot { it == sender }
+                classroomAllowList = prefsManager.classroomAllowList
+            },
+            onUndoWindowChange = { seconds ->
+                val value = seconds.coerceIn(5, 10)
+                undoWindowSeconds = value
+                prefsManager.undoWindowSeconds = value
+            },
+            onTestScheduledSend = {
+                if (!commDemoMode) {
+                    commDemoMode = true
+                    prefsManager.communicationDemoMode = true
+                    communicationRuntime.refreshFromStore()
+                }
+                communicationRuntime.scheduleDemoScheduledMessageIn(5L)
+                showSettingsSheet = false
+                scope.launch {
+                    snackbarHostState.currentSnackbarData?.dismiss()
+                    snackbarHostState.showSnackbar("Demo: Geplante Nachricht wird in 5 Sekunden zugestellt")
+                }
+            },
+            onTestSnooze = {
+                if (!commDemoMode) {
+                    commDemoMode = true
+                    prefsManager.communicationDemoMode = true
+                    communicationRuntime.refreshFromStore()
+                }
+                val demoMail = communicationRuntime.demoMailRepository.messages.value.firstOrNull()
+                if (demoMail != null) {
+                    communicationRuntime.snoozeMail(
+                        message = demoMail,
+                        untilMillis = System.currentTimeMillis() + 5_000L,
+                        originalPosition = 0
+                    )
+                    showSettingsSheet = false
+                    scope.launch {
+                        snackbarHostState.currentSnackbarData?.dismiss()
+                        snackbarHostState.showSnackbar("Demo: Mail wird in 5 Sekunden wieder angezeigt")
+                    }
+                }
+            },
+            onTestDigest = {
+                if (!classroomModeEnabled) {
+                    classroomModeEnabled = true
+                    prefsManager.classroomModeEnabled = true
+                }
+                communicationRuntime.triggerDemoDigestNotification()
+                showSettingsSheet = false
+                scope.launch {
+                    snackbarHostState.currentSnackbarData?.dismiss()
+                    snackbarHostState.showSnackbar("Pausen-Digest als Benachrichtigung gesendet")
                 }
             },
             onRedditMemesToggle = { enabled ->
@@ -2739,6 +2934,10 @@ private fun SettingsSheet(
     courses: List<String>,
     wednesdayAbConfig: WednesdayAbConfig,
     holidays: List<HolidayPeriod>,
+    communicationDemoMode: Boolean,
+    classroomModeEnabled: Boolean,
+    classroomAllowList: List<String>,
+    undoWindowSeconds: Int,
     alarmEnabled: Boolean,
     alarmLeadMinutes: Int,
     eveningNoticeEnabled: Boolean,
@@ -2757,6 +2956,14 @@ private fun SettingsSheet(
     onAutoNavChange: (Boolean) -> Unit,
     onProfilesEnabledChange: (Boolean) -> Unit,
     onOriginalIservModeChange: (Boolean) -> Unit,
+    onCommunicationDemoModeChange: (Boolean) -> Unit,
+    onClassroomModeChange: (Boolean) -> Unit,
+    onAddClassroomAllow: (String) -> Boolean,
+    onRemoveClassroomAllow: (String) -> Unit,
+    onUndoWindowChange: (Int) -> Unit,
+    onTestScheduledSend: () -> Unit,
+    onTestSnooze: () -> Unit,
+    onTestDigest: () -> Unit,
     onRedditMemesToggle: (Boolean) -> Unit,
     onRedditWordFilterToggle: (Boolean) -> Unit,
     onAddSubreddit: (String) -> Boolean,
@@ -2791,6 +2998,7 @@ private fun SettingsSheet(
 ) {
     var inDebugMenu by remember { mutableStateOf(false) }
     var inHolidayMenu by remember { mutableStateOf(false) }
+    var allowListInput by remember { mutableStateOf("") }
     val todayStatus = remember(holidays) {
         AbWeekCalendar.getDayStatus(java.time.LocalDate.now(), holidays)
     }
@@ -2897,6 +3105,120 @@ private fun SettingsSheet(
                         subtitle = "Profilauswahl in Mein Plan anzeigen, um Pläne von Freunden zu sehen",
                         checked = profilesEnabled,
                         onCheckedChange = onProfilesEnabledChange
+                    )
+
+                    Spacer(modifier = Modifier.height(AppSpacing.md))
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    Spacer(modifier = Modifier.height(AppSpacing.md))
+
+                    Text(
+                        text = "KOMMUNIKATION",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(AppSpacing.xs))
+
+                    AppSettingsToggleRow(
+                        icon = Icons.Rounded.NotificationsActive,
+                        title = "Unterrichtsmodus / Pausen-Digest",
+                        subtitle = "Hält Mail- und Kanal-Hinweise im Unterricht zurück und bündelt sie in der Pause",
+                        checked = classroomModeEnabled,
+                        onCheckedChange = onClassroomModeChange
+                    )
+
+                    AnimatedVisibility(
+                        visible = classroomModeEnabled,
+                        enter = expandVertically(tween(AppAnim.fastMs)) + fadeIn(tween(AppAnim.fastMs)),
+                        exit = shrinkVertically(tween(AppAnim.fastMs)) + fadeOut(tween(AppAnim.fastMs))
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = AppSpacing.sm, vertical = AppSpacing.xs),
+                            verticalArrangement = Arrangement.spacedBy(AppSpacing.xs)
+                        ) {
+                            Text(
+                                text = "Absender, die nie zurückgehalten werden (z. B. Sekretariat):",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            if (classroomAllowList.isNotEmpty()) {
+                                FlowRow(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(AppSpacing.xs),
+                                    verticalArrangement = Arrangement.spacedBy(AppSpacing.xs)
+                                ) {
+                                    classroomAllowList.forEach { sender ->
+                                        InputChip(
+                                            selected = false,
+                                            onClick = { onRemoveClassroomAllow(sender) },
+                                            label = { Text(sender) },
+                                            trailingIcon = {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Close,
+                                                    contentDescription = "$sender entfernen",
+                                                    modifier = Modifier.size(AppSizes.iconSmall)
+                                                )
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(AppSpacing.xs)
+                            ) {
+                                OutlinedTextField(
+                                    value = allowListInput,
+                                    onValueChange = { allowListInput = it },
+                                    placeholder = { Text("Absender erlauben") },
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(AppRadius.md),
+                                    modifier = Modifier.weight(1f)
+                                )
+                                FilledTonalIconButton(onClick = {
+                                    if (onAddClassroomAllow(allowListInput)) allowListInput = ""
+                                }) {
+                                    Icon(Icons.Rounded.Add, contentDescription = "Absender zur Ausnahmeliste hinzufügen")
+                                }
+                            }
+                            Text(
+                                text = "Dringende Hinweise (z. B. Sicherheit) werden nie zurückgehalten.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(AppSpacing.sm))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Rückgängig-Zeitfenster", style = MaterialTheme.typography.labelLarge)
+                        Text("$undoWindowSeconds Sek.", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(AppSpacing.xs)
+                    ) {
+                        (5..10).forEach { sec ->
+                            FilterChip(
+                                selected = undoWindowSeconds == sec,
+                                onClick = { onUndoWindowChange(sec) },
+                                shape = RoundedCornerShape(AppRadius.sm),
+                                label = { Text("$sec s", style = MaterialTheme.typography.labelMedium) }
+                            )
+                        }
+                    }
+                    Text(
+                        text = "Die Nachricht bleibt während des Zeitfensters nur auf deinem Gerät. Das ist kein serverseitiges Zurückholen.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
 
                     Spacer(modifier = Modifier.height(AppSpacing.md))
@@ -3672,6 +3994,23 @@ private fun SettingsSheet(
                     Spacer(modifier = Modifier.height(AppSpacing.md))
 
                     Text(
+                        text = "KOMMUNIKATION & DEMO",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(AppSpacing.xs))
+
+                    AppSettingsToggleRow(
+                        icon = Icons.Rounded.Chat,
+                        title = "Demo-Modus",
+                        subtitle = "Zeigt realistische Beispieldaten für Mail & Kanäle. Es wird nichts an IServ gesendet.",
+                        checked = communicationDemoMode,
+                        onCheckedChange = onCommunicationDemoModeChange
+                    )
+
+                    Spacer(modifier = Modifier.height(AppSpacing.md))
+
+                    Text(
                         text = "FEED & REDDIT MEMES",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -4087,6 +4426,60 @@ private fun SettingsSheet(
                         )
                         Spacer(modifier = Modifier.width(AppSpacing.sm))
                         Text("Hintergrund-Plan-Sync jetzt starten", style = MaterialTheme.typography.titleSmall)
+                    }
+
+                    Spacer(modifier = Modifier.height(AppSpacing.sm))
+
+                    OutlinedButton(
+                        onClick = onTestScheduledSend,
+                        shape = RoundedCornerShape(AppRadius.md),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(AppSizes.buttonHeight)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Schedule,
+                            contentDescription = null,
+                            modifier = Modifier.size(AppSizes.iconMedium)
+                        )
+                        Spacer(modifier = Modifier.width(AppSpacing.sm))
+                        Text("Geplante Nachricht (5 s) testen", style = MaterialTheme.typography.titleSmall)
+                    }
+
+                    Spacer(modifier = Modifier.height(AppSpacing.sm))
+
+                    OutlinedButton(
+                        onClick = onTestSnooze,
+                        shape = RoundedCornerShape(AppRadius.md),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(AppSizes.buttonHeight)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.AvTimer,
+                            contentDescription = null,
+                            modifier = Modifier.size(AppSizes.iconMedium)
+                        )
+                        Spacer(modifier = Modifier.width(AppSpacing.sm))
+                        Text("Snooze (5 s) testen", style = MaterialTheme.typography.titleSmall)
+                    }
+
+                    Spacer(modifier = Modifier.height(AppSpacing.sm))
+
+                    OutlinedButton(
+                        onClick = onTestDigest,
+                        shape = RoundedCornerShape(AppRadius.md),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(AppSizes.buttonHeight)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.NotificationsActive,
+                            contentDescription = null,
+                            modifier = Modifier.size(AppSizes.iconMedium)
+                        )
+                        Spacer(modifier = Modifier.width(AppSpacing.sm))
+                        Text("Pausen-Digest testen", style = MaterialTheme.typography.titleSmall)
                     }
 
                     if (!exactAlarmsAllowed || !fullScreenAllowed || !batteryUnrestricted) {

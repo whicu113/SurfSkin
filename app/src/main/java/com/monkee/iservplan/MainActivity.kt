@@ -1,5 +1,6 @@
 package com.monkee.iservplan
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -10,6 +11,7 @@ import androidx.lifecycle.lifecycleScope
 import com.monkee.iservplan.cases.android.CaseRepository
 import com.monkee.iservplan.cases.android.CaseViewModel
 import com.monkee.iservplan.data.PrefsManager
+import com.monkee.iservplan.data.communication.CommunicationDestinations
 import com.monkee.iservplan.ui.screens.MainScreen
 import com.monkee.iservplan.ui.screens.SetupScreen
 import com.monkee.iservplan.ui.theme.IServPlanTheme
@@ -22,17 +24,27 @@ class MainActivity : ComponentActivity() {
         )
     }
 
+    private val openDestination = mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+
+        openDestination.value = intent?.getStringExtra(CommunicationDestinations.EXTRA_OPEN_DESTINATION)
 
         val prefsManager = PrefsManager(applicationContext)
 
         setContent {
             IServPlanTheme(darkTheme = isSystemInDarkTheme()) {
-                AppNavigation(prefsManager, caseViewModel)
+                AppNavigation(prefsManager, caseViewModel, openDestination)
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        openDestination.value = intent.getStringExtra(CommunicationDestinations.EXTRA_OPEN_DESTINATION)
     }
 }
 
@@ -44,7 +56,8 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun AppNavigation(
     prefsManager: PrefsManager,
-    caseViewModel: CaseViewModel
+    caseViewModel: CaseViewModel,
+    openDestination: MutableState<String?>
 ) {
     var currentScreen by remember {
         mutableStateOf(
@@ -80,7 +93,9 @@ private fun AppNavigation(
                 caseViewModel = caseViewModel,
                 onNavigateToSetup = {
                     currentScreen = Screen.Setup
-                }
+                },
+                initialDestination = openDestination.value,
+                onDestinationConsumed = { openDestination.value = null }
             )
         }
     }

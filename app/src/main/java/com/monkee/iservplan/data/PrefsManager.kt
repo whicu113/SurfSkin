@@ -329,6 +329,29 @@ class PrefsManager(context: Context) {
         get() = prefs.getBoolean(KEY_BREAK_NOTIFICATIONS, false)
         set(value) = prefs.edit().putBoolean(KEY_BREAK_NOTIFICATIONS, value).apply()
 
+    // ── Kommunikation: Demo-Modus, Unterrichtsmodus & Undo ───────────────
+
+    var communicationDemoMode: Boolean
+        get() = prefs.getBoolean(KEY_COMM_DEMO_MODE, false)
+        set(value) = prefs.edit().putBoolean(KEY_COMM_DEMO_MODE, value).apply()
+
+    var classroomModeEnabled: Boolean
+        get() = prefs.getBoolean(KEY_CLASSROOM_MODE, false)
+        set(value) = prefs.edit().putBoolean(KEY_CLASSROOM_MODE, value).apply()
+
+    var classroomAllowList: List<String>
+        get() {
+            val raw = prefs.getString(KEY_CLASSROOM_ALLOW_LIST, "") ?: ""
+            return if (raw.isBlank()) emptyList() else raw.split(";;").map { it.trim() }.filter { it.isNotBlank() }
+        }
+        set(value) {
+            prefs.edit().putString(KEY_CLASSROOM_ALLOW_LIST, value.map { it.trim() }.filter { it.isNotBlank() }.distinct().joinToString(";;")).apply()
+        }
+
+    var undoWindowSeconds: Int
+        get() = prefs.getInt(KEY_UNDO_WINDOW_SECONDS, DEFAULT_UNDO_WINDOW_SECONDS).coerceIn(5, 10)
+        set(value) = prefs.edit().putInt(KEY_UNDO_WINDOW_SECONDS, value.coerceIn(5, 10)).apply()
+
     var lastBackgroundSyncMillis: Long
         get() = prefs.getLong(KEY_LAST_BG_SYNC_MILLIS, 0L)
         set(value) = prefs.edit().putLong(KEY_LAST_BG_SYNC_MILLIS, value).apply()
@@ -482,6 +505,11 @@ class PrefsManager(context: Context) {
         private const val KEY_ALARM_EVENING_HOUR = "alarm_evening_hour"
         private const val KEY_ALARM_EVENING_MINUTE = "alarm_evening_minute"
         private const val KEY_BREAK_NOTIFICATIONS = "break_notifications_enabled"
+        private const val KEY_COMM_DEMO_MODE = "communication_demo_mode"
+        private const val KEY_CLASSROOM_MODE = "classroom_mode_enabled"
+        private const val KEY_CLASSROOM_ALLOW_LIST = "classroom_allow_list"
+        private const val KEY_UNDO_WINDOW_SECONDS = "communication_undo_window_seconds"
+        const val DEFAULT_UNDO_WINDOW_SECONDS = 7
         private const val KEY_LAST_BG_SYNC_MILLIS = "last_bg_sync_millis"
         private const val KEY_LAST_BG_SYNC_STATUS = "last_bg_sync_status"
         private const val KEY_CACHED_LESSONS = "cached_weekly_lessons"
