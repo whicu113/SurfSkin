@@ -1,0 +1,42 @@
+[
+  {
+    "label": "Persönlicher Kalender",
+    "id": "cal-home",
+    "subscription": false,
+    "color": "#2D8CFF",
+    "textColor": "#FFFFFF",
+    "url": "/iserv/calendar/api/events?calendar=cal-home",
+    "type": "cal",
+    "droppable": true
+  },
+  {
+    "label": "Kurse",
+    "id": "cal-select",
+    "subscription": false,
+    "color": "#FF4D8D",
+    "textColor": "#111111",
+    "url": "/iserv/calendar/api/events?calendar=cal-select",
+    "type": "cal",
+    "droppable": true
+  },
+  {
+    "label": "Feiertage",
+    "id": "holiday",
+    "subscription": false,
+    "color": "#A3D900",
+    "textColor": "#111111",
+    "url": "/iserv/calendar/api/plugin?plugin=holiday",
+    "type": "plugin",
+    "droppable": false
+  },
+  {
+    "label": "Aufgaben",
+    "id": "exercise",
+    "subscription": false,
+    "color": "#FF7A1A",
+    "textColor": "#111111",
+    "url": "/iserv/calendar/api/plugin?plugin=exercise",
+    "type": "plugin",
+    "droppable": false
+  }
+]

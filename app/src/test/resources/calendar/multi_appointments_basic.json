@@ -1,0 +1,166 @@
+{
+  "cal-home": [
+    {
+      "id": "ev-1",
+      "title": "Mathematik",
+      "start": "2026-12-20T09:45:00",
+      "end": "2026-12-20T11:15:00",
+      "allDay": false,
+      "uid": "uid-ev-1",
+      "hash": "hash-ev-1",
+      "category": "Unterricht",
+      "location": "Raum 1.01",
+      "description": "Quadratische Funktionen wiederholen.",
+      "recurring": false,
+      "editable": true,
+      "deletable": true,
+      "isOrganizer": true,
+      "organizer": "Max Mustermann",
+      "creator": "Max Mustermann",
+      "createdAt": "2026-12-01T10:00:00",
+      "status": "CONFIRMED",
+      "currentUserPartstat": "ACCEPTED",
+      "participantsWithStatus": [
+        { "name": "Max Mustermann", "partstat": "ACCEPTED" },
+        { "name": "Erika Musterfrau", "partstat": "NEEDS-ACTION" },
+        { "name": "Lukas Beispiel", "partstat": "DECLINED" },
+        { "name": "Sara Test", "partstat": "TENTATIVE" }
+      ],
+      "alarms": [
+        { "trigger": { "type": "before", "interval": 15, "before": "minutes" } }
+      ]
+    },
+    {
+      "id": "ev-2",
+      "title": "Physik",
+      "start": "2026-12-20T10:30:00",
+      "end": "2026-12-20T11:45:00",
+      "allDay": false,
+      "uid": "uid-ev-2",
+      "hash": "hash-ev-2",
+      "location": "Raum 2.04",
+      "recurring": false,
+      "editable": true,
+      "deletable": false
+    },
+    {
+      "id": "ev-3",
+      "title": "Projekttag",
+      "start": "2026-12-21T00:00:00+01:00",
+      "end": "2026-12-23T00:00:00+01:00",
+      "allDay": true,
+      "uid": "uid-ev-3",
+      "hash": "hash-ev-3",
+      "editable": true,
+      "deletable": true,
+      "status": "CONFIRMED"
+    },
+    {
+      "id": "ev-4",
+      "title": "AG Robotik",
+      "start": "2026-12-20T14:00:00",
+      "end": "2026-12-20T15:00:00",
+      "allDay": false,
+      "uid": "uid-ev-4",
+      "hash": "hash-ev-4",
+      "description": "Wöchentliche AG.",
+      "recurring": true,
+      "editable": true,
+      "deletable": true,
+      "category": "AG"
+    },
+    {
+      "id": "ev-5",
+      "title": "Ohne Details",
+      "start": "2026-12-20T12:00:00",
+      "end": "2026-12-20T12:30:00",
+      "allDay": false
+    },
+    {
+      "id": "ev-6",
+      "title": "Sehr langer Termin mit einem außergewöhnlich langen Titel für die Prüfung der Kartenumbrechung in der Tages- und Wochenansicht",
+      "start": "2026-12-22T08:00:00",
+      "end": "2026-12-22T09:30:00",
+      "allDay": false,
+      "uid": "uid-ev-6",
+      "hash": "hash-ev-6",
+      "location": "Aula der Schule mit einem sehr langen Raumnamen",
+      "description": "Dies ist eine sehr lange Beschreibung für einen Testtermin. Sie enthält mehrere Sätze, damit die Detailansicht und die Karten mit langen Texten umgehen können. Zeile eins beschreibt den Ablauf. Zeile zwei ergänzt wichtige Hinweise für alle Teilnehmenden. Zeile drei wiederholt zur Sicherheit, dass keine Informationen abgeschnitten werden. Zeile vier enthält weitere Angaben zur Vorbereitung und zum Treffpunkt. Zeile fünf schließt die Beschreibung ab.",
+      "editable": true,
+      "deletable": true
+    },
+    {
+      "id": "ev-7",
+      "title": "Ausfall Sport",
+      "start": "2026-12-20T16:00:00",
+      "end": "2026-12-20T17:00:00",
+      "allDay": false,
+      "uid": "uid-ev-7",
+      "hash": "hash-ev-7",
+      "status": "CANCELLED",
+      "editable": true,
+      "deletable": true
+    },
+    {
+      "id": "ev-8",
+      "title": "HTML Beschreibung",
+      "start": "2026-12-22T10:00:00",
+      "end": "2026-12-22T11:00:00",
+      "allDay": false,
+      "uid": "uid-ev-8",
+      "hash": "hash-ev-8",
+      "descriptionHtml": "<p>Zeile 1<br>Zeile 2 &amp; mehr</p><script>alert(1)</script>",
+      "editable": true,
+      "deletable": true
+    },
+    {
+      "id": "ev-9",
+      "title": "<img src=x onerror=\"alert(1)\">",
+      "start": "2026-12-20T18:00:00",
+      "end": "2026-12-20T19:00:00",
+      "allDay": false,
+      "uid": "uid-ev-9",
+      "hash": "hash-ev-9",
+      "location": "\" onmouseover=\"alert(2)",
+      "description": "Beschreibung mit & Sonderzeichen",
+      "category": "<b>Kat</b>",
+      "editable": true,
+      "deletable": true
+    },
+    {
+      "id": "ev-10",
+      "title": "Nachtwache",
+      "start": "2026-12-22T23:00:00",
+      "end": "2026-12-23T01:30:00",
+      "allDay": false,
+      "uid": "uid-ev-10",
+      "hash": "hash-ev-10",
+      "editable": true,
+      "deletable": true
+    },
+    {
+      "id": "ev-11",
+      "title": "Spätkurs",
+      "start": "2026-12-23T20:00:00",
+      "end": "2026-12-24T00:00:00",
+      "allDay": false,
+      "uid": "uid-ev-11",
+      "hash": "hash-ev-11",
+      "editable": true,
+      "deletable": true
+    }
+  ],
+  "cal-select": [
+    {
+      "id": "sel-1",
+      "title": "Förderkurs",
+      "start": "2026-12-20T12:45:00",
+      "end": "2026-12-20T13:30:00",
+      "allDay": false,
+      "uid": "uid-sel-1",
+      "hash": "hash-sel-1",
+      "editable": true,
+      "deletable": true
+    }
+  ]
+}

@@ -74,6 +74,7 @@ import com.monkee.iservplan.data.DayWeekStatus
 import com.monkee.iservplan.data.HolidayKind
 import com.monkee.iservplan.data.HolidayPeriod
 import com.monkee.iservplan.data.HistoryEntry
+import com.monkee.iservplan.calendar.CalendarSkin
 import com.monkee.iservplan.data.JsInjector
 import com.monkee.iservplan.data.LessonHistoryStore
 import com.monkee.iservplan.data.PlanParser
@@ -146,6 +147,7 @@ fun MainScreen(
     var canGoBack by remember { mutableStateOf(false) }
     var hasAutoNavigated by remember { mutableStateOf(false) }
     var autoNavPending by remember { mutableStateOf(false) }
+    var calendarSkinActive by remember { mutableStateOf(false) }
 
     var redditMemesEnabled by remember { mutableStateOf(prefsManager.redditMemesEnabled) }
     var redditWordFilterEnabled by remember { mutableStateOf(prefsManager.redditWordFilterEnabled) }
@@ -394,6 +396,28 @@ fun MainScreen(
 
     val isAuthPage = currentUrl.contains("/login") || currentUrl.contains("/auth/auth")
     val isTimetableWebPage = !isAuthPage && IservWebPagePolicy.isTimetableUrl(currentUrl)
+
+    // Calendar 2.0: isolated injection only on calendar routes. The self-guarding script is
+    // idempotent; a tiny probe avoids re-sending the full script on hash/history updates.
+    fun syncCalendarSkin(view: WebView, url: String) {
+        val blocked = currentOriginalIservMode || url.contains("/login") || url.contains("/auth/auth")
+        if (blocked || !CalendarSkin.isCalendarRoute(url)) {
+            if (calendarSkinActive) {
+                calendarSkinActive = false
+                view.evaluateJavascript(CalendarSkin.buildCleanupScript(), null)
+            } else if (currentOriginalIservMode && CalendarSkin.isCalendarRoute(url)) {
+                view.evaluateJavascript(CalendarSkin.buildCleanupScript(), null)
+            }
+            return
+        }
+        val probe = "(function(){try{var c=window.__surfskinCalendar;if(c&&typeof c.isDestroyed==='function'&&!c.isDestroyed()&&typeof c.sync==='function'){c.sync();return c.version||'';}return '';}catch(e){return '';}})();"
+        view.evaluateJavascript(probe) { result ->
+            if (result == null || !result.contains(CalendarSkin.VERSION)) {
+                view.evaluateJavascript(CalendarSkin.buildScript(), null)
+            }
+            calendarSkinActive = true
+        }
+    }
     val showingNativePlan = !originalIservMode && viewMode == VIEW_MODE_NATIVE && !isAuthPage
     val isPrintMode = viewMode == VIEW_MODE_PRINT
     val openIservFiles: () -> Unit = {
@@ -425,8 +449,20 @@ fun MainScreen(
                 viewMode == VIEW_MODE_CHANNELS
             )
     ) {
-        if (viewMode == VIEW_MODE_WEB && canGoBack) {
-            webView?.goBack()
+        if (viewMode == VIEW_MODE_WEB) {
+            val wv = webView
+            if (wv != null && !originalIservMode && !isAuthPage && CalendarSkin.isCalendarRoute(currentUrl)) {
+                wv.evaluateJavascript(
+                    "(function(){try{return !!(window.__surfskinCalendar&&typeof window.__surfskinCalendar.handleBack==='function'&&window.__surfskinCalendar.handleBack());}catch(e){return false;}})();"
+                ) { result ->
+                    if (result == "true") return@evaluateJavascript
+                    if (canGoBack) wv.goBack() else viewMode = VIEW_MODE_NATIVE
+                }
+            } else if (canGoBack) {
+                wv?.goBack()
+            } else {
+                viewMode = VIEW_MODE_NATIVE
+            }
         } else {
             viewMode = VIEW_MODE_NATIVE
         }
@@ -977,6 +1013,7 @@ fun MainScreen(
                                     loadErrorMessage = null
                                     currentUrl = url
                                     currentPageTitle = ""
+                                    calendarSkinActive = false
                                 }
 
                                 override fun onPageFinished(view: WebView, url: String) {
@@ -987,9 +1024,11 @@ fun MainScreen(
                                     Log.i(TAG, "onPageFinished: $url")
 
                                     val isAuth = url.contains("/login") || url.contains("/auth/auth")
+                                    syncCalendarSkin(view, url)
                                     if (!isAuth && !currentOriginalIservMode) {
                                         if (autoNav && !hasAutoNavigated &&
-                                            !url.contains("/timetable") && !url.contains("/plan")
+                                            !url.contains("/timetable") && !url.contains("/plan") &&
+                                            !CalendarSkin.isCalendarRoute(url)
                                         ) {
                                             autoNavPending = true
                                             view.evaluateJavascript(
@@ -1021,6 +1060,7 @@ fun MainScreen(
                                     super.doUpdateVisitedHistory(view, url, isReload)
                                     currentUrl = url
                                     canGoBack = view.canGoBack()
+                                    syncCalendarSkin(view, url)
                                     if (!url.contains("/login") && !url.contains("/auth/auth")) {
                                         triggerFilter(false)
                                     }
@@ -1028,6 +1068,7 @@ fun MainScreen(
 
                                 override fun onPageCommitVisible(view: WebView, url: String) {
                                     super.onPageCommitVisible(view, url)
+                                    syncCalendarSkin(view, url)
                                     if (!url.contains("/login") && !url.contains("/auth/auth")) {
                                         triggerFilter(false)
                                     }
