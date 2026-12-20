@@ -148,6 +148,8 @@ fun MainScreen(
     var hasAutoNavigated by remember { mutableStateOf(false) }
     var autoNavPending by remember { mutableStateOf(false) }
     var calendarSkinActive by remember { mutableStateOf(false) }
+    var calendarDirectMode by remember { mutableStateOf(false) }
+    var previousViewModeBeforeCalendar by remember { mutableStateOf<Int?>(null) }
 
     var redditMemesEnabled by remember { mutableStateOf(prefsManager.redditMemesEnabled) }
     var redditWordFilterEnabled by remember { mutableStateOf(prefsManager.redditWordFilterEnabled) }
@@ -420,7 +422,26 @@ fun MainScreen(
     }
     val showingNativePlan = !originalIservMode && viewMode == VIEW_MODE_NATIVE && !isAuthPage
     val isPrintMode = viewMode == VIEW_MODE_PRINT
+    val openCalendarDirect: () -> Unit = {
+        if (!calendarDirectMode) {
+            previousViewModeBeforeCalendar = viewMode
+        }
+        calendarDirectMode = true
+        showFriendsSheet = false
+        showMoreSheet = false
+        viewMode = VIEW_MODE_WEB
+        val wv = webView
+        if (wv != null) {
+            if (CalendarSkin.isCalendarRoute(currentUrl)) {
+                syncCalendarSkin(wv, currentUrl)
+            } else {
+                wv.loadUrl("$baseUrl/iserv/calendar/")
+            }
+        }
+    }
     val openIservFiles: () -> Unit = {
+        calendarDirectMode = false
+        previousViewModeBeforeCalendar = null
         viewMode = VIEW_MODE_WEB
         webView?.evaluateJavascript(JsInjector.buildSmartNavigateToFilesScript()) { res ->
             Log.d(TAG, "FilesNav result: ${res.orEmpty()}")
@@ -456,8 +477,24 @@ fun MainScreen(
                     "(function(){try{return !!(window.__surfskinCalendar&&typeof window.__surfskinCalendar.handleBack==='function'&&window.__surfskinCalendar.handleBack());}catch(e){return false;}})();"
                 ) { result ->
                     if (result == "true") return@evaluateJavascript
-                    if (canGoBack) wv.goBack() else viewMode = VIEW_MODE_NATIVE
+                    if (calendarDirectMode) {
+                        if (CalendarSkin.isCalendarFormRoute(currentUrl) && canGoBack) {
+                            wv.goBack()
+                        } else {
+                            viewMode = previousViewModeBeforeCalendar ?: VIEW_MODE_NATIVE
+                            calendarDirectMode = false
+                            previousViewModeBeforeCalendar = null
+                        }
+                    } else if (canGoBack) {
+                        wv.goBack()
+                    } else {
+                        viewMode = VIEW_MODE_NATIVE
+                    }
                 }
+            } else if (calendarDirectMode) {
+                viewMode = previousViewModeBeforeCalendar ?: VIEW_MODE_NATIVE
+                calendarDirectMode = false
+                previousViewModeBeforeCalendar = null
             } else if (canGoBack) {
                 wv?.goBack()
             } else {
@@ -513,17 +550,23 @@ fun MainScreen(
                     onSelectTab = { tab ->
                         when (tab) {
                             TagesbandTab.PLAN -> {
+                                calendarDirectMode = false
+                                previousViewModeBeforeCalendar = null
                                 showFriendsSheet = false
                                 showMoreSheet = false
                                 if (weeklyLessons.isEmpty()) triggerFilter(false)
                                 viewMode = VIEW_MODE_NATIVE
                             }
                             TagesbandTab.MAIL -> {
+                                calendarDirectMode = false
+                                previousViewModeBeforeCalendar = null
                                 showFriendsSheet = false
                                 showMoreSheet = false
                                 viewMode = VIEW_MODE_MAIL
                             }
                             TagesbandTab.CHANNELS -> {
+                                calendarDirectMode = false
+                                previousViewModeBeforeCalendar = null
                                 showFriendsSheet = false
                                 showMoreSheet = false
                                 viewMode = VIEW_MODE_CHANNELS
@@ -543,7 +586,8 @@ fun MainScreen(
         },
         topBar = {
             if (MainChromePolicy.showTopAppBar(originalIservMode, showingNativePlan, isPrintMode) &&
-                viewMode != VIEW_MODE_MAIL && viewMode != VIEW_MODE_CHANNELS
+                viewMode != VIEW_MODE_MAIL && viewMode != VIEW_MODE_CHANNELS &&
+                !(calendarDirectMode && viewMode == VIEW_MODE_WEB && !isAuthPage)
             ) {
                 TopAppBar(
                 title = {
@@ -766,7 +810,8 @@ fun MainScreen(
 
             // ── Mode Switch Bar (only shown on non-Plan views) ──
             if (MainChromePolicy.showModeSwitchBar(originalIservMode, isAuthPage, showingNativePlan, isPrintMode) &&
-                viewMode != VIEW_MODE_MAIL && viewMode != VIEW_MODE_CHANNELS
+                viewMode != VIEW_MODE_MAIL && viewMode != VIEW_MODE_CHANNELS &&
+                !(calendarDirectMode && viewMode == VIEW_MODE_WEB)
             ) {
                 Surface(
                     color = MaterialTheme.colorScheme.surface,
@@ -1514,23 +1559,36 @@ fun MainScreen(
                         showMoreSheet = false
                         showFriendsSheet = true
                     })
+                    add(Triple("Kalender", Icons.Rounded.CalendarMonth) {
+                        openCalendarDirect()
+                    })
                     add(Triple("IServ Web-Ansicht", Icons.Rounded.Language) {
+                        calendarDirectMode = false
+                        previousViewModeBeforeCalendar = null
                         showMoreSheet = false
                         viewMode = VIEW_MODE_WEB
                     })
                     add(Triple("Feed", Icons.Rounded.DynamicFeed) {
+                        calendarDirectMode = false
+                        previousViewModeBeforeCalendar = null
                         showMoreSheet = false
                         viewMode = VIEW_MODE_FEED
                     })
                     add(Triple("Inventar", Icons.Rounded.Inventory2) {
+                        calendarDirectMode = false
+                        previousViewModeBeforeCalendar = null
                         showMoreSheet = false
                         viewMode = VIEW_MODE_INVENTORY
                     })
                     add(Triple("Sammlung", Icons.Rounded.CollectionsBookmark) {
+                        calendarDirectMode = false
+                        previousViewModeBeforeCalendar = null
                         showMoreSheet = false
                         viewMode = VIEW_MODE_COLLECTION
                     })
                     add(Triple("Drucken", Icons.Rounded.Print) {
+                        calendarDirectMode = false
+                        previousViewModeBeforeCalendar = null
                         showMoreSheet = false
                         viewMode = VIEW_MODE_PRINT
                     })
