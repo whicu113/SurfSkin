@@ -15,7 +15,17 @@ Safety: Strictly read-only. No mail or chat message was sent, modified, flagged,
   - `/iserv/mail/static/assets/IndexView-Cx4ZegOh.js`
   - `/iserv/mail/static/assets/ComposeView-DBYXS9OR.js`
   - `/iserv/mail/static/assets/MessageMetadata-BgFA80it.js`
-- **Status / Limit:** A142's wireless ADB disconnected before the CDP `Network.requestWillBeSent` capture on `/iserv/mail` completed. Therefore the exact internal REST/API endpoints used by the Vue SPA are **not yet observed**. No Mail API endpoints were invented or guessed. Real Mail stays honestly on `WEBVIEW_FALLBACK` until those endpoints are captured on a live session.
+- **Confirmed `/iserv/mail/api/v2` read-only REST API (A142 CDP probe, 2026-12-20, 18:26 CET):**
+  - Account discovery from `<script id="php-data">`: `accounts.valid` is a map keyed by the account email address (no hardcoded account needed).
+  - Folders: `GET /iserv/mail/api/v2/account/<account>/mailbox` → **HTTP 200 JSON**:
+    - `{ delimiter, mailboxes: { inbox, sent, drafts, trash, junk, archive (with children[]), customFolders[] } }`
+    - Each mailbox has: `{ mailboxId, type, absolutePath, name, virtual, unreadCount, totalCount }`.
+  - Message list (paged): `GET /iserv/mail/api/v2/account/<account>/message?mailbox[]=<mailboxId>&limit=<n>&offset=<offset>&sort=date&order=desc` → **HTTP 200 JSON**:
+    - `{ items: [...], offset, total, all }`
+    - Each item has: `{ date, id, mailboxInfo, from[], to[], subject, size, attachmentCount, tags[], read, flagged, answered, forwarded, messageId }`.
+  - Quota: `GET /iserv/mail/api/v2/account/<account>/mailbox/<mailboxId>/quota` → HTTP 200.
+  - Signature settings: `GET /iserv/mail/api/v2/setting/signature` → HTTP 200.
+- **Status / Limit:** The message **detail/body** endpoint was **not** probed on the first 2 messages because both were unread (`no_already_seen_in_first_2`), and fetching an unread message body could risk marking it as read on the server. Therefore `IservMailRepository` remains on `WEBVIEW_FALLBACK` until the body endpoint is confirmed side-effect-free on an already-read message. No endpoints were invented.
 
 ## 2. `/iserv/messenger` (Matrix-based)
 

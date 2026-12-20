@@ -23,7 +23,12 @@ Updated: 2026-12-20
 - [x] Step 2: Added direct **Kalender** entry to **Mehr** sheet (`c7b151b`) with chrome hiding and back-to-origin handling.
 - [x] Step 3: Read-only CDP probe on A142 documented in `docs/MAILCHANNELS_REAL_FINDINGS.md`. Confirmed `/iserv/messenger/authenticate` + Matrix read-only endpoints (27 rooms). Implemented `IservMatrixChatRepository` + `MatrixJsonParser` + `MatrixLoadState` + encrypted room/message placeholders + read-only UI banner with composer hidden + `"In IServ öffnen"`. Real Mail stays honestly on `WEBVIEW_FALLBACK` because A142 disconnected before `/iserv/mail` XHRs could be captured.
 - [x] Step 4: Created shared `TagesbandStyleHelpers.kt` (`tagesbandAccentForKey`, `tagesbandInkOn`, `TagesbandScreenHeader`, `TagesbandFilterTile`, `TagesbandCardPill`) and aligned `MailScreen.kt`, `ChannelsScreen.kt`, `IservPrintScreen.kt`, `IservPrinterCards.kt`, and `PrintConfirmDialog.kt` to the Tagesband design language.
-- [x] Step 5: Added `IservMatrixChatRepositoryTest.kt` (4 tests covering parsing, encrypted placeholders, session-expired/offline/error states, and read-only safety assertions). Full suite: **279/279 passing** across 38 test classes. `assembleDebug` green. Installed and verified crash-free on `emulator-5554` in portrait, landscape, and `font_scale=1.3`.
+- [x] Step 5b (A142 live verification, 18:25–18:34 CET):
+  - Installed latest APK on `A142` (`adb-00048146I002103-QTMPDT._adb-tls-connect._tcp`).
+  - Captured read-only `/iserv/mail/api/v2` schema (`mailbox` + `message` HTTP 200 JSON); body endpoint intentionally not called on unread messages.
+  - Found & fixed Calendar 2.0 CSS contrast bug (`!important` on `background`/`border` in `CalendarSkinStyle.kt` so global dark-mode button resets can't blank out `+ Termin`, active `Tag` pill, `So 20` white border, or `Neuer Termin`).
+  - Found & fixed state loss on rotation/`font_scale` change (`rememberSaveable` for `viewMode`, `calendarDirectMode`, `previousViewModeBeforeCalendar` in `MainScreen.kt`).
+  - Rebuilt (`279/279` unit tests green, `assembleDebug` green), reinstalled on `A142`, and visually verified `Mail`, `Kanäle`, `Mehr` (with `Kalender`), `Kalender` (fixed CSS), Back-to-origin (`Kanäle`), and `Drucken`.
 - [x] Step 6: Documentation updated, committed, and pushed to `origin/feat/integration`.
 
 ## Honestly Unverified / Open Items

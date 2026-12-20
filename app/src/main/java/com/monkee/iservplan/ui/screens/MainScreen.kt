@@ -42,6 +42,7 @@ import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -148,8 +149,8 @@ fun MainScreen(
     var hasAutoNavigated by remember { mutableStateOf(false) }
     var autoNavPending by remember { mutableStateOf(false) }
     var calendarSkinActive by remember { mutableStateOf(false) }
-    var calendarDirectMode by remember { mutableStateOf(false) }
-    var previousViewModeBeforeCalendar by remember { mutableStateOf<Int?>(null) }
+    var calendarDirectMode by rememberSaveable { mutableStateOf(false) }
+    var previousViewModeBeforeCalendar by rememberSaveable { mutableStateOf<Int?>(null) }
 
     var redditMemesEnabled by remember { mutableStateOf(prefsManager.redditMemesEnabled) }
     var redditWordFilterEnabled by remember { mutableStateOf(prefsManager.redditWordFilterEnabled) }
@@ -171,7 +172,7 @@ fun MainScreen(
     var holidays by remember { mutableStateOf(prefsManager.holidays) }
 
     // View mode: VIEW_MODE_NATIVE (default) = Mein Plan, VIEW_MODE_WEB = IServ, VIEW_MODE_FEED = Feed
-    var viewMode by remember { mutableIntStateOf(VIEW_MODE_NATIVE) }
+    var viewMode by rememberSaveable { mutableIntStateOf(VIEW_MODE_NATIVE) }
 
     // ── Kommunikation (Mail & Kanäle) ────────────────────────────────────
     val communicationRuntime = remember(context) { CommunicationRuntime.getInstance(context, prefsManager) }
