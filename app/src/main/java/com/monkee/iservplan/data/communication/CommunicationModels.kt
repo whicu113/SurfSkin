@@ -89,6 +89,27 @@ data class CommunicationCapabilities(
                 "Verschlüsselte Räume und Nachrichten werden als gesperrter Platzhalter angezeigt."
             )
         )
+
+        val READ_ONLY_ISERV_NATIVE = CommunicationCapabilities(
+            mailInbox = CapabilityLevel.NATIVE,
+            mailSend = CapabilityLevel.UNSUPPORTED,
+            mailScheduledSend = CapabilityLevel.UNSUPPORTED,
+            mailSnooze = CapabilityLevel.LOCAL_ONLY,
+            mailSearch = CapabilityLevel.NATIVE,
+            channelList = CapabilityLevel.NATIVE,
+            channelSend = CapabilityLevel.UNSUPPORTED,
+            channelScheduledSend = CapabilityLevel.UNSUPPORTED,
+            channelReply = CapabilityLevel.UNSUPPORTED,
+            channelReactions = CapabilityLevel.UNSUPPORTED,
+            channelPinned = CapabilityLevel.UNSUPPORTED,
+            channelMute = CapabilityLevel.UNSUPPORTED,
+            channelSearch = CapabilityLevel.NATIVE,
+            notes = listOf(
+                "Echte Mails und Kanäle werden über die bestehende IServ-Sitzung nativ angezeigt (nur lesen).",
+                "Senden, Löschen, Verschieben und geplanter Versand bleiben in IServ bzw. im Demo-Modus.",
+                "Beim Öffnen einer ungelesenen Mail wird ein Hinweis angezeigt."
+            )
+        )
     }
 }
 
@@ -139,7 +160,10 @@ data class MailMessage(
     val isFromTeacher: Boolean = false,
     val attachments: List<MailAttachment> = emptyList(),
     val folder: MailFolder = MailFolder.INBOX,
-    val scheduledAtMillis: Long? = null
+    val scheduledAtMillis: Long? = null,
+    val bodyLoaded: Boolean = true,
+    val mailboxId: String? = null,
+    val attachmentCountHint: Int = 0
 )
 
 data class MailDraft(

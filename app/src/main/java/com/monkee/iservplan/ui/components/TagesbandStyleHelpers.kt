@@ -42,13 +42,59 @@ import com.monkee.iservplan.ui.theme.TagesbandTheme
 import kotlin.math.abs
 
 /**
- * Returns a stable neon subject color from [SubjectPalette] for any key (sender, channel, printer).
+ * Pure index resolver for [tagesbandAccentForKey] and [tagesbandAccentIndicesForKeys].
  */
-fun tagesbandAccentForKey(key: String): Color {
-    if (key.isBlank()) return SubjectPalette.first()
-    val idx = abs(key.trim().lowercase().hashCode()) % SubjectPalette.size
-    return SubjectPalette[idx]
+fun tagesbandPreferredPaletteIndex(key: String, paletteSize: Int = SubjectPalette.size): Int {
+    if (paletteSize <= 1) return 0
+    if (key.isBlank()) return 0
+    return abs(key.trim().lowercase().hashCode()) % paletteSize
 }
+
+/**
+ * Assigns a deterministic palette index for every item in [keys] such that no two adjacent
+ * items (index `i - 1` and `i`, or `i` and `i + 1`) ever share the same color when
+ * `paletteSize >= 2`. Each entry starts from its preferred hash index and advances to the
+ * next palette index if it collides with its previous or next neighbor.
+ */
+fun tagesbandAccentIndicesForKeys(
+    keys: List<String>,
+    paletteSize: Int = SubjectPalette.size
+): List<Int> {
+    if (keys.isEmpty()) return emptyList()
+    if (paletteSize <= 1) return List(keys.size) { 0 }
+    val preferred = keys.map { tagesbandPreferredPaletteIndex(it, paletteSize) }
+    val result = IntArray(keys.size)
+    for (i in keys.indices) {
+        val prev = if (i > 0) result[i - 1] else -1
+        val nextPreferred = if (i + 1 < keys.size) preferred[i + 1] else -1
+        var idx = preferred[i]
+        var attempts = 0
+        while (attempts < paletteSize && (idx == prev || (paletteSize >= 3 && idx == nextPreferred))) {
+            idx = (idx + 1) % paletteSize
+            attempts++
+        }
+        // Fallback for 2-color palettes: only enforce difference from previous neighbor
+        if (idx == prev) {
+            idx = (prev + 1) % paletteSize
+        }
+        result[i] = idx
+    }
+    return result.toList()
+}
+
+/**
+ * Returns a deterministic list of accent colors from [SubjectPalette] where no two adjacent
+ * entries share the same color.
+ */
+fun tagesbandAccentsForKeys(keys: List<String>): List<Color> =
+    tagesbandAccentIndicesForKeys(keys, SubjectPalette.size).map { SubjectPalette[it] }
+
+/**
+ * Returns a stable neon subject color from [SubjectPalette] for a single key.
+ * For stacked lists, prefer [tagesbandAccentsForKeys] to prevent adjacent duplicates.
+ */
+fun tagesbandAccentForKey(key: String): Color =
+    SubjectPalette[tagesbandPreferredPaletteIndex(key, SubjectPalette.size)]
 
 /**
  * Returns high-contrast ink (near-black on bright palette cards, near-white on dark ones).

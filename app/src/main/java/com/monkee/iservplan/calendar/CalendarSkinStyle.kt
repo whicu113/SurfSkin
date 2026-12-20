@@ -204,7 +204,7 @@ object CalendarSkinStyle {
         }
         .cal-add-btn {
             height: 40px;
-            padding: 0 14px;
+            padding: 0 20px !important;
             border-radius: 999px !important;
             background: var(--cal-orange) !important;
             background-color: var(--cal-orange) !important;
@@ -969,7 +969,7 @@ object CalendarSkinStyle {
             justify-content: center;
             gap: 6px;
             min-height: 44px;
-            padding: 0 16px;
+            padding: 0 22px !important;
             border-radius: 14px !important;
             font-size: 13.5px;
             font-weight: 700;

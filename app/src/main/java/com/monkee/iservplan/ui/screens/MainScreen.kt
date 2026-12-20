@@ -214,9 +214,13 @@ fun MainScreen(
             communicationRuntime.realChatRepository.attachEvaluator { script, cb ->
                 wv.evaluateJavascript(script, cb)
             }
+            communicationRuntime.realMailRepository.attachEvaluator { script, cb ->
+                wv.evaluateJavascript(script, cb)
+            }
         }
         onDispose {
             communicationRuntime.realChatRepository.attachEvaluator(null)
+            communicationRuntime.realMailRepository.attachEvaluator(null)
         }
     }
     val feedState = remember {
@@ -1212,7 +1216,7 @@ fun MainScreen(
                         repository = if (commDemoMode) communicationRuntime.demoMailRepository
                         else communicationRuntime.realMailRepository,
                         capabilities = if (commDemoMode) CommunicationCapabilities.DEMO_NATIVE
-                        else CommunicationCapabilities.WEBVIEW_FALLBACK,
+                        else communicationRuntime.realMailRepository.capabilities,
                         runtime = communicationRuntime,
                         lessons = weeklyLessons,
                         wednesdayAbConfig = wednesdayAbConfig,

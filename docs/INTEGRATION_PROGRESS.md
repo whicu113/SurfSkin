@@ -28,7 +28,14 @@ Updated: 2026-12-20
   - Captured read-only `/iserv/mail/api/v2` schema (`mailbox` + `message` HTTP 200 JSON); body endpoint intentionally not called on unread messages.
   - Found & fixed Calendar 2.0 CSS contrast bug (`!important` on `background`/`border` in `CalendarSkinStyle.kt` so global dark-mode button resets can't blank out `+ Termin`, active `Tag` pill, `So 20` white border, or `Neuer Termin`).
   - Found & fixed state loss on rotation/`font_scale` change (`rememberSaveable` for `viewMode`, `calendarDirectMode`, `previousViewModeBeforeCalendar` in `MainScreen.kt`).
-  - Rebuilt (`279/279` unit tests green, `assembleDebug` green), reinstalled on `A142`, and visually verified `Mail`, `Kanäle`, `Mehr` (with `Kalender`), `Kalender` (fixed CSS), Back-to-origin (`Kanäle`), and `Drucken`.
+- [x] Step 5c (Final A142 pass, JDK 17 lint + real Mail/Kanäle + adjacent color rule):
+  - Implemented `tagesbandAccentsForKeys` (no two adjacent entries share a color) + `TagesbandAccentColorRuleTest` (random lists 2..200, deterministic); wired into `MailScreen`, `ChannelsScreen`, `IservPrintScreen`/`IservPrinterCards`.
+  - Probed & confirmed `/iserv/mail/api/v2/account/<account>/mailbox/<mailboxId>/message/<uid>` on an already-read message (`content.plain`, `content.rich`, `attachments.data`).
+  - Implemented `IservApiMailRepository` + `IservApiMailRepositoryTest` (6 tests): folders with unread counts, paged list, lazy per-tap body fetch, unread-open German hint dialog, safe HTML stripping, session-expired/offline/error states, `In IServ öffnen` composer button.
+  - Polished Calendar 2.0 `+ Termin` / `Neuer Termin` horizontal padding.
+  - Temurin JDK 17: **`289/289` unit tests** (40 classes, 0 failures), **`lintDebug` 0 errors** (28 warnings), **`assembleDebug` green** (`gradle-daemon-jvm.properties` restored).
+  - Visually verified on `A142` (Demo OFF): real **Kanäle** (`27 Räume`, `Alle · 27`, `Ungelesen · 1`, zero adjacent color collisions), real **Mail** (`Posteingang · 1`, `Gesendet`, `Entwürfe`, `Archiv`, filter tiles, `In IServ öffnen`, zero adjacent dot collisions), **Kalender** (padded orange buttons, white `Tag` pill, white `So 20` border).
+  - Honest note: on Activity recreation (rotation + `font_scale=1.3`), `viewMode` survives (`rememberSaveable`), but the freshly recreated `WebView` reloads `/iserv/timetable` instead of the last visited URL (`/iserv/calendar/`).
 - [x] Step 6: Documentation updated, committed, and pushed to `origin/feat/integration`.
 
 ## Honestly Unverified / Open Items

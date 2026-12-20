@@ -17,6 +17,7 @@ import com.monkee.iservplan.printing.iserv.GroupingStatus
 import com.monkee.iservplan.printing.iserv.PrinterProfileGroup
 import com.monkee.iservplan.ui.components.TagesbandCardPill
 import com.monkee.iservplan.ui.components.tagesbandAccentForKey
+import com.monkee.iservplan.ui.components.tagesbandAccentsForKeys
 import com.monkee.iservplan.ui.components.tagesbandInkOn
 import com.monkee.iservplan.ui.theme.AppRadius
 import com.monkee.iservplan.ui.theme.AppSpacing
@@ -34,7 +35,8 @@ fun IservPrinterGroupCard(
     selectedRuntimeValue: String?,
     hasIppInfo: Boolean,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    accentColor: androidx.compose.ui.graphics.Color = tagesbandAccentForKey(group.displayName)
 ) {
     val containsSelected = group.profiles.any { it.runtimeValue == selectedRuntimeValue && it.runtimeValue.isNotBlank() }
     val allHidden = group.profiles.all { it.isHiddenByIserv }
@@ -43,7 +45,7 @@ fun IservPrinterGroupCard(
         .distinct()
 
     val tb = TagesbandTheme.colors
-    val cardBg = if (allHidden) tb.dayInactive else tagesbandAccentForKey(group.displayName)
+    val cardBg = if (allHidden) tb.dayInactive else accentColor
     val cardInk = if (allHidden) tb.ink else tagesbandInkOn(cardBg)
     val cardMutedInk = if (allHidden) tb.textSecondary else cardInk.copy(alpha = 0.78f)
     val cardShape = RoundedCornerShape(TagesbandDimens.blockRadius)

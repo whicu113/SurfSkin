@@ -94,7 +94,7 @@ class CommunicationRuntime(
 
     val demoMailRepository: FakeMailRepository = FakeMailRepository()
     val demoChatRepository: FakeChatRepository = FakeChatRepository()
-    val realMailRepository: MailRepository = IservMailRepository()
+    val realMailRepository: IservApiMailRepository = IservApiMailRepository()
     val realChatRepository: IservMatrixChatRepository = IservMatrixChatRepository()
 
     private val _outbox = MutableStateFlow(store.loadOutbox())
@@ -131,7 +131,7 @@ class CommunicationRuntime(
         if (demoMode) demoChatRepository else realChatRepository
 
     fun capabilities(): CommunicationCapabilities =
-        if (demoMode) CommunicationCapabilities.DEMO_NATIVE else realChatRepository.capabilities
+        if (demoMode) CommunicationCapabilities.DEMO_NATIVE else CommunicationCapabilities.READ_ONLY_ISERV_NATIVE
 
     /** Re-reads persisted state, e.g. after a background worker has changed the outbox. */
     fun refreshFromStore() {

@@ -32,6 +32,7 @@ import com.monkee.iservplan.printing.iserv.*
 import com.monkee.iservplan.printing.security.SharedPreferencesTofuPinStore
 import com.monkee.iservplan.ui.components.AppStateCard
 import com.monkee.iservplan.ui.components.TagesbandScreenHeader
+import com.monkee.iservplan.ui.components.tagesbandAccentsForKeys
 import com.monkee.iservplan.ui.theme.AppRadius
 import com.monkee.iservplan.ui.theme.AppSpacing
 import com.monkee.iservplan.ui.theme.TagesbandDimens
@@ -548,12 +549,15 @@ fun IservPrintScreen(
                         modifier = Modifier.padding(top = AppSpacing.xs)
                     )
                 }
+                val roomAccents = tagesbandAccentsForKeys(roomGroups.map { it.displayName })
                 items(
-                    items = roomGroups,
-                    key = { it.groupKey }
-                ) { group ->
+                    items = roomGroups.indices.toList(),
+                    key = { roomGroups[it].groupKey }
+                ) { idx ->
+                    val group = roomGroups[idx]
                     IservPrinterGroupCard(
                         group = group,
+                        accentColor = roomAccents[idx],
                         selectedRuntimeValue = selectedRuntimeValue,
                         hasIppInfo = ippOutcomes[group.groupKey]?.isSuccess == true,
                         onClick = { activeGroupKey = group.groupKey }

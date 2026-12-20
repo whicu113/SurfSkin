@@ -25,7 +25,11 @@ Safety: Strictly read-only. No mail or chat message was sent, modified, flagged,
     - Each item has: `{ date, id, mailboxInfo, from[], to[], subject, size, attachmentCount, tags[], read, flagged, answered, forwarded, messageId }`.
   - Quota: `GET /iserv/mail/api/v2/account/<account>/mailbox/<mailboxId>/quota` → HTTP 200.
   - Signature settings: `GET /iserv/mail/api/v2/setting/signature` → HTTP 200.
-- **Status / Limit:** The message **detail/body** endpoint was **not** probed on the first 2 messages because both were unread (`no_already_seen_in_first_2`), and fetching an unread message body could risk marking it as read on the server. Therefore `IservMailRepository` remains on `WEBVIEW_FALLBACK` until the body endpoint is confirmed side-effect-free on an already-read message. No endpoints were invented.
+- **Confirmed message detail / body endpoint (A142 CDP probe on already-read message, 2026-12-20, 18:40 CET):**
+  - `GET /iserv/mail/api/v2/account/<account>/mailbox/<mailboxId>/message/<uid>` → **HTTP 200 JSON**:
+    - `{ envelope: { date, from[], replyTo[], to[], cc[], bcc[], subject, size, attachmentCount, tags[], read, flagged, answered, forwarded, messageId, id: { accountId, mailboxId, uid }, mailboxInfo }, content: { plain: [{ type, partId, content }], rich: [...] }, attachments: [{ data: { filename, mimetype, size, partId, contentId }, fullPath, attachmentUrl, renderedHtml }], inlineMedia[], unknownMedia[] }`.
+  - Implemented in `IservApiMailRepository` (lazy per-tap body fetch only; never bulk/automatic). Unread messages show a German confirmation dialog (`"Beim Öffnen wird die Mail in IServ als gelesen markiert"`). HTML bodies are safely stripped to plain text (no scripts, no remote loading).
+  - **Composer / Sending:** Send POST endpoint was not observed; real mode shows **`In IServ öffnen`** with a read-only hint.
 
 ## 2. `/iserv/messenger` (Matrix-based)
 

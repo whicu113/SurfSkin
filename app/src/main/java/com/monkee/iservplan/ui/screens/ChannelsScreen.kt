@@ -122,6 +122,7 @@ import com.monkee.iservplan.ui.components.TagesbandCardPill
 import com.monkee.iservplan.ui.components.TagesbandFilterTile
 import com.monkee.iservplan.ui.components.TagesbandScreenHeader
 import com.monkee.iservplan.ui.components.tagesbandAccentForKey
+import com.monkee.iservplan.ui.components.tagesbandAccentsForKeys
 import com.monkee.iservplan.ui.components.tagesbandInkOn
 import com.monkee.iservplan.ui.theme.AppAnim
 import com.monkee.iservplan.ui.theme.AppRadius
@@ -434,6 +435,9 @@ fun ChannelsScreen(
                         }
                     }
                     else -> {
+                        val channelAccents = remember(visibleChannels) {
+                            tagesbandAccentsForKeys(visibleChannels.map { it.name })
+                        }
                         LazyColumn(
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(
@@ -444,9 +448,11 @@ fun ChannelsScreen(
                             ),
                             verticalArrangement = Arrangement.spacedBy(AppSpacing.md)
                         ) {
-                            items(visibleChannels, key = { it.id }) { channel ->
+                            items(visibleChannels.indices.toList(), key = { visibleChannels[it].id }) { idx ->
+                                val channel = visibleChannels[idx]
                                 ChannelRow(
                                     channel = channel,
+                                    accentColor = channelAccents[idx],
                                     nowMillis = nowMillis,
                                     capabilities = capabilities,
                                     onClick = {
@@ -507,6 +513,7 @@ fun ChannelsScreen(
 @Composable
 private fun ChannelRow(
     channel: Channel,
+    accentColor: androidx.compose.ui.graphics.Color = tagesbandAccentForKey(channel.name),
     nowMillis: Long,
     capabilities: CommunicationCapabilities,
     onClick: () -> Unit,
@@ -517,7 +524,7 @@ private fun ChannelRow(
     var menuExpanded by remember { mutableStateOf(false) }
     val hasUnread = channel.unreadCount > 0 || channel.mentionCount > 0
     val tb = TagesbandTheme.colors
-    val cardBg = if (channel.isEncrypted) tb.dayInactive else tagesbandAccentForKey(channel.name)
+    val cardBg = if (channel.isEncrypted) tb.dayInactive else accentColor
     val cardInk = if (channel.isEncrypted) tb.ink else tagesbandInkOn(cardBg)
     val cardMutedInk = if (channel.isEncrypted) tb.textSecondary else cardInk.copy(alpha = 0.78f)
     val cardShape = RoundedCornerShape(TagesbandDimens.blockRadius)
