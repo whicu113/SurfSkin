@@ -10,8 +10,8 @@ This file documents the architecture, implemented features, critical constraints
 - **Language & UI:** Kotlin, Jetpack Compose (BOM `2024.09.03`, Material 3, `material-icons-extended`), `minSdk = 26`, `compileSdk = 35`, `targetSdk = 35`.
 - **Key Dependencies (`app/build.gradle.kts`):** `androidx.webkit:webkit:1.12.0`, `androidx.work:work-runtime-ktx:2.9.1`, `junit:junit:4.13.2`, `org.json:json:20240303`. No image-loading library (feed thumbnails use `HttpURLConnection` + `LruCache`).
 - **Git Branches (current workspace, 20.12.2026):**
-  - **Checked-out branch:** `feat/communication-modern`, stacked on `feat/printing`; base `6151946` (`main`, unchanged). Local commits: `811bdc2` (`feat: add Mail & Kanäle communication on Tagesband UI`), `dbd3e14` (`chore: fix communication lint warnings`), plus the background-reliability commit (this handoff).
-  - `feat/communication-modern` is pushed to `origin`; `main` is not merged or modified.
+  - **Checked-out branch:** `feat/integration`, created from `origin/feat/communication-modern` (`631fe86`) with `feat/calendar-2` (`73aeec4`, `b672f91`) cherry-picked cleanly (`7c4d032`, `400fa61`), plus direct **Kalender** in **Mehr** (`c7b151b`), read-only Matrix `IservMatrixChatRepository`, and shared Tagesband UI helpers for Mail/Kanäle/Printing. `main` (`4019fca`) is untouched.
+- **Progress log:** [docs/INTEGRATION_PROGRESS.md](docs/INTEGRATION_PROGRESS.md). Real Mail/Kanäle CDP findings: [docs/MAILCHANNELS_REAL_FINDINGS.md](docs/MAILCHANNELS_REAL_FINDINGS.md).
   - `gradle/gradle-daemon-jvm.properties` forces Java 25 in this workspace; for `lintDebug` on JDK 17 it must be temporarily removed/restored (never commit a change to it).
 
 ---
