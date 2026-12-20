@@ -94,6 +94,9 @@ app/src/main/
 
 ## 4. Verification Status
 
+- Branch-Inventur, Archiv-Tags und Merge-Entscheidung: [docs/BRANCHES.md](docs/BRANCHES.md).
+- Ehrliche Feature-Matrix mit Retest-Rezepten und offenen Punkten: [docs/STATUS.md](docs/STATUS.md).
+
 ### Confirmed Working (after final edits, 20.12.2026)
 
 1. **Unit tests (`testDebugUnitTest` on JDK 17):** `263/263` passing across 34 test classes, including all parser/alarm/break/case/printing suites plus communication suites (`CommunicationOutboxTest`, `CommunicationSchedulingTest`, `CommunicationSnoozeDigestDateTest`, and `CommunicationBackgroundPolicyTest` with 12 regression tests for early-send deferral, re-arm, SENDING keep policy, notification retention, snooze/reminder clock bugs and fault injection).
