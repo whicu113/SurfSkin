@@ -84,6 +84,7 @@ import com.monkee.iservplan.data.RecapStats
 import com.monkee.iservplan.data.SchoolWeekType
 import com.monkee.iservplan.data.communication.CommunicationCapabilities
 import com.monkee.iservplan.data.communication.CommunicationDestinations
+import com.monkee.iservplan.data.communication.CommunicationFaultMode
 import com.monkee.iservplan.data.communication.CommunicationRuntime
 import com.monkee.iservplan.model.Lesson
 import com.monkee.iservplan.model.LessonStatus
@@ -173,11 +174,16 @@ fun MainScreen(
     val demoMailMessages by communicationRuntime.demoMailRepository.messages.collectAsState()
     val demoChannels by communicationRuntime.demoChatRepository.channels.collectAsState()
     var commDemoMode by remember { mutableStateOf(prefsManager.communicationDemoMode) }
+    var commFaultMode by remember { mutableStateOf(prefsManager.communicationFaultMode) }
     var classroomModeEnabled by remember { mutableStateOf(prefsManager.classroomModeEnabled) }
     var classroomAllowList by remember { mutableStateOf(prefsManager.classroomAllowList) }
     var undoWindowSeconds by remember { mutableIntStateOf(prefsManager.undoWindowSeconds) }
     var scheduledOpenRequest by remember { mutableStateOf(false) }
     var channelsScheduledOpenRequest by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        communicationRuntime.rearmPendingWork()
+    }
 
     LaunchedEffect(initialDestination) {
         when (initialDestination) {
@@ -1594,6 +1600,7 @@ fun MainScreen(
             wednesdayAbConfig = wednesdayAbConfig,
             holidays = holidays,
             communicationDemoMode = commDemoMode,
+            communicationFaultMode = commFaultMode,
             classroomModeEnabled = classroomModeEnabled,
             classroomAllowList = classroomAllowList,
             undoWindowSeconds = undoWindowSeconds,
@@ -1645,6 +1652,10 @@ fun MainScreen(
                 commDemoMode = enabled
                 prefsManager.communicationDemoMode = enabled
                 communicationRuntime.refreshFromStore()
+            },
+            onCommunicationFaultModeChange = { mode ->
+                commFaultMode = mode
+                prefsManager.communicationFaultMode = mode
             },
             onClassroomModeChange = { enabled ->
                 classroomModeEnabled = enabled
@@ -1712,6 +1723,19 @@ fun MainScreen(
                 scope.launch {
                     snackbarHostState.currentSnackbarData?.dismiss()
                     snackbarHostState.showSnackbar("Pausen-Digest als Benachrichtigung gesendet")
+                }
+            },
+            onTestBackgroundCommunication = {
+                if (!commDemoMode) {
+                    commDemoMode = true
+                    prefsManager.communicationDemoMode = true
+                    communicationRuntime.refreshFromStore()
+                }
+                communicationRuntime.scheduleDemoBackgroundTestIn(120L)
+                showSettingsSheet = false
+                scope.launch {
+                    snackbarHostState.currentSnackbarData?.dismiss()
+                    snackbarHostState.showSnackbar("Hintergrundtest geplant: Senden, Snooze und Erinnerung in 120 Sekunden")
                 }
             },
             onRedditMemesToggle = { enabled ->
@@ -2936,6 +2960,7 @@ private fun SettingsSheet(
     wednesdayAbConfig: WednesdayAbConfig,
     holidays: List<HolidayPeriod>,
     communicationDemoMode: Boolean,
+    communicationFaultMode: CommunicationFaultMode,
     classroomModeEnabled: Boolean,
     classroomAllowList: List<String>,
     undoWindowSeconds: Int,
@@ -2958,6 +2983,7 @@ private fun SettingsSheet(
     onProfilesEnabledChange: (Boolean) -> Unit,
     onOriginalIservModeChange: (Boolean) -> Unit,
     onCommunicationDemoModeChange: (Boolean) -> Unit,
+    onCommunicationFaultModeChange: (CommunicationFaultMode) -> Unit,
     onClassroomModeChange: (Boolean) -> Unit,
     onAddClassroomAllow: (String) -> Boolean,
     onRemoveClassroomAllow: (String) -> Unit,
@@ -2965,6 +2991,7 @@ private fun SettingsSheet(
     onTestScheduledSend: () -> Unit,
     onTestSnooze: () -> Unit,
     onTestDigest: () -> Unit,
+    onTestBackgroundCommunication: () -> Unit,
     onRedditMemesToggle: (Boolean) -> Unit,
     onRedditWordFilterToggle: (Boolean) -> Unit,
     onAddSubreddit: (String) -> Boolean,
@@ -4427,6 +4454,53 @@ private fun SettingsSheet(
                         )
                         Spacer(modifier = Modifier.width(AppSpacing.sm))
                         Text("Hintergrund-Plan-Sync jetzt starten", style = MaterialTheme.typography.titleSmall)
+                    }
+
+                    Spacer(modifier = Modifier.height(AppSpacing.sm))
+
+                    OutlinedButton(
+                        onClick = onTestBackgroundCommunication,
+                        shape = RoundedCornerShape(AppRadius.md),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(AppSizes.buttonHeight)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.NotificationsActive,
+                            contentDescription = null,
+                            modifier = Modifier.size(AppSizes.iconMedium)
+                        )
+                        Spacer(modifier = Modifier.width(AppSpacing.sm))
+                        Text("Hintergrund-Test planen (120 s)", style = MaterialTheme.typography.titleSmall)
+                    }
+                    Text(
+                        text = "Plant Demo-Senden, Snooze und Erinnerung gemeinsam in 120 Sekunden.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    if (isDebuggable) {
+                        Spacer(modifier = Modifier.height(AppSpacing.md))
+                        Text(
+                            text = "FAULT-INJECTION (NUR DEBUG-BUILD, NUR DEMO)",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(AppSpacing.xs))
+                        Row(horizontalArrangement = Arrangement.spacedBy(AppSpacing.sm)) {
+                            CommunicationFaultMode.values().forEach { mode ->
+                                FilterChip(
+                                    selected = communicationFaultMode == mode,
+                                    onClick = { onCommunicationFaultModeChange(mode) },
+                                    label = { Text(mode.label) }
+                                )
+                            }
+                        }
+                        Text(
+                            text = "Gilt nur für den nächsten geplanten Demo-Versand. FAILED = sofort fehlgeschlagen, UNKNOWN = Zustellung unklar.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
 
                     Spacer(modifier = Modifier.height(AppSpacing.sm))

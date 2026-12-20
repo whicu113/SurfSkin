@@ -7,6 +7,7 @@ import android.content.Intent
 import android.os.PowerManager
 import androidx.core.content.ContextCompat
 import com.monkee.iservplan.data.PrefsManager
+import com.monkee.iservplan.data.communication.CommunicationRuntime
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -124,6 +125,11 @@ class SchoolAlarmReceiver : BroadcastReceiver() {
                 SchoolAlarmScheduler.syncAlarm(context, prefs)
                 SchoolAlarmScheduler.syncBreakReminder(context, prefs)
                 BackgroundSyncManager.syncPeriodicSchedule(context, prefs)
+                // Re-arm scheduled sends, snoozes and reminders after boot, app update,
+                // force-stop recovery or clock/timezone changes.
+                runCatching {
+                    CommunicationRuntime.getInstance(context, prefs).rearmPendingWork()
+                }
             }
         }
     }

@@ -19,7 +19,8 @@ object CommunicationExecution {
         nowMillis: Long,
         demoMode: Boolean,
         runtime: CommunicationRuntime,
-        demoDelayMillis: Long = 350L
+        demoDelayMillis: Long = 350L,
+        faultMode: CommunicationFaultMode = CommunicationFaultMode.NONE
     ): Outcome {
         val items = runtime.outbox.value
         val item = items.firstOrNull { it.id == id } ?: return Outcome.Missing
@@ -38,6 +39,14 @@ object CommunicationExecution {
         }
         if (current.status != OutboxStatus.SCHEDULED) return Outcome.Done
 
+        // Never send before the planned wall-clock time. WorkManager may wake early after a
+        // clock change; re-arm from inside the worker (append after the running work).
+        val deferMillis = CommunicationWorkPolicy.outboxDeferralMillis(current, nowMillis)
+        if (deferMillis > 0L) {
+            runtime.rescheduleOutboxFromWorker(current.id, deferMillis)
+            return Outcome.Done
+        }
+
         val sending = OutboxLogic.beginSend(current, nowMillis) ?: return Outcome.Done
         runtime.replaceOutboxItem(sending)
 
@@ -48,6 +57,13 @@ object CommunicationExecution {
             ) ?: sending
             runtime.replaceOutboxItem(failed)
             CommunicationNotifications.postOutboxStatus(runtime.appContext, failed)
+            return Outcome.Done
+        }
+
+        val forcedFault = CommunicationWorkPolicy.forcedFaultOutcome(sending, faultMode)
+        if (forcedFault != null) {
+            runtime.replaceOutboxItem(forcedFault)
+            CommunicationNotifications.postOutboxStatus(runtime.appContext, forcedFault)
             return Outcome.Done
         }
 

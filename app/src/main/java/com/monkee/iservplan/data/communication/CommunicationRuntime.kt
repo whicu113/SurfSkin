@@ -140,6 +140,24 @@ class CommunicationRuntime(
         _reminders.value = store.loadReminders()
     }
 
+    /**
+     * Re-arms every pending communication job after boot, app start (for example after a
+     * force-stop), package update or a clock/timezone change. WorkManager keeps its own work
+     * across reboot, but app-level state can otherwise lose a pending job.
+     */
+    fun rearmPendingWork(nowMillis: Long = System.currentTimeMillis()) {
+        restoreDueSnoozes(nowMillis)
+        CommunicationWorkPolicy.outboxWork(_outbox.value, nowMillis).forEach { work ->
+            enqueueOutbox(work.id, work.delayMillis, ExistingWorkPolicy.REPLACE)
+        }
+        CommunicationWorkPolicy.snoozeWork(_snoozes.value, nowMillis).forEach { work ->
+            enqueueSnoozeRestore(work.id, work.delayMillis, ExistingWorkPolicy.REPLACE)
+        }
+        CommunicationWorkPolicy.reminderWork(_reminders.value, nowMillis).forEach { work ->
+            enqueueReminder(work.id, work.delayMillis, ExistingWorkPolicy.REPLACE)
+        }
+    }
+
     private fun persistOutbox(items: List<OutboxItem>) {
         _outbox.value = items
         store.saveOutbox(items)
@@ -239,21 +257,30 @@ class CommunicationRuntime(
         return true
     }
 
-    private fun enqueueOutbox(id: String, delayMillis: Long) {
+    private fun enqueueOutbox(
+        id: String,
+        delayMillis: Long,
+        policy: ExistingWorkPolicy = ExistingWorkPolicy.REPLACE
+    ) {
         val constraints = Constraints.Builder()
             .setRequiredNetworkType(NetworkType.CONNECTED)
             .build()
         val request = OneTimeWorkRequestBuilder<ScheduledSendWorker>()
             .setInputData(Data.Builder().putString(ScheduledSendWorker.KEY_OUTBOX_ID, id).build())
-            .setInitialDelay(delayMillis, TimeUnit.MILLISECONDS)
+            .setInitialDelay(delayMillis.coerceAtLeast(0L), TimeUnit.MILLISECONDS)
             .setConstraints(constraints)
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
             .build()
         WorkManager.getInstance(appContext).enqueueUniqueWork(
             outboxWorkName(id),
-            ExistingWorkPolicy.REPLACE,
+            policy,
             request
         )
+    }
+
+    /** Must be called from the running worker: append the follow-up work instead of cancelling itself. */
+    fun rescheduleOutboxFromWorker(id: String, delayMillis: Long) {
+        enqueueOutbox(id, delayMillis, ExistingWorkPolicy.APPEND_OR_REPLACE)
     }
 
     private fun outboxWorkName(id: String) = "communication_outbox_$id"
@@ -308,6 +335,7 @@ class CommunicationRuntime(
 
     fun cancelSnooze(snoozeId: String) {
         persistSnoozes(SnoozeLogic.cancel(_snoozes.value, snoozeId))
+        WorkManager.getInstance(appContext).cancelUniqueWork(snoozeWorkName(snoozeId))
     }
 
     /** Restores all expired snoozes. Returns the restored items so the UI can update. */
@@ -320,37 +348,69 @@ class CommunicationRuntime(
         return due
     }
 
-    private fun enqueueSnoozeRestore(snoozeId: String, delayMillis: Long) {
+    private fun enqueueSnoozeRestore(
+        snoozeId: String,
+        delayMillis: Long,
+        policy: ExistingWorkPolicy = ExistingWorkPolicy.REPLACE
+    ) {
         val request = OneTimeWorkRequestBuilder<SnoozeRestoreWorker>()
             .setInputData(Data.Builder().putString(SnoozeRestoreWorker.KEY_SNOOZE_ID, snoozeId).build())
             .setInitialDelay(delayMillis.coerceAtLeast(0L), TimeUnit.MILLISECONDS)
             .build()
         WorkManager.getInstance(appContext).enqueueUniqueWork(
-            "communication_snooze_$snoozeId",
-            ExistingWorkPolicy.REPLACE,
+            snoozeWorkName(snoozeId),
+            policy,
             request
         )
     }
+
+    /** Must be called from the running worker: append the follow-up work instead of cancelling itself. */
+    fun rescheduleSnoozeRestoreFromWorker(snoozeId: String, delayMillis: Long) {
+        enqueueSnoozeRestore(snoozeId, delayMillis, ExistingWorkPolicy.APPEND_OR_REPLACE)
+    }
+
+    private fun snoozeWorkName(snoozeId: String) = "communication_snooze_$snoozeId"
 
     // ── Local reminders ──────────────────────────────────────────────────
 
     fun addReminder(reminder: LocalReminder) {
         persistReminders(_reminders.value.filterNot { it.id == reminder.id } + reminder)
         val delay = (reminder.remindAtMillis - System.currentTimeMillis()).coerceAtLeast(0L)
+        enqueueReminder(reminder.id, delay)
+    }
+
+    private fun enqueueReminder(
+        reminderId: String,
+        delayMillis: Long,
+        policy: ExistingWorkPolicy = ExistingWorkPolicy.REPLACE
+    ) {
         val request = OneTimeWorkRequestBuilder<ReminderNotifyWorker>()
-            .setInputData(Data.Builder().putString(ReminderNotifyWorker.KEY_REMINDER_ID, reminder.id).build())
-            .setInitialDelay(delay, TimeUnit.MILLISECONDS)
+            .setInputData(Data.Builder().putString(ReminderNotifyWorker.KEY_REMINDER_ID, reminderId).build())
+            .setInitialDelay(delayMillis.coerceAtLeast(0L), TimeUnit.MILLISECONDS)
             .build()
         WorkManager.getInstance(appContext).enqueueUniqueWork(
-            "communication_reminder_${reminder.id}",
-            ExistingWorkPolicy.REPLACE,
+            reminderWorkName(reminderId),
+            policy,
             request
         )
     }
 
-    fun deleteReminder(id: String) {
+    /** Must be called from the running worker: append the follow-up work instead of cancelling itself. */
+    fun rescheduleReminderFromWorker(reminderId: String, delayMillis: Long) {
+        enqueueReminder(reminderId, delayMillis, ExistingWorkPolicy.APPEND_OR_REPLACE)
+    }
+
+    /** Removes a reminder after its notification was posted, without cancelling the running worker. */
+    fun removeDeliveredReminder(id: String) {
         persistReminders(_reminders.value.filterNot { it.id == id })
     }
+
+    fun deleteReminder(id: String) {
+        persistReminders(_reminders.value.filterNot { it.id == id })
+        WorkManager.getInstance(appContext).cancelUniqueWork(reminderWorkName(id))
+    }
+
+    private fun reminderWorkName(reminderId: String) = "communication_reminder_$reminderId"
 
     // ── Demo-mode trigger helpers (Developer Options) ────────────────────
 
@@ -365,6 +425,43 @@ class CommunicationRuntime(
             replyToId = null,
             scheduledAtMillis = now + seconds * 1000L,
             nowMillis = now
+        )
+    }
+
+    /**
+     * Schedules one demo send, one snooze restore and one local reminder for background tests
+     * (reboot, force-stop, Doze, clock/timezone changes). Nothing leaves the device.
+     */
+    fun scheduleDemoBackgroundTestIn(seconds: Long = 120L) {
+        val now = System.currentTimeMillis()
+        val target = now + seconds * 1000L
+        scheduleMessage(
+            kind = OutboxKind.MAIL,
+            targetId = "frau.mueller@amgsnet.de",
+            targetLabel = "Frau Müller",
+            subject = "Test: Hintergrund (${seconds}s)",
+            body = "Diese Demo-Nachricht plant Senden, Snooze und Erinnerung gemeinsam. Es wird nichts an einen echten Server gesendet.",
+            replyToId = null,
+            scheduledAtMillis = target,
+            nowMillis = now
+        )
+        demoMailRepository.messages.value.firstOrNull()?.let { mail ->
+            snoozeMail(
+                message = mail,
+                untilMillis = target,
+                originalPosition = 0,
+                nowMillis = now
+            )
+        }
+        addReminder(
+            LocalReminder(
+                id = "bg_test_reminder_$now",
+                title = "Test-Erinnerung",
+                sourceText = "Hintergrundtest: Senden, Snooze und Erinnerung in $seconds Sekunden",
+                date = SchedulingLogic.toZoned(target).toLocalDate(),
+                remindAtMillis = target,
+                createdAtMillis = now
+            )
         )
     }
 

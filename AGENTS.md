@@ -6,12 +6,13 @@ This file documents the architecture, implemented features, critical constraints
 
 ## 1. Project Overview & Tech Stack
 
-- **Purpose:** Android app (`com.monkee.iservplan`) acting as a personalized timetable viewer, smart school alarm, break reminder, and optional Wikipedia feed around a school's IServ portal.
+- **Purpose:** Android app (`com.monkee.iservplan`) acting as a personalized timetable viewer, smart school alarm, break reminder, optional Wikipedia/Reddit feed, IServ printing, Mail & Kanäle (demo + WebView fallback), and case-opening/trading game around a school's IServ portal.
 - **Language & UI:** Kotlin, Jetpack Compose (BOM `2024.09.03`, Material 3, `material-icons-extended`), `minSdk = 26`, `compileSdk = 35`, `targetSdk = 35`.
 - **Key Dependencies (`app/build.gradle.kts`):** `androidx.webkit:webkit:1.12.0`, `androidx.work:work-runtime-ktx:2.9.1`, `junit:junit:4.13.2`, `org.json:json:20240303`. No image-loading library (feed thumbnails use `HttpURLConnection` + `LruCache`).
-- **Git Branches (current workspace, 19.12.2026):**
-  - **Checked-out branch:** `freebuff/next-task-for-github-repo` at `d3eafe6` (`Docs: Printing project handoff`). This clone has **no Git remote** and **no local or remote `feat/printing` ref**. The branch contains the previous printing commits and the Tagesband/friend-profile commits (`9a6f3e9`, `bca8721`). All fixes from 19.12.2026 are uncommitted working-tree changes. Integration into a `feat/printing` branch has not been done.
-  - **Base commit:** `6151946` (`refs/freebuff/landing/.../base`). `main` is not checked out in this clone and was not modified.
+- **Git Branches (current workspace, 20.12.2026):**
+  - **Checked-out branch:** `feat/communication-modern`, stacked on `feat/printing`; base `6151946` (`main`, unchanged). Local commits: `811bdc2` (`feat: add Mail & Kanäle communication on Tagesband UI`), `dbd3e14` (`chore: fix communication lint warnings`), plus the background-reliability commit (this handoff).
+  - `feat/communication-modern` is pushed to `origin`; `main` is not merged or modified.
+  - `gradle/gradle-daemon-jvm.properties` forces Java 25 in this workspace; for `lintDebug` on JDK 17 it must be temporarily removed/restored (never commit a change to it).
 
 ---
 
@@ -26,22 +27,28 @@ app/src/main/
 │   ├── data/
 │   │   ├── JsInjector.kt                # CSP-safe CSS/JS injection, DOM filtering, extraction, AndroidBridge calls
 │   │   ├── PlanParser.kt                # JSON parsing, autocomplete ranking, default time lookup, alarm & break math
-│   │   └── PrefsManager.kt              # SharedPreferences wrapper (courses, cached plan, alarm & break settings)
+│   │   ├── PrefsManager.kt              # SharedPreferences wrapper (courses, cached plan, alarm, feed, communication prefs)
+│   │   └── communication/               # Mail & Kanäle: models, fake data, WebView fallback, outbox, snooze, reminders, date detection, policies
 │   ├── alarm/
 │   │   ├── SchoolAlarmScheduler.kt      # AlarmManager.setAlarmClock, evening/morning/break scheduling, notifications
-│   │   ├── SchoolAlarmReceiver.kt       # BroadcastReceiver for triggers, evening/morning goAsync() sync, boot/time
+│   │   ├── SchoolAlarmReceiver.kt       # BroadcastReceiver for triggers, evening/morning goAsync() sync, boot/time re-arm
 │   │   ├── AlarmService.kt              # Foreground service (mediaPlayback) playing USAGE_ALARM audio + vibration
 │   │   ├── AlarmRingingActivity.kt      # Lockscreen full-screen Compose ringing UI (Stop / Snooze 10m)
-│   │   └── BackgroundPlanSyncWorker.kt  # WorkManager CoroutineWorker + HeadlessPlanFetcher (off-screen WebView)
+│   │   ├── BackgroundPlanSyncWorker.kt  # WorkManager CoroutineWorker + HeadlessPlanFetcher (off-screen WebView)
+│   │   └── CommunicationWorkers.kt      # ScheduledSendWorker, SnoozeRestoreWorker, ReminderNotifyWorker
+│   ├── printing/                        # IServ printing module (see docs/PRINTING_HANDOFF.md)
+│   ├── cases/                           # Case opening, inventory, QR trading, backups (see docs/CASE_SYSTEM.md)
 │   └── ui/
 │       ├── theme/{Color,DesignTokens,Theme}.kt  # Cobalt/Slate palette, AppSpacing/AppRadius/AppSizes/AppAnim
-│       ├── components/AppComponents.kt  # AppStatusPill, AppSegmentedSwitch, AppStateCard, AppSkeletonSchedule, AppSettingsToggleRow
+│       ├── components/AppComponents.kt  # Shared cards, badges, section headers, bottom nav, toggles
 │       └── screens/
 │           ├── SetupScreen.kt           # Course search, live autocomplete with teacher/room, LF vs BF badges
-│           ├── MainScreen.kt            # 3-tab host (Mein Plan / IServ / Feed), WebView, SettingsSheet, Debug menu
-│           └── DoomscrollFeed.kt        # Endless German Wikipedia summary feed + hoisted DoomscrollFeedState
-└── test/java/com/monkee/iservplan/
-    └── PlanParserAndInjectorTest.kt     # 11 JVM unit tests
+│           ├── MainScreen.kt            # Tab host (Plan / Mail / Kanäle / Feed / Mehr), WebView, sheets, Developer Options
+│           ├── MailScreen.kt            # Native demo mail + WebView fallback, compose, scheduled, snooze, search
+│           ├── ChannelsScreen.kt        # Native demo Kanäle + WebView fallback, reactions, replies, pin/mute
+│           ├── CommunicationShared.kt   # Shared communication UI components/fallback screen
+│           └── DoomscrollFeed.kt        # Endless German Wikipedia summary feed + Reddit memes (Developer Options opt-in)
+└── test/java/com/monkee/iservplan/      # 34 JVM test classes (260 tests)
 ```
 
 ---
@@ -49,113 +56,105 @@ app/src/main/
 ## 3. How Core Systems Work (and Critical Gotchas)
 
 ### A. IServ DOM Filtering & Strict CSP (`JsInjector.kt`)
-- **Strict CSP:** The IServ portal sends `Content-Security-Policy: default-src 'self' 'unsafe-eval'` on authenticated pages. Inline `<style>` tags (`document.createElement('style')`) are **blocked** by Chromium.
-  - **Solution in place:** Always inject CSS via `doc.adoptedStyleSheets` (`new CSSStyleSheet()`). Timetable hiding uses the SurfSkin class `.isp-hide`; inline `display` is only overridden when the element already has an inline `display` with `!important`, and the original inline value and priority are saved in `data-isp-orig-display` / `data-isp-orig-display-priority` with a `data-isp-display-saved` marker. Cleanup restores those values and removes the markers/classes without touching unaffected IServ elements. **Never** revert to `<style>` injection.
-- **Page-scoped timetable filtering:** Timetable filtering runs only on explicit IServ routes: `/iserv/timetable`, `/iserv/dsa-timetable/timetable`, `/iserv/plan`, `/iserv/vertretungsplan`, `/iserv/stundenplan` (exact path match, trailing slash ignored). Login, print, Files and all other pages run cleanup. Never use substring matching for `/plan` or `/timetable`.
-- **Kotlin Raw String Escaping:** `JsInjector.kt` embeds JS inside Kotlin `"""..."""`. Any literal JS `$` (regex anchors, `$1`, etc.) **must** be written as `${'$'}` or Kotlin will interpolate/fail compilation.
-- **Case-Strict Course Matching (`checkSubjectMatch`):**
-  - On the target school's timetable, **UPPERCASE** = Leistungsfach (`E1`, `M3`, `PH`, `EK`) and **lowercase** = Basisfach (`e 1`, `ph`, `d3`, `s3`, `mu2`). Never make subject matching case-insensitive!
-  - Teacher disambiguation is supported (`s3 (Mr)` vs `s3 (Hr)`). `parseUserCourseEntry` splits subject vs teacher (`"s3 mr"` or `"s3 (Mr)"`), matching against `.teacher` / `.substitutionTeacher` / card tokens.
-- **Left-Side Period + Time Columns (`buildCombinedPeriodLabel`):**
-  - The IServ timetable tables have **3 left columns** (`Stunde | Beginn | Ende`) with `rowspan="2"` on `09:45`/`11:15` (periods 03–04) and `16:05`/`17:35` (periods 10–11).
-  - `JsInjector.kt` tracks `activeSpanTexts` across `rowspan` rows and combines all left-column parts (e.g. `"01 07:55 08:40"`, `"3-4 09:45 11:15"`) instead of overwriting `rowPeriodLabel` with the last column (`Ende`).
-- **Inactive Hidden Tabs:** IServ keeps inactive tab tables in the DOM (`offsetParent === null` / `display: none`). `JsInjector.kt` still filters hidden tables visually, but only counts visible tables in `total`/`cancelled`/`weeklyLessons` so totals aren't doubled.
+- **Strict CSP:** The IServ portal sends `Content-Security-Policy: default-src 'self' 'unsafe-eval'` on authenticated pages. Inline `<style>` tags are **blocked** by Chromium.
+  - **Solution in place:** Always inject CSS via `doc.adoptedStyleSheets` (`new CSSStyleSheet()`). Timetable hiding uses the SurfSkin class `.isp-hide`; inline `display` is only overridden when the element already has an inline `display` with `!important`, and the original inline value and priority are saved in `data-isp-orig-display` / `data-isp-orig-display-priority` with a `data-isp-display-saved` marker.
+- **Page-scoped timetable filtering:** Runs only on explicit IServ routes: `/iserv/timetable`, `/iserv/dsa-timetable/timetable`, `/iserv/plan`, `/iserv/vertretungsplan`, `/iserv/stundenplan` (exact path match, trailing slash ignored). Never use substring matching for `/plan` or `/timetable`.
+- **Kotlin Raw String Escaping:** Any literal JS `$` in `JsInjector.kt` must be written as `${'$'}`.
+- **Case-Strict Course Matching (`checkSubjectMatch`):** UPPERCASE = Leistungsfach, lowercase = Basisfach. Never make subject matching case-insensitive. Teacher disambiguation is supported (`s3 (Mr)` vs `s3 (Hr)`).
+- **Left-Side Period + Time Columns:** Combine all left-column parts across `rowspan` rows (`buildCombinedPeriodLabel`).
+- **Inactive Hidden Tabs:** Still filter hidden tables visually, but only count visible tables in totals.
 
 ### B. Native Schedule, Default Time Table & Day Selection (`PlanParser.kt`, `MainScreen.kt`)
-- **Default Landing View:** `MainScreen` defaults to `VIEW_MODE_NATIVE` (`Plan`), except when `isAuthPage == true` (`/login` or `/auth/auth`), so the WebView login screen stays visible until signed in.
-- **Default Period Lookup (`resolvePeriodTime`):** Extracts explicit `HH:MM` times from DOM `period` text and falls back to the default bell schedule (`01`: `07:55–08:40`, `02`: `08:45–09:30`, `03`: `09:45–10:30`, `04`: `10:30–11:15`, `05`: `11:30–12:15`, `06`: `12:20–13:05`, `07/Mittagspause`: `13:05–14:20`, `08`: `14:20–15:05`, `09`: `15:10–15:55`, `10`: `16:05–16:50`, `11`: `16:50–17:35`).
-- **School Start Summary (`summarizeDayStart`):** Computes the earliest non-cancelled lesson on the selected day (`DayStartSummaryCard`) so cancelled morning classes immediately show the delayed arrival time.
-- **Weekday Selection (`buildAvailableDays`, `resolvePreferredDay`):** Keeps all 5 core weekdays (`Montag`–`Freitag`) whenever standard weekdays exist, and auto-selects today (`LocalDate.now()`, weekend → `Montag`) until the user taps another day tab.
+- **Default Landing View:** `MainScreen` defaults to `VIEW_MODE_NATIVE` (`Plan`), except when `isAuthPage == true`.
+- **Default Period Lookup (`resolvePeriodTime`):** Extracts explicit `HH:MM` from DOM `period` text and falls back to the bell schedule (`01`: `07:55–08:40`, `02`: `08:45–09:30`, `03`: `09:45–10:30`, `04`: `10:30–11:15`, `05`: `11:30–12:15`, `06`: `12:20–13:05`, `07/Mittagspause`: `13:05–14:20`, `08`: `14:20–15:05`, `09`: `15:10–15:55`, `10`: `16:05–16:50`, `11`: `16:50–17:35`).
+- **School Start Summary, Weekdays:** earliest non-cancelled lesson; core weekdays Montag–Freitag with today auto-selected (weekend → Montag).
 
 ### C. Smart School Alarm, Evening Check, Morning Sync & Break Reminders (`alarm/`)
-- **Why `AlarmManager.setAlarmClock` instead of System Clock Intent:** Android's `AlarmClock.ACTION_SET_ALARM` cannot modify or delete existing alarms in the system Clock app without creating duplicates on every schedule change. `SchoolAlarmScheduler` manages a single exact `setAlarmClock` alarm (with an optional *"In System-Uhr anlegen"* shortcut).
-- **Alarm Lifecycle:**
-  - `calculateNextWakeAlarm`: Finds the next future wake time (`firstActiveStart - alarmLeadMinutes`, default `90` min) across `0..7` days, skipping fully cancelled days and weekends.
-  - `AlarmService` runs as a `mediaPlayback` foreground service using `AudioAttributes.USAGE_ALARM` + `VibrationEffect` + `FullScreenIntent` (`AlarmRingingActivity` over lockscreen). Stopping an alarm automatically triggers `syncAlarm` for the next school day.
-  - **22:00 Evening Check (`ACTION_EVENING_CHECK`):** Configurable (`20:00`–`23:00`, default `22:00`). Uses `goAsync()` + partial `WakeLock` + `HeadlessPlanFetcher` (10s timeout) to refresh IServ, re-sync the alarm, verify `isAlarmArmedInSystem`, and post a `VISIBILITY_PUBLIC` confirmation notification with tomorrow's wake time, school start, and first subject.
-  - **Pre-Alarm Morning Sync (`ACTION_MORNING_SYNC`):** Scheduled 40 minutes before `wakeEpochMillis` so overnight cancellations can still postpone the alarm before it rings.
-  - **Periodic Background Sync (`BackgroundPlanSyncWorker`):** `WorkManager` periodic job every 4 hours (`NetworkType.CONNECTED`) only when `alarmEnabled || breakNotificationsEnabled`, running an off-screen `WebView` (`HeadlessPlanFetcher`, `loadsImagesAutomatically = false`) that reuses persisted WebView cookies and destroys itself in `finally`.
-- **Break Reminders (`calculateNextBreakNotification`):**
-  - Opt-in toggle (`breakNotificationsEnabled`) in `SettingsSheet`.
-  - Fires **only** when at least one active (`!= CANCELLED`) lesson occurred earlier that same day (`i >= 1` in sorted active lessons).
-  - Skips `0`-minute back-to-back Doppelstunden (`gapMinutes <= 0`). For `1..20` min breaks, notifies at `prevLesson.endTime`; for longer gaps (`Mittagspause` / `Freistunde`), notifies `15 min` before `nextLesson.startTime`.
-  - Auto-deletes **5 minutes after `nextStartTime`** via both `NotificationCompat.Builder.setTimeoutAfter(...)` and a backup `ACTION_BREAK_EXPIRE` alarm, while chaining the next break immediately on fire.
-- **Settings vs Developer Options Separation:** All user-facing alarm/break toggles and missing-permission prompts (`SCHEDULE_EXACT_ALARM`, `USE_FULL_SCREEN_INTENT` on API 34+, `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`) live in `SettingsSheet`; **Developer Options** (formerly `Debug-Menü`) inside `SettingsSheet` holds the `FEED & REDDIT MEMES` controls (`redditMemesEnabled` toggle, removable subreddit `InputChip`s, custom subreddit input), live diagnostics, and test triggers (*5s Test-Wecker*, *Abend-Bestätigung testen*, *Pausen-Erinnerung testen*, *Hintergrund-Plan-Sync jetzt starten*).
+- **Exact alarm (`AlarmManager.setAlarmClock`)** managed by `SchoolAlarmScheduler`; `AlarmService` runs as `mediaPlayback` foreground service with USAGE_ALARM audio + vibration + full-screen `AlarmRingingActivity`.
+- **Evening Check (`22:00`, configurable `20:00–23:00`)** and **Morning Sync (`wake - 40m`)** via `goAsync()` + partial `WakeLock` + `HeadlessPlanFetcher`; **Periodic Background Sync** every 4 hours via WorkManager when alarm/break notifications are enabled.
+- **Break Reminders:** opt-in; only after at least one active lesson earlier that day; skips 0-minute breaks; auto-deletes 5 minutes after `nextStartTime` via `setTimeoutAfter` + `ACTION_BREAK_EXPIRE`.
+- **Settings vs Developer Options:** user-facing toggles in `SettingsSheet`; **Developer Options** holds feed controls, diagnostics, alarm/sync tests, communication tests (`Geplante Nachricht (5 s) testen`, `Hintergrund-Test planen (120 s)`) and debug-only `FAULT-INJECTION` chips.
 
 ### D. Doomscroll Feed (`DoomscrollFeed.kt`)
-- **Default Behavior (Wikipedia-only):** Fetches random German Wikipedia summaries via a single MediaWiki Action API batch request (`WIKI_BATCH_URL`, `grnlimit=15`), avoiding HTTP 429 rate limits; filters out disambiguations, invalid `pageid <= 0`, and short stubs (`extract.length < 70`).
-- **Opt-in Reddit Memes (`PrefsManager.redditMemesEnabled`, `PrefsManager.memeSubreddits`):** Disabled by default (`false`). When enabled in **Developer Options**, interleaves static image memes (`.jpg`/`.jpeg`/`.png`, no NSFW/spoiler/stickied/quarantine, `BLOCKED_WORDS` title filter) from configured subreddits (default `wholesomememes`, `memes`, plus any user-added subreddits).
-  - Tries `https://old.reddit.com/r/<sub >/hot.json?limit=30&raw_json=1` first and automatically falls back to `https://meme-api.com/gimme/<sub>/15` when Reddit returns non-200 (e.g., 403/404 on mobile/unauthenticated requests).
-  - Memes render uncropped (`ContentScale.FillWidth`) once loaded, while Wikipedia thumbnails use a fixed `180.dp` `ContentScale.Crop` container. `imageCache` is memory-sized (`1/8` max heap in KB) with `RGB_565` decoding.
-- **State Hoisting:** `DoomscrollFeedState` and `LazyListState` are hoisted in `MainScreen` so switching tabs (`Plan` ↔ `IServ` ↔ `Feed`) preserves loaded cards and scroll offset; `updateFeedConfig` refreshes the feed when Developer Options change.
-- **Security:** `AndroidManifest.xml` sets `usesCleartextTraffic="false"`; `ensureHttpsUrl` upgrades any `http://`/`//` URLs to `https://`.
+- **Wikipedia-only default:** random German Wikipedia summaries via one batch request (`grnlimit=15`), filters disambiguations, invalid pageids and stubs (<70 chars).
+- **Opt-in Reddit memes:** disabled by default; interleaves image memes from configured subreddits (old.reddit.com then meme-api.com fallback), `BLOCKED_WORDS` filter. State hoisted in `MainScreen`. HTTPS only (`usesCleartextTraffic="false"`).
+
+### E. Mail & Kanäle (`data/communication/`, `ui/screens/MailScreen.kt`, `ChannelsScreen.kt`)
+- **Two modes:** `communication_demo_mode=true` → `DEMO_NATIVE` with local demo data/transport (`FakeSchoolData.kt`), nothing leaves the device. Default `false` → `WEBVIEW_FALLBACK`: the existing authenticated IServ WebView handles mail/channels; capabilities mark scheduled send, search and native extras as `UNSUPPORTED`; snooze is `LOCAL_ONLY`. No external IMAP/SMTP/Matrix endpoints are guessed.
+- **Real repositories:** `IservMailRepository` / `IservChatRepository` return `WEBVIEW_FALLBACK` capabilities, empty lists and `SendResult.NotSupported`; they never pretend success. `CommunicationExecution` in non-demo mode marks a stray scheduled item `FAILED` with a clear message.
+- **Persistence:** atomic JSON files in `filesDir` (+ `.bak` fallback): `communication_outbox_v1.json`, `communication_snooze_v1.json`, `communication_reminders_v1.json`.
+- **Background work:** WorkManager unique names `communication_outbox_<id>` (`ScheduledSendWorker`, `NetworkType.CONNECTED`), `communication_snooze_<id>` (`SnoozeRestoreWorker`), `communication_reminder_<id>` (`ReminderNotifyWorker`). `ScheduledSendWorker` handles at-most-once state machine: early runs defer/re-arm (never send before `scheduledAtMillis`), interrupted `SENDING` → `UNKNOWN`, `UNKNOWN` never auto-retried, confirmed failure retried only up to `MAX_RETRIES = 3`.
+- **Background policies (`CommunicationBackgroundPolicy.kt`):** `CommunicationWorkPolicy` gives pure, unit-tested rules for deferral, re-arm after boot/start/time change, snooze/reminder rescheduling and debug fault outcomes. `CommunicationRuntime.rearmPendingWork()` re-enqueues pending outbox/snooze/reminder work; called from `SchoolAlarmReceiver` (`BOOT_COMPLETED`, `MY_PACKAGE_REPLACED`, `TIME_SET`, `TIMEZONE_CHANGED`) and `MainScreen` start. Worker-side reschedules use `ExistingWorkPolicy.APPEND_OR_REPLACE`; cancel/delete cancels unique work.
+- **Debug fault injection:** `PrefsManager.communicationFaultMode` (`communication_fault_mode`), chips in Developer Options. Honoured only if `FLAG_DEBUGGABLE` **and** `communicationDemoMode`; never affects real sends. `FAILED` → `Fault-Injection: Versand fehlgeschlagen`; `UNKNOWN` → `Fault-Injection: Zustellung unklar`.
+- **Security:** no credentials/tokens/message contents in logs. No real IMAP/SMTP credentials are stored in the app today. Never log secrets or message bodies; any future credentials go only in Keystore/EncryptedSharedPreferences with opt-in.
+- **Notifications:** channels `communication_outbox`, `communication_snooze`, `communication_digest`, `communication_reminder`; deep-link destinations `mail`, `channels`, `scheduled` (`CommunicationDestinations`). Delivered reminders are removed from the store after posting.
+- **Docs:** `docs/MAILCHANNELS_HANDOFF.md` (architecture, device verification, IMAP/SMTP plan, Messenger spike) and `docs/COMMUNICATION_REDTEAM.md` (failure-mode table).
 
 ---
 
 ## 4. Verification Status
 
-### Confirmed Working (Verified After Final Edits, 19.12.2026)
-1. **Unit Tests (`.\gradlew.bat testDebugUnitTest --console=plain`, Windows Git Bash via `cmd //c`, JDK from Android Studio JBR, Android SDK 35, working tree on `freebuff/next-task-for-github-repo`):** `189/189` passing (`0` failures, `0` errors, `0` skipped) across 30 test classes. This includes the existing parser/alarm/break, case/trade, history/recap and Tagesband tests plus the printing suites (`MainChromePolicyTest`, `IservPrintParserTest`, `PrintSubmitGateTest`, `PrinterCapabilityDisplayPolicyTest`, `PrinterProfileFamilyGrouperTest`, `IppClientAndPolicyTest`, `IppCodecAndCapabilitiesTest`, `PrintDisplayFormatterTest`, `PrintDiagnosticFormatterTest`, `PrintConfirmationFormatterTest`), `IservWebPagePolicyTest`, and `JsInjectorScriptBehaviorTest` (runs the generated JS visibility and route helpers in Node.js).
-2. **Android Debug Build (`.\gradlew.bat assembleDebug --console=plain`, 19.12.2026):** `BUILD SUCCESSFUL` (`app-debug.apk`, 22,862,669 bytes, ca. 22 MB); no compile errors. `adb install -r` on the connected `A142` succeeded and kept app data and the authenticated IServ session.
-3. **Live Device UI (`adb` + `uiautomator dump` + read-only CDP DOM on `A142`, final APK):**
-   - Verified 3-tab bar (`Plan (32)`, `IServ`, `Feed`) and Tagesband `Mein Plan`: lessons, start/end times, cancellation badges and day switching (`Montag` → `Dienstag`) work.
-   - Verified `Freunde & Profile` sheet lists `Ich`, existing friend profiles and `Freund hinzufügen`.
-   - Verified printing flow: **Mehr → Drucken** shows the exact empty state `Kein Dokument zum Drucken` / `Öffne in IServ ein Dokument und starte dort den Druckvorgang.` / `Dokument in IServ öffnen`; the button opens `/iserv/file/-/Files` directly.
-   - Verified Files page header `Dateien` + `IServ` subtitle, no timetable course strip and no SurfSkin banner; DOM `table#files` has 14 rows, all visible, `ispHideCount=0`, `savedDisplayCount=0`, `bannerPresent=false`.
-   - Verified timetable route `/iserv/dsa-timetable/timetable` renders `Mein Stundenplan`, course strip and filter icon; the timetable banner/filter remain active only on that route. The page showed IServ's school restriction message for that route (`Der Stundenplan wurde von der Schule derzeit nicht für Eltern und Schüler freigegeben.`).
-   - Verified printing overview/detail fixture flow: search, `Einzelner Drucker` / `Drucker-Gruppe (ungeprüft)` labels, selected-printer summary, copies 1 → 3, collapsed/expanded `Technische Details`, and single-line `Demo deaktiviert`; debug-only `data-unknown` appears only inside expanded diagnostics.
-   - Verified Android Back: printer detail → overview, print overview → native Tagesband, WebView timetable → native app.
-   - Verified app process logcat: no `FATAL EXCEPTION`, app `AndroidRuntime` crash, `Exception`, `PrintSubmit` or `Print-Job` entries.
-4. **JS/CSP Behavior Tests:** `JsInjectorScriptBehaviorTest` runs the generated JS in Node.js and verified original `display:none` / `flex` / `block`, missing inline display, `!important` priority save/restore, repeated hide/cleanup, match restore, `unmarkAll`, dynamically added elements and legacy unsaved markers. Earlier headless Chromium CSP/DOM testing covered `adoptedStyleSheets`, case separation and rowspan extraction; the current `JsInjector.kt` safety changes are covered by the JVM and Node-backed tests above.
+### Confirmed Working (after final edits, 20.12.2026)
 
-### Not Yet End-to-End Verified (Needs Real-World / Manual Testing)
-1. **Overnight / Doze Real-Time Execution on Device:**
-   - Real timed firing of `AlarmManager.setAlarmClock` after hours of deep Doze with the screen locked and app swiped from Recents has **not** been waited out in real time (only calculation unit tests + 5s test-alarm plumbing were built).
-   - `ACTION_EVENING_CHECK` (22:00), `ACTION_MORNING_SYNC` (`wake - 40m`), and `BackgroundPlanSyncWorker` (`4h` WorkManager periodic run) while the app is killed & screen off have **not** been end-to-end verified on device; in particular, `HeadlessPlanFetcher` assumes IServ WebView session cookies are still valid and `/iserv/timetable` finishes AJAX within `10–14s`.
-   - `BreakReminder` real-time 5-minute `setTimeoutAfter` + `ACTION_BREAK_EXPIRE` auto-dismissal on lockscreen has only been unit-tested (`calculateNextBreakNotification`), not waited out in real time on device.
-2. **Doomscroll Offline / Error UI Live Check:**
-   - Offline error `AppStateCard` and retry footer in `DoomscrollFeed.kt` were audited in code, not tested live on `A142` in Airplane Mode.
-3. **Printing module live verification (working tree):**
-   - **No real print job and no IServ form submission was ever tested or triggered.**
-   - Live DOM verification against an open `/iserv/job/...` print preparation page has **not** been done. The A142 pass verified the Files page, empty print state, fixture preview overview/detail and timetable route only.
-   - The print confirmation dialog was **not opened** on the A142 because device testing must not open or submit it. Its layout and gate wiring are covered by source review and JVM tests only.
-   - The `Prüfe …` refresh label is implemented and covered by code/tests, but refresh completed too fast to reliably capture the exact label on the device; the disabled/transitional state was observed and returned to normal.
-   - A transient `net::ERR_NAME_NOT_RESOLVED` can occur on the first WebView load after a cold start; retrying works. No app crash was logged.
-   - Manual read-only verification steps are in `docs/PRINTING_HANDOFF.md` section E. Never click `#print_actions_print` or "Druckauftrag senden".
-4. **Branch integration:**
-   - All 19.12.2026 fixes remain uncommitted on `freebuff/next-task-for-github-repo`. No `feat/printing` ref exists in this clone; integration/commit requires explicit authorization.
+1. **Unit tests (`testDebugUnitTest` on JDK 17):** `260/260` passing across 34 test classes, including all parser/alarm/break/case/printing suites plus communication suites (`CommunicationOutboxTest`, `CommunicationSchedulingTest`, `CommunicationSnoozeDigestDateTest`, and `CommunicationBackgroundPolicyTest` with 9 regression tests for early-send deferral, re-arm, snooze/reminder clock bugs, fault injection).
+2. **Lint (`lintDebug` on JDK 17):** `0 errors`; remaining warnings are pre-existing/out of scope (dependency versions, targetSdk 35, printing, battery-life, obsolete lint check, etc.).
+3. **Build/install:** `assembleDebug` and `installDebug` succeeded on the connected `A142` (Android 17, wireless ADB) and kept app data.
+4. **Device verification of communication background behavior (`A142`, Android 17, 20.12.2026, demo mode, `POST_NOTIFICATIONS` granted, `Europe/Berlin`):**
+   - **FAILED injection (5 s):** outbox `FAILED`, `attempts=1`, `lastError=Fault-Injection: Versand fehlgeschlagen`; UI `Fehlgeschlagen` + error; no auto-retry.
+   - **UNKNOWN injection (5 s):** outbox `UNKNOWN`, `attempts=1`, `lastError=Fault-Injection: Zustellung unklar`; still `UNKNOWN` after 12 s (no auto-retry); UI `Status unbekannt` with `Angekommen` / `Nicht angekommen`.
+   - **Fault mode `Aus`:** normal 5-s test → `SENT`.
+   - **Reboot:** 120-s background test (outbox + snooze + reminder) planned, device rebooted before due, app **not** opened after boot. All three jobs were delivered after boot: outbox `SENT attempts=1`; snooze and reminder removed from stores; notifications `Geplant gesendet`, `Termin: Test-Erinnerung`, `Zurückgestellt: Klausur am 14.01. – Raum und Hilfsmittel` present. Pending old snooze/reminder/periodic jobs were re-armed in `dumpsys jobscheduler`; `BREAK_NOTIFY` was re-armed in `dumpsys alarm`.
+   - **Force-stop:** after scheduling the 120-s test and `am force-stop`, no package jobs remained in jobscheduler, no process ran, and outbox stayed `SCHEDULED attempts=0` 98 s past due (no delivery). After opening the app, overdue work was re-armed and delivered (`SENT attempts=1`, snooze/reminder removed). In an earlier run reopened before due, the remaining 40 s delay was re-armed and delivered at target. Force-stop is an OS limitation: the app cannot wake until reopened.
+   - **Doze:** scheduled test, app backgrounded, battery unplugged, `dumpsys deviceidle force-idle`; 20 s after due in deep Doze (`mWakefulness=Dozing`, `mScreenOn=false`, `mState=IDLE`) outbox was still `SCHEDULED attempts=0` with snooze/reminder pending. After `dumpsys deviceidle unforce` + `battery reset`, deep state became `ACTIVE` and all three jobs were delivered (`SENT attempts=1`, snooze/reminder removed). Delivery is deferred in Doze (documented limitation).
+   - **Timezone/clock:** switched to `Asia/Tokyo` (`auto_time_zone=0`; `TIMEZONE_CHANGED` broadcast observed) with target epoch unchanged and outbox `SCHEDULED`; moved clock 10 min back (`auto_time=0`) with no early send (`SCHEDULED attempts=0`); moved clock to target + 5 s → `SENT attempts=1` within ~9 s, snooze/reminder removed. Restored `Europe/Berlin`, `auto_time=1`, `auto_time_zone=1`, device time within 1 s of host.
+   - **UI:** Developer Options showed the background-test button and debug-only fault chips; status screens reflected `FAILED`/`UNKNOWN`/`SENT` correctly.
+5. **Printing/previous work:** see `docs/PRINTING_HANDOFF.md` and git history; no regressions expected from communication-only changes.
+
+### Not Yet End-to-End Verified / Open (honest list)
+
+1. **Real IMAP/SMTP (steps 3/4):** blocked until the user confirms the school's IMAP/SMTP host works and provides host/credentials plus an explicit test recipient/content. No real endpoint was invented and no real message was sent. Setup screen, `ImapMailRepository` and SMTP wiring are not implemented yet.
+2. **Real IServ WebView fallback:** implemented and capability-gated, but no real mail/chat action was triggered on the device (safety rule: no real sends without explicit confirmation).
+3. **Messenger/Matrix spike (step 5, report-only):** IServ Messenger uses Matrix; an unofficial SDK (`YONN2222/IservAPI`) obtains a token via session cookies + undocumented `POST /iserv/messenger/authenticate` returning `access_token`, then uses `https://<host>/_matrix/client/v3`. Not an official/stable API; token lifecycle, consent and E2EE are unresolved; not live-tested against a real school host. Recommendation: keep WebView fallback. See `docs/MAILCHANNELS_HANDOFF.md` section 7.
+4. **Long-duration real-time runs:** overnight alarm/evening check/morning sync and 4h periodic sync with screen off were not waited out in real time; see printing handoff for printing-specific gaps.
+5. **Printing-specific unverified items:** no real print job, no IServ print form submission, no live `/iserv/job/...` DOM check; see `docs/PRINTING_HANDOFF.md`. Never click `#print_actions_print` or "Druckauftrag senden".
 
 ---
 
-## 5. Build, Test & Deploy Commands (Windows PowerShell)
+## 5. Build, Test & Deploy Commands (Windows, Git Bash)
 
-```powershell
-# Run unit tests + build & install debug APK on connected ADB device
-.\gradlew.bat testDebugUnitTest installDebug --console=plain
-
-# ADB binary location on this workstation
-& "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe" devices -l
+```bash
+# Always use JDK 17 for lint/unit tests. If gradle/gradle-daemon-jvm.properties exists,
+# temporarily move it aside, run, then restore it:
+mv gradle/gradle-daemon-jvm.properties /tmp/gradle-daemon-jvm.properties
+trap 'mv /tmp/gradle-daemon-jvm.properties gradle/gradle-daemon-jvm.properties' EXIT
+JAVA_HOME="$(cygpath -w /tmp/jdk17dl/jdk-17.0.21.1+2)" ./gradlew testDebugUnitTest --console=plain
+JAVA_HOME="$(cygpath -w /tmp/jdk17dl/jdk-17.0.21.1+2)" ./gradlew lintDebug --console=plain
+JAVA_HOME="$(cygpath -w /tmp/jdk17dl/jdk-17.0.21.1+2)" ./gradlew assembleDebug installDebug --console=plain
 ```
 
-- Always keep `usesCleartextTraffic="false"` and CSP-safe `adoptedStyleSheets` in `JsInjector.kt`.
-- When editing `MainScreen.kt` or `PlanParser.kt`, re-run `.\gradlew.bat testDebugUnitTest` to keep all parser/alarm/break tests green.
+- ADB: `/c/Users/minec/AppData/Local/Android/Sdk/platform-tools/adb.exe` (device `A142`, wireless ADB; may take minutes to reconnect after reboot).
+- WorkManager DB: `no_backup/androidx.work.workdb` (+ `-wal`/`-shm`), not `databases/`. States: `0 ENQUEUED`, `1 RUNNING`, `2 SUCCEEDED`, `3 FAILED`, `4 BLOCKED`, `5 CANCELLED`.
+- Keep `usesCleartextTraffic="false"` and CSP-safe `adoptedStyleSheets`. Never log credentials, tokens or message content.
 
 ---
 
 ## 6. Implemented Case Opening, Inventory, Collection, QR Trading & Backup System
-- See [docs/CASE_SYSTEM.md](docs/CASE_SYSTEM.md) for the complete architecture, Schema 1–4 migrations (`filesDir/surfskin_case_v1.json` + `.bak` + `filesDir/locker_backups/`), `SECURE` (4-scan) and `QUICK` (2-scan) QR trading protocols, backup/restore merge rules, and honest security limitations.
-- See [docs/CASE_SYSTEM_PLAN.md](docs/CASE_SYSTEM_PLAN.md) for the original phased integration plan (`feat/case-system`).
+- See [docs/CASE_SYSTEM.md](docs/CASE_SYSTEM.md) for architecture, Schema 1–4 migrations (`filesDir/surfskin_case_v1.json` + `.bak` + `filesDir/locker_backups/`), `SECURE`/`QUICK` QR trading protocols, backup/restore merge rules and honest security limitations.
+- See [docs/CASE_SYSTEM_PLAN.md](docs/CASE_SYSTEM_PLAN.md) for the original phased integration plan.
 
 ---
 
-## 7. Printing Module (working tree on `freebuff/next-task-for-github-repo`; `feat/printing` integration pending)
+## 7. Printing Module (`feat/printing`, stacked into this branch)
+- **Entry point:** **Mehr → Drucken** in `MainScreen.kt` (`VIEW_MODE_PRINT = 5`). `MainChromePolicy` hides outer chrome in print mode; Back returns to `VIEW_MODE_NATIVE`.
+- **IServ integration (`printing/iserv/`):** uses only the existing authenticated WebView via `IservPrintWebBridge`/`IservPrintSession`; no second WebView, no `CookieManager` reads, no login, no HTTP POST. Extractor never reads `document.cookie`, `#print__token`, `#jobname` or usernames. `PrintSubmitGate` requires an explicit single-use token; fixture mode is rejected.
+- **Grouping/capabilities (`printing/core/`):** `ProfileLabelHints`, `PrinterProfileFamilyGrouper`, `CapabilitiesEngine`, `PrinterCapabilityDisplayPolicy` (missing data never becomes "unsupported").
+- **Read-only IPP (`printing/ipp/`, `printing/security/`):** only `Get-Printer-Attributes`; `IppAddressPolicy` restricts to private/link-local; connection-scoped TOFU pinning persisted in `surfskin_printing_tofu_pins`.
+- **Safety invariant:** never click `#print_actions_print`, never submit a print form, never send an IPP Print-Job, never test with real printers/school accounts. See [docs/PRINTING_HANDOFF.md](docs/PRINTING_HANDOFF.md) and [docs/PRINTING_PLAN.md](docs/PRINTING_PLAN.md).
 
-- **Entry point:** **Mehr → Drucken** in `MainScreen.kt` (`VIEW_MODE_PRINT = 5`). In print mode `MainChromePolicy` hides the outer `TopAppBar`, the mode switch bar and the bottom `TagesbandBottomTabBar`. System Back in print mode returns to `VIEW_MODE_NATIVE`; `PrinterProfileDetailScreen` handles Back to return to the printer overview.
-- **IServ integration (`printing/iserv/`):**
-  - Uses only the existing authenticated `WebView` via `IservPrintWebBridge`/`IservPrintSession`. No second WebView, no `CookieManager` reads, no passwords, no own login, no HTTP POST construction.
-  - `IservPrintExtractor` read script extracts profiles/rooms/copies/page metadata from `/iserv/job/...` without reading `document.cookie`, `#print__token`, `#jobname` or usernames. Mutating scripts guard `window.top === window.self`, `/iserv/job/`, `table.printerchoice` and the IServ print form.
-  - `IservPrintParser` parses live JSON and anonymized fixtures; profiles with blank `runtimeValue` are skipped. `costText` is always `PrintJob.COST_UNKNOWN_LABEL` unless cost data is proven.
-  - `PrintSubmitGate` requires an explicit, single-use `SubmitConfirmationToken` created by `prepareConfirmation(profile, copies, isFixturePreview)`; rejects missing/cancelled/stale/duplicate/in-flight tokens, fixture mode, disabled/blank profiles and `copies < 1`. The UI only opens `PrintConfirmDialog` when a token exists, and only the explicit confirm action calls `triggerNativePrintSubmit`.
-- **Grouping & capabilities (`printing/core/`):** `ProfileLabelHints` extracts known suffix hints; `PrinterProfileFamilyGrouper` groups only inside the same room with variant evidence and keeps ambiguous duplicates (`Oki AirPrint`) separate. `CapabilitiesEngine` maps IPP attributes to SUPPORTED/NOT_REPORTED/UNKNOWN; `PrinterCapabilityDisplayPolicy` labels the origin of every row and never turns missing data into "unsupported".
-- **Read-only IPP (`printing/ipp/`, `printing/security/`):** `IppClient` only encodes `Get-Printer-Attributes`; `IppAddressPolicy` allows only private/link-local targets; `IppTransport` has byte limits and no redirects. Self-signed certs use connection-scoped TOFU pinning; pins persist in `SharedPreferencesTofuPinStore` (`surfskin_printing_tofu_pins`). The detail UI displays host, subject and SHA-256 fingerprint before confirmation and shows expected/actual fingerprints on mismatch. Manual IPP URIs/results are session-only.
-- **Safety invariant:** never click `#print_actions_print`, never submit a print form, never send an IPP Print-Job, never test with real printers or school accounts. Tests use JVM fakes/fixtures only. See [docs/PRINTING_HANDOFF.md](docs/PRINTING_HANDOFF.md) and [docs/PRINTING_PLAN.md](docs/PRINTING_PLAN.md).
+---
+
+## 8. Communication Safety Rules & Handoff
+- Never send real mail or chat messages except to the user's own address and only after explicit confirmation of recipient and content in the session. No real send was performed in the work described here.
+- Credentials only in Keystore/EncryptedSharedPreferences, opt-in; never log credentials, tokens or message content.
+- Do not merge `feat/communication-modern` into `main` unless asked. Do not touch `printing/` except unavoidable shared edits.
+- Full architecture, device-verification evidence, remaining steps and the Messenger spike report: [docs/MAILCHANNELS_HANDOFF.md](docs/MAILCHANNELS_HANDOFF.md). Risk table: [docs/COMMUNICATION_REDTEAM.md](docs/COMMUNICATION_REDTEAM.md).

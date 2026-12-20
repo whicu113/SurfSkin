@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.provider.Settings
 import com.monkee.iservplan.cases.CaseSoundLogic
+import com.monkee.iservplan.data.communication.CommunicationFaultMode
 import com.monkee.iservplan.model.CourseSuggestion
 import com.monkee.iservplan.model.Lesson
 import com.monkee.iservplan.model.UserProfile
@@ -335,6 +336,12 @@ class PrefsManager(context: Context) {
         get() = prefs.getBoolean(KEY_COMM_DEMO_MODE, false)
         set(value) = prefs.edit().putBoolean(KEY_COMM_DEMO_MODE, value).apply()
 
+    var communicationFaultMode: CommunicationFaultMode
+        get() = runCatching {
+            CommunicationFaultMode.valueOf(prefs.getString(KEY_COMM_FAULT_MODE, CommunicationFaultMode.NONE.name) ?: CommunicationFaultMode.NONE.name)
+        }.getOrDefault(CommunicationFaultMode.NONE)
+        set(value) = prefs.edit().putString(KEY_COMM_FAULT_MODE, value.name).apply()
+
     var classroomModeEnabled: Boolean
         get() = prefs.getBoolean(KEY_CLASSROOM_MODE, false)
         set(value) = prefs.edit().putBoolean(KEY_CLASSROOM_MODE, value).apply()
@@ -506,6 +513,7 @@ class PrefsManager(context: Context) {
         private const val KEY_ALARM_EVENING_MINUTE = "alarm_evening_minute"
         private const val KEY_BREAK_NOTIFICATIONS = "break_notifications_enabled"
         private const val KEY_COMM_DEMO_MODE = "communication_demo_mode"
+        private const val KEY_COMM_FAULT_MODE = "communication_fault_mode"
         private const val KEY_CLASSROOM_MODE = "classroom_mode_enabled"
         private const val KEY_CLASSROOM_ALLOW_LIST = "classroom_allow_list"
         private const val KEY_UNDO_WINDOW_SECONDS = "communication_undo_window_seconds"
