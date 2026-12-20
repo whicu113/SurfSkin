@@ -1,6 +1,7 @@
 package com.monkee.iservplan.data.communication
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -108,6 +109,8 @@ class CommunicationRuntime(
     val demoMode: Boolean get() = prefs.communicationDemoMode
 
     companion object {
+        // Only the application context is ever stored, so the process-wide instance cannot leak an Activity.
+        @SuppressLint("StaticFieldLeak")
         @Volatile
         private var sharedInstance: CommunicationRuntime? = null
 

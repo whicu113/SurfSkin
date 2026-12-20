@@ -83,6 +83,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -1129,7 +1130,7 @@ private fun MailComposerScreen(
     var subject by remember(draft.id) { mutableStateOf(draft.subject) }
     var body by remember(draft.id) { mutableStateOf(draft.body) }
     var error by remember(draft.id) { mutableStateOf<String?>(null) }
-    var savedAt by remember(draft.id) { mutableStateOf(0L) }
+    var savedAt by remember(draft.id) { mutableLongStateOf(0L) }
     var showSchedule by remember { mutableStateOf(false) }
 
     fun saveDraftNow() {

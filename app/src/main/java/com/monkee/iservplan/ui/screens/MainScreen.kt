@@ -99,6 +99,7 @@ import com.monkee.iservplan.ui.components.AppStatusPill
 import com.monkee.iservplan.ui.components.DebugQrTestSection
 import com.monkee.iservplan.ui.theme.*
 import kotlinx.coroutines.launch
+import java.util.Locale
 
 private const val TAG = "IServPlan"
 private const val VIEW_MODE_NATIVE = 0
@@ -3350,7 +3351,7 @@ private fun SettingsSheet(
 
                             AppSettingsToggleRow(
                                 icon = Icons.Rounded.MarkEmailRead,
-                                title = "Abend-Bestätigung (${String.format("%02d:00", eveningHour)} Uhr)",
+                                title = "Abend-Bestätigung (${String.format(Locale.ROOT, "%02d:00", eveningHour)} Uhr)",
                                 subtitle = "Benachrichtigt abends mit Weckzeit & Schulbeginn",
                                 checked = eveningNoticeEnabled,
                                 onCheckedChange = { onEveningNoticeChange(it, eveningHour) }
@@ -4369,7 +4370,7 @@ private fun SettingsSheet(
                         )
                         Spacer(modifier = Modifier.width(AppSpacing.sm))
                         Text(
-                            text = "Abend-Bestätigung (${String.format("%02d:00", eveningHour)}) testen",
+                            text = "Abend-Bestätigung (${String.format(Locale.ROOT, "%02d:00", eveningHour)}) testen",
                             style = MaterialTheme.typography.titleSmall
                         )
                     }

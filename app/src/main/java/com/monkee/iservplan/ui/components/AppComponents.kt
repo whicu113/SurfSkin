@@ -436,8 +436,8 @@ fun AppInitialAvatar(
 @Composable
 fun AppSectionHeader(
     title: String,
-    subtitle: String? = null,
     modifier: Modifier = Modifier,
+    subtitle: String? = null,
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null
 ) {
