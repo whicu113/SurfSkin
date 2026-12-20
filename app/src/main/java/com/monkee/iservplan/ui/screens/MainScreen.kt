@@ -207,6 +207,17 @@ fun MainScreen(
             communicationRuntime.restoreDueSnoozes()
         }
     }
+    DisposableEffect(webView, communicationRuntime) {
+        val wv = webView
+        if (wv != null) {
+            communicationRuntime.realChatRepository.attachEvaluator { script, cb ->
+                wv.evaluateJavascript(script, cb)
+            }
+        }
+        onDispose {
+            communicationRuntime.realChatRepository.attachEvaluator(null)
+        }
+    }
     val feedState = remember {
         DoomscrollFeedState(
             initialRedditMemesEnabled = redditMemesEnabled,
@@ -1215,7 +1226,7 @@ fun MainScreen(
                         repository = if (commDemoMode) communicationRuntime.demoChatRepository
                         else communicationRuntime.realChatRepository,
                         capabilities = if (commDemoMode) CommunicationCapabilities.DEMO_NATIVE
-                        else CommunicationCapabilities.WEBVIEW_FALLBACK,
+                        else communicationRuntime.realChatRepository.capabilities,
                         runtime = communicationRuntime,
                         lessons = weeklyLessons,
                         wednesdayAbConfig = wednesdayAbConfig,

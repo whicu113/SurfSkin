@@ -119,12 +119,21 @@ import com.monkee.iservplan.ui.components.AppSectionHeader
 import com.monkee.iservplan.ui.components.AppStateCard
 import com.monkee.iservplan.ui.components.AppStatusPill
 import com.monkee.iservplan.ui.components.AppUnreadBadge
+import com.monkee.iservplan.ui.components.TagesbandCardPill
+import com.monkee.iservplan.ui.components.TagesbandFilterTile
+import com.monkee.iservplan.ui.components.TagesbandScreenHeader
+import com.monkee.iservplan.ui.components.tagesbandAccentForKey
+import com.monkee.iservplan.ui.components.tagesbandInkOn
 import com.monkee.iservplan.ui.theme.AppAnim
 import com.monkee.iservplan.ui.theme.AppRadius
 import com.monkee.iservplan.ui.theme.AppSizes
 import com.monkee.iservplan.ui.theme.AppSpacing
+import com.monkee.iservplan.ui.theme.SpaceGroteskFontFamily
 import com.monkee.iservplan.ui.theme.StatusNormal
 import com.monkee.iservplan.ui.theme.StatusSubstitution
+import com.monkee.iservplan.ui.theme.SubjectPalette
+import com.monkee.iservplan.ui.theme.TagesbandDimens
+import com.monkee.iservplan.ui.theme.TagesbandTheme
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -321,7 +330,7 @@ fun MailScreen(
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = TagesbandTheme.colors.background,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         snackbarHost = { SnackbarHost(snackbarHostState) }
     ) { padding ->
@@ -460,32 +469,30 @@ private fun MailListContent(
     onSnoozeRequest: (MailMessage) -> Unit
 ) {
     val nowMillis = remember { System.currentTimeMillis() }
-    Box(modifier = Modifier.fillMaxSize()) {
+    val tb = TagesbandTheme.colors
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(tb.background)
+    ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            TopAppBar(
-                windowInsets = WindowInsets(0, 0, 0, 0),
-                title = {
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text("Mail", style = MaterialTheme.typography.titleLarge)
-                        Text(
-                            text = if (unreadCount > 0) "$unreadCount ungelesen" else "Alles gelesen",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                },
+            TagesbandScreenHeader(
+                title = "Mail",
+                subtitle = if (unreadCount > 0) "$unreadCount ungelesen" else "Alles gelesen",
                 actions = {
                     IconButton(onClick = onSearchToggle) {
                         Icon(
                             imageVector = if (searchActive) Icons.Rounded.Close else Icons.Rounded.Search,
-                            contentDescription = if (searchActive) "Suche schließen" else "Mail durchsuchen"
+                            contentDescription = if (searchActive) "Suche schließen" else "Mail durchsuchen",
+                            tint = tb.ink
                         )
                     }
                     IconButton(onClick = onOpenScheduled) {
                         Box {
                             Icon(
                                 imageVector = Icons.Rounded.Schedule,
-                                contentDescription = "Geplante Nachrichten"
+                                contentDescription = "Geplante Nachrichten",
+                                tint = tb.ink
                             )
                             if (scheduledCount > 0) {
                                 AppUnreadBadge(
@@ -497,8 +504,7 @@ private fun MailListContent(
                             }
                         }
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface)
+                }
             )
 
             AnimatedVisibility(
@@ -512,10 +518,10 @@ private fun MailListContent(
                     placeholder = { Text("Absender, Betreff oder Inhalt") },
                     leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
                     singleLine = true,
-                    shape = RoundedCornerShape(AppRadius.md),
+                    shape = RoundedCornerShape(TagesbandDimens.dayButtonRadius),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = AppSpacing.lg, vertical = AppSpacing.xs)
+                        .padding(horizontal = TagesbandDimens.sidePadding, vertical = AppSpacing.xs)
                 )
             }
 
@@ -523,15 +529,16 @@ private fun MailListContent(
                 modifier = Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = AppSpacing.lg, vertical = AppSpacing.xs),
-                horizontalArrangement = Arrangement.spacedBy(AppSpacing.xs)
+                    .padding(horizontal = TagesbandDimens.sidePadding, vertical = AppSpacing.sm),
+                horizontalArrangement = Arrangement.spacedBy(TagesbandDimens.dayBarGap)
             ) {
-                MailFilter.entries.forEach { option ->
-                    FilterChip(
+                MailFilter.entries.forEachIndexed { idx, option ->
+                    TagesbandFilterTile(
+                        label = option.label,
                         selected = filter == option,
-                        onClick = { onFilterChange(option) },
-                        shape = RoundedCornerShape(AppRadius.sm),
-                        label = { Text(option.label, style = MaterialTheme.typography.labelMedium) }
+                        accentColor = SubjectPalette[idx % SubjectPalette.size],
+                        count = if (option == MailFilter.UNREAD) unreadCount else null,
+                        onClick = { onFilterChange(option) }
                     )
                 }
             }
@@ -567,12 +574,12 @@ private fun MailListContent(
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(
-                            start = AppSpacing.lg,
-                            end = AppSpacing.lg,
+                            start = TagesbandDimens.sidePadding,
+                            end = TagesbandDimens.sidePadding,
                             top = AppSpacing.xs,
                             bottom = 96.dp
                         ),
-                        verticalArrangement = Arrangement.spacedBy(AppSpacing.sm)
+                        verticalArrangement = Arrangement.spacedBy(AppSpacing.md)
                     ) {
                         items(messages, key = { it.id }) { message ->
                             MailRow(
@@ -593,12 +600,19 @@ private fun MailListContent(
         ExtendedFloatingActionButton(
             onClick = onCompose,
             icon = { Icon(Icons.Rounded.Edit, contentDescription = null) },
-            text = { Text("Schreiben") },
-            containerColor = MaterialTheme.colorScheme.primary,
-            contentColor = MaterialTheme.colorScheme.onPrimary,
+            text = {
+                Text(
+                    "Schreiben",
+                    fontFamily = SpaceGroteskFontFamily,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            shape = RoundedCornerShape(TagesbandDimens.blockRadius),
+            containerColor = tb.activeTabAccent,
+            contentColor = tagesbandInkOn(tb.activeTabAccent),
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(AppSpacing.lg)
+                .padding(TagesbandDimens.sidePadding)
         )
     }
 }
@@ -614,6 +628,11 @@ private fun MailRow(
     onSnooze: () -> Unit
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
+    val tb = TagesbandTheme.colors
+    val cardBg = if (!message.isRead) tagesbandAccentForKey(message.senderName) else tb.tabBar
+    val cardInk = if (!message.isRead) tagesbandInkOn(cardBg) else tb.ink
+    val cardMutedInk = if (!message.isRead) cardInk.copy(alpha = 0.78f) else tb.textSecondary
+    val cardShape = RoundedCornerShape(TagesbandDimens.blockRadius)
     SwipeActionRow(
         onSwipeLeft = onSnooze,
         onSwipeRight = onToggleRead,
@@ -623,46 +642,41 @@ private fun MailRow(
         rightIcon = if (message.isRead) Icons.Rounded.MarkEmailUnread else Icons.Rounded.MarkEmailRead
     ) {
         Card(
-            shape = RoundedCornerShape(AppRadius.lg),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            border = BorderStroke(
-                AppSizes.borderThin,
-                if (!message.isRead) MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
-                else MaterialTheme.colorScheme.outline
-            ),
+            shape = cardShape,
+            colors = CardDefaults.cardColors(containerColor = cardBg),
+            border = if (message.isRead) BorderStroke(AppSizes.borderThin, tb.tabBarBorder) else null,
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(AppRadius.lg))
+                .clip(cardShape)
                 .clickable(onClick = onClick)
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(AppSpacing.md),
+                    .padding(
+                        horizontal = TagesbandDimens.blockPaddingHorizontal,
+                        vertical = TagesbandDimens.blockPaddingVertical + 2.dp
+                    ),
                 verticalAlignment = Alignment.Top
             ) {
-                AppInitialAvatar(
-                    initials = initialsOf(message.senderName),
-                    modifier = Modifier.size(44.dp),
-                    highlighted = !message.isRead
-                )
-                Spacer(modifier = Modifier.width(AppSpacing.md))
+                if (message.isRead) {
+                    Box(
+                        modifier = Modifier
+                            .padding(top = 4.dp)
+                            .size(6.dp)
+                            .clip(RoundedCornerShape(AppRadius.full))
+                            .background(tagesbandAccentForKey(message.senderName))
+                    )
+                    Spacer(modifier = Modifier.width(AppSpacing.sm))
+                }
                 Column(modifier = Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (!message.isRead) {
-                            Box(
-                                modifier = Modifier
-                                    .size(8.dp)
-                                    .clip(RoundedCornerShape(AppRadius.full))
-                                    .background(MaterialTheme.colorScheme.primary)
-                            )
-                            Spacer(modifier = Modifier.width(AppSpacing.xs))
-                        }
                         Text(
                             text = message.senderName,
+                            fontFamily = SpaceGroteskFontFamily,
+                            fontWeight = if (!message.isRead) FontWeight.Bold else FontWeight.SemiBold,
                             style = MaterialTheme.typography.titleSmall,
-                            fontWeight = if (!message.isRead) FontWeight.SemiBold else FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.onSurface,
+                            color = cardInk,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)
@@ -670,18 +684,18 @@ private fun MailRow(
                         Spacer(modifier = Modifier.width(AppSpacing.xs))
                         Text(
                             text = formatRelativeTime(message.timestampMillis, nowMillis),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = cardMutedInk,
                             maxLines = 1
                         )
                     }
-                    Spacer(modifier = Modifier.height(2.dp))
+                    Spacer(modifier = Modifier.height(4.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             text = message.subject.ifBlank { "(Kein Betreff)" },
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = if (!message.isRead) FontWeight.SemiBold else FontWeight.Normal,
-                            color = MaterialTheme.colorScheme.onSurface,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = if (!message.isRead) FontWeight.Bold else FontWeight.Medium,
+                            color = cardInk,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)
@@ -691,43 +705,36 @@ private fun MailRow(
                             Icon(
                                 imageVector = Icons.Rounded.Star,
                                 contentDescription = "Markiert",
-                                tint = StatusSubstitution,
+                                tint = cardInk,
                                 modifier = Modifier.size(AppSizes.iconSmall)
                             )
                         }
                     }
-                    Spacer(modifier = Modifier.height(2.dp))
+                    Spacer(modifier = Modifier.height(3.dp))
                     Text(
                         text = message.body.replace('\n', ' ').trim(),
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = cardMutedInk,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
                     if (message.attachments.isNotEmpty() || message.isFromTeacher) {
-                        Spacer(modifier = Modifier.height(AppSpacing.xs))
+                        Spacer(modifier = Modifier.height(AppSpacing.sm))
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(AppSpacing.xs)
                         ) {
                             if (message.attachments.isNotEmpty()) {
-                                Icon(
-                                    imageVector = Icons.Rounded.AttachFile,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(AppSizes.iconSmall)
-                                )
-                                Text(
-                                    text = if (message.attachments.size == 1) "1 Anhang"
+                                TagesbandCardPill(
+                                    label = if (message.attachments.size == 1) "1 Anhang"
                                     else "${message.attachments.size} Anhänge",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    onColor = cardInk
                                 )
                             }
                             if (message.isFromTeacher) {
-                                AppStatusPill(
+                                TagesbandCardPill(
                                     label = "Lehrkraft",
-                                    color = MaterialTheme.colorScheme.primary
+                                    onColor = cardInk
                                 )
                             }
                         }
@@ -737,7 +744,8 @@ private fun MailRow(
                     IconButton(onClick = { menuExpanded = true }) {
                         Icon(
                             imageVector = Icons.Rounded.MoreVert,
-                            contentDescription = "Aktionen für ${message.subject.ifBlank { message.senderName }}"
+                            contentDescription = "Aktionen für ${message.subject.ifBlank { message.senderName }}",
+                            tint = cardInk
                         )
                     }
                     DropdownMenu(

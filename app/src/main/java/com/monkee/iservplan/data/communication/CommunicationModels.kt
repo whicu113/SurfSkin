@@ -68,6 +68,27 @@ data class CommunicationCapabilities(
                 "Geplanter Versand und native Zusatzfunktionen sind deshalb nicht verfügbar."
             )
         )
+
+        val READ_ONLY_MATRIX = CommunicationCapabilities(
+            mailInbox = CapabilityLevel.WEBVIEW,
+            mailSend = CapabilityLevel.WEBVIEW,
+            mailScheduledSend = CapabilityLevel.UNSUPPORTED,
+            mailSnooze = CapabilityLevel.LOCAL_ONLY,
+            mailSearch = CapabilityLevel.UNSUPPORTED,
+            channelList = CapabilityLevel.NATIVE,
+            channelSend = CapabilityLevel.UNSUPPORTED,
+            channelScheduledSend = CapabilityLevel.UNSUPPORTED,
+            channelReply = CapabilityLevel.UNSUPPORTED,
+            channelReactions = CapabilityLevel.UNSUPPORTED,
+            channelPinned = CapabilityLevel.UNSUPPORTED,
+            channelMute = CapabilityLevel.UNSUPPORTED,
+            channelSearch = CapabilityLevel.NATIVE,
+            notes = listOf(
+                "Echte Kanäle werden nur lesend über die bestehende IServ-Sitzung geladen (Matrix-API, keine Lesebestätigungen).",
+                "Senden, Antworten, Reaktionen und Stummschalten erfolgen weiterhin in IServ.",
+                "Verschlüsselte Räume und Nachrichten werden als gesperrter Platzhalter angezeigt."
+            )
+        )
     }
 }
 
@@ -141,7 +162,8 @@ data class Channel(
     val isMuted: Boolean = false,
     val isPinned: Boolean = false,
     val mentionCount: Int = 0,
-    val isDirect: Boolean = false
+    val isDirect: Boolean = false,
+    val isEncrypted: Boolean = false
 ) {
     val initials: String
         get() {
@@ -174,7 +196,8 @@ data class ChatMessage(
     val replyToId: String? = null,
     val replyToPreview: String? = null,
     val reactions: List<ChatReaction> = emptyList(),
-    val attachmentNames: List<String> = emptyList()
+    val attachmentNames: List<String> = emptyList(),
+    val isEncrypted: Boolean = false
 )
 
 data class MessageDraft(
