@@ -103,6 +103,11 @@ app/src/main/
    - Verified `Feed` tab loads Wikipedia-only by default, and loads interleaved Wikipedia + Reddit memes (`wholesomememes`, `memes`, and custom `programmerhumor` via `meme-api.com` fallback) when enabled in Developer Options.
 4. **Headless Chromium CSP/DOM Suite (`test_iserv_dom.mjs` in conversation scratch):** Verified `adoptedStyleSheets`, case separation (`E1` vs `e 1`, `ph` vs `PH`), teacher disambiguation (`s3 (Mr)` vs `s3 (Hr)`), and 3-column `Stunde | Beginn | Ende` rowspan extraction (`exit 0`, last run before `DoomscrollFeed.kt` addition; `JsInjector.kt` was not modified afterwards).
 
+### Branch- und Statusdokumentation
+
+- Aktuelle Branch-Inventur, Archiv-Tags und Merge-Entscheidung: [docs/BRANCHES.md](docs/BRANCHES.md).
+- Ehrliche Feature-Matrix mit Retest-Rezepten und offenen Punkten: [docs/STATUS.md](docs/STATUS.md).
+
 ### Not Yet End-to-End Verified (Needs Real-World / Manual Testing)
 1. **Overnight / Doze Real-Time Execution on Device:**
    - Real timed firing of `AlarmManager.setAlarmClock` after hours of deep Doze with the screen locked and app swiped from Recents has **not** been waited out in real time (only calculation unit tests + 5s test-alarm plumbing were built).
