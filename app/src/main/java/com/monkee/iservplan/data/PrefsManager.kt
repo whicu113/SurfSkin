@@ -9,6 +9,7 @@ import com.monkee.iservplan.model.CourseSuggestion
 import com.monkee.iservplan.model.Lesson
 import com.monkee.iservplan.model.UserProfile
 import com.monkee.iservplan.model.WednesdayAbConfig
+import com.monkee.iservplan.widget.WidgetUpdateManager
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
@@ -379,15 +380,20 @@ class PrefsManager(context: Context) {
         get() = prefs.getString(KEY_CACHED_PLAN_DATE, "") ?: ""
         set(value) = prefs.edit().putString(KEY_CACHED_PLAN_DATE, value).apply()
 
+    val cachedWeeklyLessonsSavedMillis: Long
+        get() = prefs.getLong(KEY_CACHED_LESSONS_SAVED_MILLIS, 0L)
+
     fun saveWeeklyPlan(lessons: List<Lesson>, planDate: String) {
         prefs.edit()
             .putString(KEY_CACHED_LESSONS, PlanParser.lessonsToJson(lessons))
+            .putLong(KEY_CACHED_LESSONS_SAVED_MILLIS, System.currentTimeMillis())
             .apply {
                 if (planDate.isNotBlank()) {
                     putString(KEY_CACHED_PLAN_DATE, planDate)
                 }
             }
             .apply()
+        runCatching { WidgetUpdateManager.refreshAll(appContext) }
     }
 
     fun getCachedWeeklyLessons(): List<Lesson> {
@@ -526,6 +532,7 @@ class PrefsManager(context: Context) {
         private const val KEY_LAST_BG_SYNC_STATUS = "last_bg_sync_status"
         private const val KEY_CACHED_LESSONS = "cached_weekly_lessons"
         private const val KEY_CACHED_PLAN_DATE = "cached_plan_date"
+        private const val KEY_CACHED_LESSONS_SAVED_MILLIS = "cached_weekly_lessons_saved_millis"
         private const val KEY_REDDIT_MEMES_ENABLED = "reddit_memes_enabled"
         private const val KEY_REDDIT_WORD_FILTER_ENABLED = "reddit_word_filter_enabled"
         private const val KEY_ORIGINAL_ISERV_MODE = "original_iserv_mode"

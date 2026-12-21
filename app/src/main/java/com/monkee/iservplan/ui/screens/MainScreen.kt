@@ -101,6 +101,7 @@ import com.monkee.iservplan.ui.components.AppStateCard
 import com.monkee.iservplan.ui.components.AppStatusPill
 import com.monkee.iservplan.ui.components.DebugQrTestSection
 import com.monkee.iservplan.ui.theme.*
+import com.monkee.iservplan.widget.WidgetDestinations
 import kotlinx.coroutines.launch
 import java.util.Locale
 
@@ -127,7 +128,9 @@ fun MainScreen(
     caseViewModel: CaseViewModel,
     onNavigateToSetup: () -> Unit,
     initialDestination: String? = null,
-    onDestinationConsumed: () -> Unit = {}
+    onDestinationConsumed: () -> Unit = {},
+    initialPlanDay: String? = null,
+    onPlanDayConsumed: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val isDebuggable = remember(context) {
@@ -191,18 +194,6 @@ fun MainScreen(
 
     LaunchedEffect(Unit) {
         communicationRuntime.rearmPendingWork()
-    }
-
-    LaunchedEffect(initialDestination) {
-        when (initialDestination) {
-            CommunicationDestinations.MAIL -> viewMode = VIEW_MODE_MAIL
-            CommunicationDestinations.CHANNELS -> viewMode = VIEW_MODE_CHANNELS
-            CommunicationDestinations.SCHEDULED -> {
-                viewMode = VIEW_MODE_MAIL
-                scheduledOpenRequest = true
-            }
-        }
-        if (initialDestination != null) onDestinationConsumed()
     }
 
     LaunchedEffect(viewMode) {
@@ -286,6 +277,31 @@ fun MainScreen(
         mutableStateOf(SchoolAlarmScheduler.syncAlarm(context, prefsManager))
     }
     var pendingNotificationTarget by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(initialDestination) {
+        when (initialDestination) {
+            CommunicationDestinations.MAIL -> viewMode = VIEW_MODE_MAIL
+            CommunicationDestinations.CHANNELS -> viewMode = VIEW_MODE_CHANNELS
+            CommunicationDestinations.SCHEDULED -> {
+                viewMode = VIEW_MODE_MAIL
+                scheduledOpenRequest = true
+            }
+            WidgetDestinations.PLAN -> {
+                // Widget deep link: show the own native timetable without changing the saved IServ mode.
+                if (originalIservMode) originalIservMode = false
+                calendarDirectMode = false
+                previousViewModeBeforeCalendar = null
+                activeProfileId = ownProfile.id
+                viewMode = VIEW_MODE_NATIVE
+            }
+            WidgetDestinations.ALARM_SETTINGS -> {
+                showFriendsSheet = false
+                showMoreSheet = false
+                showSettingsSheet = true
+            }
+        }
+        if (initialDestination != null) onDestinationConsumed()
+    }
 
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -1322,7 +1338,9 @@ fun MainScreen(
                         nowTimeOverride = if (isDebuggable) debugPlanTimeOverrideMinutes?.let {
                             java.time.LocalTime.of((it / 60).coerceIn(0, 23), (it % 60).coerceIn(0, 59))
                         } else null,
-                        debugCardFriendsCount = if (isDebuggable) debugCardFriendsCount else null
+                        debugCardFriendsCount = if (isDebuggable) debugCardFriendsCount else null,
+                        initialDayName = initialPlanDay,
+                        onInitialDayConsumed = onPlanDayConsumed
                     )
                     if (false) {
                         NativeWeeklyPlanView(

@@ -1,0 +1,105 @@
+# SurfSkin Launcher Widgets
+
+Native Android App Widgets for the launcher. They are separate entries in **Long-press home screen → Widgets → SurfSkin**, work while SurfSkin is closed and do not change any existing SurfSkin screen.
+
+## Widgets
+
+| Widget | Picker label | Size | Content |
+|---|---|---|---|
+| Next lesson | `SurfSkin – Nächste Stunde` | 3×2 initial (min 180×120 dp), compact and expanded | Subject, teacher, room, start/end time, lesson state, live countdown, progress while in class.
+| Today's timetable | `SurfSkin – Heutiger Stundenplan` | 4×3 initial (min 250×180 dp, resize min 220×110 dp), resizable | Current and upcoming lessons, free periods/lunch, cancellation and substitution badges, current-lesson highlight.
+| Next break | `SurfSkin – Nächste Pause` | 3×2 initial (min 180×120 dp), compact and expanded | Regular break, lunch break or free period; start/end, duration, live remaining time, next lesson (subject and start time).
+| School alarm | `SurfSkin – Schulwecker` | 3×2 initial (min 180×120 dp), compact and expanded | Next wake time, first actual lesson tomorrow, enabled/armed state, permission and scheduling problems.
+| Weekly timetable | `SurfSkin – Wochenplan` | 4×4 initial (min 250×220 dp, resize min 220×220 dp), resizable | Monday–Friday, first lesson, daily lesson count (periods, double lessons count twice), cancellations/changes, current weekday; previews next week on weekends.
+
+No extra widgets were added. "Tomorrow's first lesson" is already in the alarm widget; "countdown to school start" and "current free period" are in the next-lesson/next-break widgets; "school-day overview" is today's timetable. Adding them would duplicate information.
+
+All widget instances are independent and use the same own-profile cache. No per-instance configuration screen is needed. Tapping refreshes reads the local cache again.
+
+Compact widgets stay compact when they are wide but short (less than 160 dp high), because the expanded card needs that height for subject, time, countdown and progress. This prevents clipped layouts after resizing.
+
+## Technical decision: RemoteViews instead of Jetpack Glance
+
+Traditional `RemoteViews` and `AppWidgetProvider` were chosen:
+
+- No new dependency is required. The existing project uses AGP 8.6.1, Kotlin 2.0.20 and Compose BOM 2024.09.03, but no Glance artifact. Adding Glance would add a new dependency family and Compose/Glance compatibility surface.
+- `RemoteViews` supports the required native views directly: `TextView`, `LinearLayout`, `ProgressBar` and `Chronometer` (for live countdown without polling or per-second widget updates).
+- `minSdk 26` and `targetSdk 35` are fully supported without a second widget runtime.
+- Compact/expanded variants and row counts are selected from `AppWidgetManager` size options. This also works on Android versions below the API 31 `RemoteViews` size-mapping API.
+- Previews use `previewLayout` (API 31+); older launchers use the label and app icon.
+- API 31-only metadata (`previewLayout`, `targetCellWidth`, `targetCellHeight`) lives in `res/xml-v31/`; `res/xml/` contains the API 26-compatible base files. Lint no longer reports API-level attribute warnings, and the API 26 test inflates every widget.
+- A Glance implementation would be more concise in Compose syntax, but would not improve reliability here and would enlarge the dependency and migration risk. Existing app Compose UI is not touched.
+- `org.robolectric:robolectric:4.14.1` and `androidx.test:core:1.6.1` are **test-only** dependencies used to inflate real `RemoteViews`, test the manifest and exercise provider lifecycle. No production dependency was added.
+
+## Architecture
+
+New code lives in `app/src/main/java/com/monkee/iservplan/widget/`:
+
+- `WidgetScheduleEngine.kt` — pure Kotlin calculations for all widget states. It reuses `PlanParser.resolvePeriodTime`, `PlanParser.mergeConsecutiveLessonsForDisplay`, `PlanParser.applyWednesdayAbFilter`, the new shared `PlanParser.lessonsForDate`, `PlanParser.calculateNextWakeAlarm`, `PlanParser.summarizeDayStart` and `AbWeekCalendar`. It does not implement a second timetable parser or alarm planner.
+- `WidgetDataRepository.kt` — read-only snapshot from `PrefsManager`: cached weekly lessons, plan date, courses, A/B config, holidays, subject colours, and cache timestamp. It never starts a WebView, reads cookies, uses credentials or does network I/O.
+- `WidgetRenderer.kt` — binds engine results to layouts and selects compact/expanded or row counts from widget options. It has an optional `now`/`zoneId` injection point for deterministic tests; production callers use the current clock.
+- `WidgetProviders.kt` — five `AppWidgetProvider` subclasses sharing lifecycle handling (`onUpdate`, `onAppWidgetOptionsChanged`, `onEnabled`, `onDisabled`).
+- `WidgetUpdate.kt` — refresh hub, event-driven transition scheduler and broadcast receiver.
+- `WidgetNavigation.kt` — explicit `PendingIntent` deep links and refresh broadcasts.
+
+Shared changes are limited to infrastructure and navigation:
+
+- `PlanParser`: shared `lessonsForDate` and `germanDayName` helpers.
+- `PrefsManager`: saves the cache timestamp and requests a widget refresh after a successful weekly-plan save.
+- `SchoolAlarmScheduler` / `SchoolAlarmReceiver`: refresh widgets after alarm sync and on existing boot/time/timezone broadcasts.
+- `MainActivity` / `MainScreen` / `TagesbandPlanScreen`: optional deep-link extras for the timetable day and alarm settings. Saved user settings and existing layouts are unchanged. The day deep link waits for the weekday tabs to exist, so a cold start does not drop it.
+- `AndroidManifest.xml`: five widget receivers and one refresh receiver, all `exported="false"` because launchers and the Android system deliver the explicit/system broadcasts.
+- `res/layout/widget_*`, `res/xml/widget_*_info.xml`, `res/xml-v31/widget_*_info.xml`, `res/values/widget_colors.xml`, `res/values-night/widget_colors.xml`, `res/drawable/widget_*`, and widget strings in `res/values/strings.xml`.
+
+## Data freshness and updates
+
+Widgets show the last valid local cache while offline and when the app is closed.
+
+Updates happen on:
+
+1. Successful timetable save (`PrefsManager.saveWeeklyPlan`, including foreground and `HeadlessPlanFetcher` background sync).
+2. Alarm scheduling changes (`SchoolAlarmScheduler.syncAlarm`).
+3. App startup (`MainActivity.onCreate`).
+4. Widget refresh tap or resize/add (`onUpdate`, `onAppWidgetOptionsChanged`, `onEnabled`).
+5. Reboot, app update, date change, time change and timezone change (`WidgetUpdateReceiver` and existing `SchoolAlarmReceiver`).
+6. One inexpensive alarm at the next lesson/break boundary, scheduled by `WidgetUpdateScheduler`. It uses exact alarms only when SurfSkin already has exact-alarm permission; otherwise it uses an inexact idle-safe alarm.
+7. Android's 30-minute periodic widget update as a fallback.
+
+No network fetch is started for a widget refresh. No per-second refresh or polling is used. `Chronometer` keeps the remaining time live inside the launcher process; start/end clock times are always shown as the reliable fallback. Progress is updated on events/30-minute updates; it is not self-ticking.
+
+A cache older than 24 hours is marked visibly with `Cache alt` (or an `ALT` badge on the two larger widgets). Cache age comes from the saved timestamp, falling back to the existing background-sync timestamp. If cached lessons exist but no timestamp is known, the cache is also marked stale instead of pretending it is fresh.
+
+Removing all instances of one widget type calls `onDisabled`. It refreshes the shared schedule instead of blindly cancelling the transition alarm, so widgets of other types still receive event-driven updates. The alarm is cancelled only when the last widget is gone.
+
+## Interactions and deep links
+
+- Next lesson, today's timetable rows, next break and weekly day rows open the corresponding weekday in the existing native timetable (`TagesbandPlanScreen`). The widget link selects the own profile and the native plan without changing the saved IServ mode.
+- School alarm opens the existing settings sheet, where the alarm controls live.
+- Today's timetable and weekly timetable have a refresh button that re-reads the cache.
+- The whole widget is also tappable; no dead buttons are used.
+- PendingIntents are explicit `MainActivity` intents or refresh broadcasts and work from a cold start or while SurfSkin is running. All use `FLAG_IMMUTABLE` and `FLAG_UPDATE_CURRENT`; refresh requests use a per-widget data URI and the receiver is not exported.
+
+## Visual implementation and resource checks
+
+- No production code uses `android.view.View` in a widget layout (replaced with RemoteViews-safe `ImageView` accents/spacers).
+- All text sizes are at least 11sp. Small pill/header labels were raised to 11sp; headers and the weekly header height were adjusted so content still fits.
+- All text placeholders live in string resources (`widget_ph_*`) and refresh buttons use `@string/widget_refresh_content_description`. No hardcoded widget text remains.
+- All horizontal `LinearLayout` rows set `baselineAligned="false"`. Paddings use start/end for RTL support. Decorative bars/spacers are hidden from accessibility; refresh buttons have a content description.
+- Minimum sizes and resize bounds match the real compact/expanded content. Robolectric measures layouts at their declared minimum sizes and checks that no visible root child extends past the bottom edge.
+- Light and night colour resources (`values/widget_colors.xml`, `values-night/widget_colors.xml`) are both covered by Robolectric inflation tests.
+
+## Edge cases covered by the engine/tests
+
+No courses/no cache; empty weekday; weekend; public/school holiday and holiday names; cancelled next lesson with following real lesson; cancelled first period followed by a real lesson (shown as a break, not "before school"); substitutions, room changes, EVA, shifted lessons; double lessons/consecutive lessons (double lessons count as two periods in today and weekly headers); missing teacher/room; school finished with next school day; free period versus regular break versus lunch; cancelled lessons inside a break window; active free period; alarm disabled, no upcoming lesson, missing exact-alarm permission, unarmed alarm, full-screen warning, lead minutes, weekend before Monday, holiday label for tomorrow; stale cache including unknown cache age; next transition calculation; explicit date resolution (including wake-alarm calculation), holiday filtering, long holiday gaps (up to 60 days), and Wednesday A/B filtering.
+
+A cancelled lesson is never shown as an active break or counted as an attended lesson. A free period longer than 20 minutes and outside lunch is labelled `Freistunde`, not `Pause`. Break/next-lesson `nextText` shows the next subject and its start time.
+
+## Verification
+
+- `testDebugUnitTest`: **349 tests, 0 failures, 0 errors, 0 skipped**. This includes 29 `WidgetScheduleEngineTest` cases and 18 `WidgetRobolectricTest` cases.
+- `WidgetRobolectricTest` runs on Robolectric 4.14.1 with real Android resources. It covers deterministic rendering of all five widgets (compact and expanded, in-class progress, weekend/holiday/empty/no-cache states, stale badges, night colours), alarm permission/unarmed states, real `RemoteViews` and preview layout inflation on API 34 and API 26, layout truncation attributes, minimum-size measurement without vertical clipping, explicit/immutable/unique PendingIntents, provider lifecycle (`onUpdate`, resize, disable one widget type while others remain), single transition alarm scheduling and cancellation, refresh receiver actions, manifest receiver registration, and API 31 vs API 26 provider metadata (including `res/xml-v31` attributes).
+- `assembleDebug`: **BUILD SUCCESSFUL**, APK at `app/build/outputs/apk/debug/app-debug.apk`.
+- `assembleRelease`: **BUILD SUCCESSFUL** with R8 minification and release lint-vital checks, unsigned APK at `app/build/outputs/apk/release/app-release-unsigned.apk`. It must be signed with the release key before distribution.
+- `lintDebug`: **0 errors, 17 warnings; 0 warnings in widget code or widget resources.** The remaining 17 warnings are pre-existing project-wide items: 11 `GradleDependency` for existing dependencies, 2 `UnusedAttribute` in the existing manifest activity, `BatteryLife` in `SchoolAlarmScheduler.kt`, `CustomX509TrustManager` in `TofuPinning.kt`, `ObsoleteSdkInt` in `RecapScreen.kt`, and `MonochromeLauncherIcon` in the existing launcher icon. No widget warning is suppressed.
+- Dev environment note: this cloud workspace originally had no Java or Android SDK. Builds used a temporary JDK 17 and Android SDK 35 outside the repository; `gradle/gradle-daemon-jvm.properties` was moved aside only during Gradle runs and restored afterwards (as required by `AGENTS.md`).
+- **Device limitation:** `adb devices` listed no devices, and no Android emulator or physical device was available in this environment. Actual launcher picker placement, resize behaviour, dark/light rendering, PendingIntent taps and live Chronometer rendering were **not** inspected on a device. Unit tests, Robolectric inflation/lifecycle tests, resource compilation, lint, `assembleDebug` and `assembleRelease` are the verification evidence here. On-device checks listed in `AGENTS.md` are still recommended before release.

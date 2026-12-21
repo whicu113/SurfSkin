@@ -64,6 +64,80 @@
             </intent-filter>
         </receiver>
 
+        <!-- Launcher widgets: independent AppWidgetProviders, no second app or WebView. -->
+        <receiver
+            android:name=".widget.NextLessonWidgetProvider"
+            android:exported="false"
+            android:label="@string/widget_next_lesson_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_next_lesson_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.TodayTimetableWidgetProvider"
+            android:exported="false"
+            android:label="@string/widget_today_timetable_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_today_timetable_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.NextBreakWidgetProvider"
+            android:exported="false"
+            android:label="@string/widget_next_break_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_next_break_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.SchoolAlarmWidgetProvider"
+            android:exported="false"
+            android:label="@string/widget_school_alarm_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_school_alarm_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.WeeklyTimetableWidgetProvider"
+            android:exported="false"
+            android:label="@string/widget_weekly_timetable_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_weekly_timetable_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.WidgetUpdateReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.DATE_CHANGED" />
+                <action android:name="com.monkee.iservplan.widget.REFRESH" />
+            </intent-filter>
+        </receiver>
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

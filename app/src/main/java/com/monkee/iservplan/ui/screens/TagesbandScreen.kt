@@ -127,7 +127,9 @@ fun TagesbandPlanScreen(
     modifier: Modifier = Modifier,
     onOpenFocusLesson: ((TimelineBlock.LessonBlock, Color, List<FriendOverlap.CardFriendBadge>) -> Unit)? = null,
     nowTimeOverride: LocalTime? = null,
-    debugCardFriendsCount: Int? = null
+    debugCardFriendsCount: Int? = null,
+    initialDayName: String? = null,
+    onInitialDayConsumed: () -> Unit = {}
 ) {
     val colors = TagesbandTheme.colors
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -187,6 +189,21 @@ fun TagesbandPlanScreen(
     LaunchedEffect(defaultDayName) {
         if (!userPickedDay) {
             selectedDayName = defaultDayName
+        }
+    }
+
+    LaunchedEffect(initialDayName, weekTabs) {
+        // Wait until the day tabs exist; otherwise a cold-start deep link would be dropped.
+        if (!initialDayName.isNullOrBlank() && weekTabs.isNotEmpty()) {
+            val match = weekTabs.firstOrNull {
+                it.dayName.equals(initialDayName, ignoreCase = true) ||
+                    it.dayName.startsWith(initialDayName, ignoreCase = true)
+            }
+            if (match != null) {
+                selectedDayName = match.dayName
+                userPickedDay = true
+            }
+            onInitialDayConsumed()
         }
     }
 
