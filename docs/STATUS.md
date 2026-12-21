@@ -100,7 +100,7 @@ Statuswerte: **VERIFIED ON DEVICE**, **UNIT-TESTED ONLY**, **DEMO-MODE ONLY**,
 | Developer Diagnostics | VERIFIED ON DEVICE (UI) | 19.12.2026: Developer Options mit Live-Diagnose, Test-Auslösern; 20.12.2026: Fault-Chips/Testbutton; `PrintDiagnosticFormatterTest` | Release-Build blendet Debug-Buttons aus (nicht visuell geprüft) | Developer Options öffnen; Diagnose lesen; Tests nur im Debug-Build auslösen |
 | Original IServ WebView | VERIFIED ON DEVICE | 19.12.2026: Dateien-Seite `/iserv/file/-/Files`, Session-Persistenz, Timetable-Route; kein Crash | Kann bei Kaltstart `ERR_NAME_NOT_RESOLVED` zeigen (Retry nötig) | IServ-Tab öffnen; Dateien/Timetable laden; Back prüfen; Logcat auf Fatals prüfen |
 | Original IServ Mode | NOT VERIFIED | Toggle + `MainChromePolicy`/Code; kein dokumentierter Gerätelauf | Verhalten (Chrome ausblenden, Original-IServ-Ansicht) nicht auf A142 beobachtet | Settings → Original IServ Mode an; App neu öffnen; WebView-Vollbild/Chrome prüfen; aus schalten; `MainChromePolicyTest` |
-| IServ-Kalender (vor Calendar 2.0) | NOT VERIFIED | Kein bestehender Kalender-Code außer AbWeekCalendar/Ferien; IServ-WebView-Modul nicht inspiziert | Wird in Teil B (Calendar 2.0) untersucht und dokumentiert | Siehe `docs/CALENDAR_ISERV_FINDINGS.md` nach Teil B |
+| IServ-Kalender (Calendar 2.0) | PARTLY VERIFIED ON DEVICE (real + fixtures) | A142 20.12.2026: Overlay aktiviert nach Reload/async Mount; echte Quellen/Events sichtbar (Quelltyp kommt aus `eventsources`, Checkbox-`data-type` ist immer `CalendarInfo`); eigener Testtermin `SURFSKIN-TEST 20261220-1553` per Quick-Create erstellt, Detail, Edit-Form-Skin, Speichern ohne Änderung, Löschen; API danach 0 Testtermine. Fixture-QA: Tag/Woche/Monat, Detail, Serien-Dialog, Lösch-Bestätigung, Create-Validierung, Laden/Fehler/Leer, Zurück, Cleanup beim Verlassen; Calendar-Unit-Tests grün | Kein echter Serien-/Teilnehmer-Test (bewusst nicht auf echten Daten); IServ hat kein Anhang-Feld; Original-IServ-Mode-Test sowie Landschaft/Großschrift nach letzten CSS-Anpassungen und voller Test-/Lint-Lauf noch offen | App → Kalender öffnen; Reload; Quellen ab-/anhaken; Tag/Woche/Monat, Detail, Zurück und Verlassen prüfen; nur eigene Termine `SURFSKIN-TEST …` im eigenen Kalender ohne Teilnehmer anlegen und wieder löschen; danach per API 0 Testtermine prüfen; Details in `docs/CALENDAR_ISERV_FINDINGS.md` und `docs/CALENDAR_PROGRESS.md` |
 
 ## Offene Punkte (explizit)
 
@@ -124,8 +124,11 @@ Statuswerte: **VERIFIED ON DEVICE**, **UNIT-TESTED ONLY**, **DEMO-MODE ONLY**,
    nicht den aktuellen Branch-Stand.
 7. **Branch-Konsolidierung:** `main` enthält Printing/Tagesband-Profile/Mail/Kanäle noch nicht;
    Merge-Konflikte dokumentiert in `docs/BRANCHES.md`.
-8. **Kalender 2.0:** wird in Teil B auf `feat/calendar-2` implementiert; Status wird nach
-   Abschluss hier und in `docs/CALENDAR_*.md` ergänzt.
+8. **Kalender 2.0:** auf `feat/calendar-2` implementiert; Real- und Fixture-QA teilweise
+   abgeschlossen (siehe Tabelle). Offen: Original-IServ-Mode-Gerätetest, Wiederholung der
+   Landschafts-/Großschriftprüfung nach den letzten CSS-Anpassungen, voller
+   `testDebugUnitTest`/`lintDebug`-Lauf, finale Doku/Screenshots. Echte Serien-/Teilnehmer-Flows
+   und Anhänge bleiben ungetestet bzw. nicht vorhanden.
 
 ## Dokumente
 

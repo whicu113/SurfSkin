@@ -1945,7 +1945,7 @@ object CalendarSkinStyle {
             }
         }
         @media (max-width: 350px) {
-            .cal-topbar { padding-left: 14px; padding-right: 14px; }
+            #surfskin-calendar .cal-topbar { padding-left: 14px; padding-right: 14px; }
             .cal-scroll { padding-left: 14px; padding-right: 14px; }
             .cal-day-strip-wrap { margin-left: -14px; margin-right: -14px; padding-left: 14px; padding-right: 14px; }
             .cal-add-btn { padding: 0 10px; }
@@ -1953,9 +1953,9 @@ object CalendarSkinStyle {
             .cal-month-label { font-size: 20px; }
             .cal-detail-row { grid-template-columns: 78px minmax(0, 1fr); }
         }
-        @media (orientation: landscape) and (max-height: 500px) {
-            .cal-topbar { padding-top: calc(6px + env(safe-area-inset-top, 0px)); padding-bottom: 6px; }
-            .cal-view-switch { margin-top: 6px; }
+        @media (orientation: landscape) and (min-height: 431px) and (max-height: 500px) {
+            #surfskin-calendar .cal-topbar { padding-top: calc(6px + env(safe-area-inset-top, 0px)); padding-bottom: 6px; }
+            #surfskin-calendar .cal-topbar .cal-view-switch { margin-top: 6px; }
             .cal-day-head { margin-top: 10px; }
             .cal-day-name { font-size: 32px; }
             .cal-sheet { max-height: 96%; }

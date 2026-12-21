@@ -22,6 +22,7 @@ function createCalendarController() {
         observerTimer: null,
         bootObserver: null,
         bootTimer: null,
+        bootDeadline: null,
         bootStartedAt: 0,
         config: null,
         events: [],
@@ -252,21 +253,10 @@ function createCalendarController() {
     }
 
     function pluginSourceActive(source, active) {
-        if (!active || !active.boxes || !active.boxes.length) return true;
-        var matched = false;
-        var checked = false;
-        var id = String(source.id || '');
-        for (var i = 0; i < active.boxes.length; i++) {
-            var b = active.boxes[i];
-            var type = String(b.getAttribute('data-type') || 'cal').toLowerCase();
-            if (type === 'cal' || type === 'calendar') continue;
-            var did = String(b.getAttribute('data-id') || '');
-            if (did === id || (id && did.indexOf(id) !== -1)) {
-                matched = true;
-                if (b.checked) checked = true;
-            }
-        }
-        return matched ? checked : true;
+        // readActiveSources is the only owner of source classification. If the page exposes no
+        // source groups at all, keep the plugin fetch enabled as before.
+        if (!active || !active.hasGroups) return true;
+        return active.pluginIds.indexOf(String(source.id)) !== -1;
     }
 
     function rangeForView() {
@@ -446,6 +436,15 @@ function createCalendarController() {
             try { state.abort.abort(); } catch (e) {}
             state.abort = null;
         }
+        state.loading = true;
+        state.error = '';
+        updateClock();
+        if (!state.loaded) render(false);
+        else render(true);
+        await ensureEventSources();
+        if (token !== state.requestId || state.mode !== 'index' || state.destroyed) return;
+        // Classify sources only after eventsources is loaded so the cache key and plugin filter
+        // use the same resolved types on the first request and on later navigation.
         var active = readActiveSources();
         var range = rangeForView();
         if (!force && cacheCovers(range, active.key)) {
@@ -457,13 +456,6 @@ function createCalendarController() {
             render(false);
             return;
         }
-        state.loading = true;
-        state.error = '';
-        updateClock();
-        if (!state.loaded) render(false);
-        else render(true);
-        await ensureEventSources();
-        if (token !== state.requestId || state.mode !== 'index' || state.destroyed) return;
         var controllerAbort = (typeof AbortController === 'function') ? new AbortController() : null;
         state.abort = controllerAbort;
         try {
@@ -1071,6 +1063,10 @@ function createCalendarController() {
             clearTimeout(state.bootTimer);
             state.bootTimer = null;
         }
+        if (state.bootDeadline) {
+            clearTimeout(state.bootDeadline);
+            state.bootDeadline = null;
+        }
         state.bootStartedAt = 0;
     }
 
@@ -1081,41 +1077,54 @@ function createCalendarController() {
         if (state.bootObserver) return;
         if (typeof MutationObserver !== 'function') return;
         if (!state.bootStartedAt) state.bootStartedAt = Date.now();
+        function runBootAttempt() {
+            state.bootTimer = null;
+            if (state.destroyed || state.bypassed) {
+                disconnectBootObserver();
+                return;
+            }
+            var mode = routeMode();
+            var activated = false;
+            if (mode === 'index') {
+                if (state.mode === 'index' && state.root) {
+                    disconnectBootObserver();
+                    return;
+                }
+                if (state.mode !== 'none' && state.mode !== 'index') teardownMode();
+                activated = activateIndex();
+            } else if (mode === 'form') {
+                if (state.mode === 'form' && document.getElementById('surfskin-cal-form-bar')) {
+                    disconnectBootObserver();
+                    return;
+                }
+                activated = activateForm();
+            } else {
+                disconnectBootObserver();
+                return;
+            }
+            if (activated) {
+                disconnectBootObserver();
+                return;
+            }
+            // Try the ready DOM once even at the end of the window before giving up.
+            if (Date.now() - state.bootStartedAt > 12000) disconnectBootObserver();
+        }
         try {
             state.bootObserver = new MutationObserver(function () {
                 if (state.bootTimer) return;
-                state.bootTimer = setTimeout(function () {
-                    state.bootTimer = null;
-                    if (state.destroyed || state.bypassed) {
-                        disconnectBootObserver();
-                        return;
-                    }
-                    if (Date.now() - state.bootStartedAt > 12000) {
-                        disconnectBootObserver();
-                        return;
-                    }
-                    var mode = routeMode();
-                    if (mode === 'index') {
-                        if (state.mode === 'index' && state.root) {
-                            disconnectBootObserver();
-                            return;
-                        }
-                        if (state.mode !== 'none' && state.mode !== 'index') teardownMode();
-                        activateIndex();
-                    } else if (mode === 'form') {
-                        if (state.mode === 'form' && document.getElementById('surfskin-cal-form-bar')) {
-                            disconnectBootObserver();
-                            return;
-                        }
-                        activateForm();
-                    } else {
-                        disconnectBootObserver();
-                    }
-                }, 90);
+                state.bootTimer = setTimeout(runBootAttempt, 90);
             });
             state.bootObserver.observe(document.documentElement || document.body, { childList: true, subtree: true });
+            state.bootDeadline = setTimeout(function () {
+                state.bootDeadline = null;
+                if (state.bootTimer) {
+                    clearTimeout(state.bootTimer);
+                    state.bootTimer = null;
+                }
+                runBootAttempt();
+            }, 12100);
         } catch (e) {
-            state.bootObserver = null;
+            disconnectBootObserver();
         }
     }
 

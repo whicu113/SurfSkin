@@ -22,7 +22,8 @@ state; `main` stays at `6151946` + Part-A docs commit `4019fca` because of docum
 - Real-safety check: created two own test events `SURFSKIN-TEST …` in home calendar without
   attendees, verified quick-create JSON and edit/delete flows, deleted both; API check confirmed
   0 remaining test events. No real recurring/shared/attendee operations were run.
-- Next: implement dedicated `com.monkee.iservplan.calendar` module + isolated MainScreen hooks.
+- Implemented dedicated `com.monkee.iservplan.calendar` module + isolated MainScreen hooks
+  (see Milestone 2).
 
 ## Milestone 2 – Implementation (done, 20.12.2026)
 
@@ -51,13 +52,42 @@ state; `main` stays at `6151946` + Part-A docs commit `4019fca` because of docum
   cross-midnight/missing fields/long text/HTML/XSS fixtures, day/week/month renderers, leap and
   year boundaries, validation, CSP/idempotence/cleanup markers. All Calendar tests green on JDK 17.
 
-## Milestone 3 – Device QA, visual review, docs (next)
+## Milestone 3 – Device QA, visual review, docs (in progress, 20.12.2026)
 
-- Build + installDebug on A142; verify real calendar injection/cleanup, real quick-create/edit/
-  delete with new `SURFSKIN-TEST` events only and full cleanup.
-- Fixture-based visual review (portrait, landscape, large font) via CDP; fix issues.
-- Run full unit tests, lintDebug (JDK 17), assembleDebug, installDebug; regressions check.
-- Update `docs/STATUS.md`, `docs/CALENDAR_*`, `AGENTS.md`; final audit; push; handover.
+Done on A142:
+
+- Real-data QA with self-created test events only (`SURFSKIN-TEST <timestamp>`, own calendar, no
+  attendees): quick-create via overlay returned success, event visible on the day; detail sheet
+  showed the correct actions; real edit form `/iserv/calendar/edit` was skinned; saving unchanged
+  returned to `/iserv/calendar/` with the event present; delete through the confirm dialog
+  succeeded. API check after cleanup: 0 test events remain.
+- Found and fixed a real source bug: all `#calendar-groups` checkboxes, including plugins, use
+  `data-type="CalendarInfo"`. Source types are now resolved through `eventsources` by id.
+- Fixed activation after reload/async mount (MutationObserver boot, no polling), phone week view
+  (7-day strip + horizontally scrollable timeline with sticky gutter), month pill wrapping and
+  `+N` overflow, large-font topbar, landscape compact header, German created-at formatting,
+  and series-box secondary button contrast. JS core split into three strings to stay under the
+  JVM 64 KB string-constant limit.
+- Fixture-based QA via CDP mock: day (incl. empty day, overlap, all-day), week (7 days,
+  all-day row, selected-day centering), month (overflow `+N`), detail sheet, series dialog,
+  delete confirm, create validation, loading, error/retry, empty month, selected-date
+  preservation, Android back, and navigation away cleanup (timetable page unaffected).
+- Large-font (1.3) and landscape layout were checked before the last CSS tweaks.
+- Post-audit fixes on top of `27ca257`: `eventsources` is now the single owner of source
+  classification (plugin fetch uses exact ids only), `loadData` waits for eventsources before
+  computing the cache key, the boot observer makes a final activation attempt at its 12 s
+  deadline and always disconnects, and dead landscape/max-width CSS overrides were corrected.
+  Calendar unit tests and a Node `--check` on client/form JS pass.
+
+Still pending:
+
+- Rebuild/install after the final CSS tweaks; re-check landscape and large font on the final
+  build; check the series secondary button.
+- Verify Original IServ Mode on/off on the device and leave the preference off.
+- Run full `testDebugUnitTest`, `lintDebug` (JDK 17), `assembleDebug`, `installDebug`; compare
+  against baseline 263 tests / lint 0 errors 27 warnings.
+- Add fixture-only screenshots, finish `docs/STATUS.md` / `AGENTS.md`, commit and push, final
+  audit, final handover.
 
 ## Open problems
 

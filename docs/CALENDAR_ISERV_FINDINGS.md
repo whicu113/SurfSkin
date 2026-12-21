@@ -18,8 +18,14 @@ titles, descriptions, attendees, calendar IDs, tokens or e-mails are recorded he
     `calendar_multi_appointments`, `calendar_create_simple_event`, `calendar_create_event`,
     `calendar_edit_event`, `calendar_delete_event`, `calendar_eventsources`, `calendar_index`.
     Templates look like `/iserv/calendar/api/calendar-multi-appointments`.
-  - `#calendar-groups` – 18 checkboxes with `data-id`, `data-type` (`cal` / `plugin`), `data-color`,
-    `data-type`; 14 calendar sources, 3 plugin sources (`exercise`, `holiday`, `exam-plan`).
+  - `#calendar-groups` – 18 checkboxes with `data-id`, `data-type`, `data-color`; 14 calendar
+    sources, 3 plugin sources (`exercise`, `holiday`, `exam-plan`). Real IServ marks every checkbox
+    `data-type="CalendarInfo"`, including plugin sources. Source type must come from
+    `/iserv/calendar/api/eventsources` matched by `id`; never classify by checkbox `data-type` or
+    by id substrings. The DOM checkboxes still control which sources are active (`checked`).
+  - The native calendar DOM mounts asynchronously after page load. The overlay waits for it with a
+    MutationObserver (12 s cap, no polling) and activates when the structure appears, including
+    after reload or in-app navigation.
   - `#new-event-modal` – Bootstrap modal with a quick form posting `eventForm[subject]`,
     `eventForm[calendar]` (15 options, first = home), `eventForm[startDate]`,
     `eventForm[startTime]`, `eventForm[endDate]`, `eventForm[endTime]`,
@@ -48,8 +54,9 @@ titles, descriptions, attendees, calendar IDs, tokens or e-mails are recorded he
   read-only plugin events with `id, title, start, end, allDay, editable, plugin, displayFields`
   (`displayFields`: array of `{label, text}`). `holiday` returned school-holiday entries; other
   plugin sources (`exercise`, `exam-plan`) are typically empty or read-only.
-- The tested account had no appointment events in the 2026/27 school year; only plugin holiday
-  entries populated the native calendar. Our own test events were the only appointment data created.
+- The tested account had no pre-existing appointment events in the 2026/27 school year; plugin
+  holiday entries populated the native calendar. Our own test events were the only appointment data
+  created; after cleanup the API check found 0 test events left.
 
 ## Create / edit / delete flows (verified with self-created test events)
 
