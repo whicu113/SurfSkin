@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
+import android.util.TypedValue
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Chronometer
@@ -16,9 +17,11 @@ import androidx.core.content.ContextCompat
 import androidx.test.core.app.ApplicationProvider
 import com.monkee.iservplan.MainActivity
 import com.monkee.iservplan.R
+import com.monkee.iservplan.data.AbWeekCalendar
 import com.monkee.iservplan.data.PrefsManager
 import com.monkee.iservplan.data.communication.CommunicationDestinations
 import com.monkee.iservplan.model.Lesson
+import com.monkee.iservplan.model.WednesdayAbConfig
 import com.monkee.iservplan.model.LessonStatus
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -35,6 +38,7 @@ import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowAlarmManager
 import org.robolectric.shadows.ShadowAppWidgetManager
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.util.TimeZone
@@ -137,6 +141,7 @@ class WidgetRobolectricTest {
         assertEquals("07:55", nextLesson.text(R.id.nl_time))
         assertEquals("Beginn", nextLesson.text(R.id.nl_time_caption))
         assertEquals("Danach: Englisch · 08:45", nextLesson.text(R.id.nl_footer))
+        assertTrue(nextLesson.findViewById<View>(R.id.nl_subject_bar).background != null)
         val nextCountdown = nextLesson.findViewById<Chronometer>(R.id.nl_countdown)
         assertEquals(View.VISIBLE, nextCountdown.visibility)
         assertTrue(nextCountdown.format.startsWith("noch"))
@@ -184,6 +189,40 @@ class WidgetRobolectricTest {
         assertEquals("5 Std.", weekly.text(R.id.wk_sub_1))
         assertEquals("DI", weekly.text(R.id.wk_day_2))
         assertEquals("M3", weekly.text(R.id.wk_subject_2))
+    }
+
+    @Test
+    fun `weekly title names the A or B week when wednesday filtering is enabled`() {
+        prefs.wednesdayAbConfig = WednesdayAbConfig(
+            enabled = true,
+            weekACourse = "Mathematik",
+            weekBCourse = "Physik"
+        )
+        val now = LocalDateTime.of(2026, 12, 7, 7, 0)
+        val weekly = render(WidgetKind.WEEKLY_TIMETABLE, now = now)
+        val weekType = AbWeekCalendar.getWeekType(LocalDate.of(2026, 12, 7), prefs.holidays).name
+        assertEquals("WOCHE · $weekType", weekly.text(R.id.wk_title))
+    }
+
+    @Test
+    fun `long next lesson subject steps down in size instead of only truncating`() {
+        val now = LocalDateTime.of(2026, 12, 7, 7, 0)
+        val shortSubject = render(WidgetKind.NEXT_LESSON, now = now)
+            .findViewById<TextView>(R.id.nl_subject)
+        prefs.saveWeeklyPlan(
+            listOf(lesson("Montag", "01 07:55 08:40", "Gemeinschaftskunde", "Hr", "2.11")),
+            "07.12.2026"
+        )
+        val longSubject = render(WidgetKind.NEXT_LESSON, now = now)
+            .findViewById<TextView>(R.id.nl_subject)
+        assertEquals("Gemeinschaftskunde", longSubject.text.toString())
+        assertTrue(longSubject.textSize < shortSubject.textSize)
+        val twentySp = TypedValue.applyDimension(
+            TypedValue.COMPLEX_UNIT_SP,
+            20f,
+            context.resources.displayMetrics
+        )
+        assertTrue(longSubject.textSize <= twentySp + 0.5f)
     }
 
     @Test
@@ -236,21 +275,31 @@ class WidgetRobolectricTest {
                     child.bottom <= height + 1
                 )
             }
-            // Expanded layouts are only used when their full content fits.
+            // Expanded layouts (in-class with progress) need room for all content and must
+            // never collapse or clip the footer/progress block.
             if (kind == WidgetKind.NEXT_LESSON) {
-                val expanded = render(kind, now = now, opts = options(320, 160))
+                val expanded = render(kind, now = now, opts = options(320, 280))
                 val eW = dp(320)
-                val eH = dp(160)
+                val eH = dp(280)
                 expanded.measure(
                     View.MeasureSpec.makeMeasureSpec(eW, View.MeasureSpec.EXACTLY),
                     View.MeasureSpec.makeMeasureSpec(eH, View.MeasureSpec.EXACTLY)
                 )
                 expanded.layout(0, 0, eW, eH)
+                val bounds = (0 until expanded.childCount).joinToString { i ->
+                    val c = expanded.getChildAt(i)
+                    "$i:${c.javaClass.simpleName}[${c.top}..${c.bottom}]"
+                }
                 for (index in 0 until expanded.childCount) {
                     val child = expanded.getChildAt(index)
                     if (child.visibility == View.GONE) continue
-                    assertTrue("expanded next lesson clips child $index", child.bottom <= eH + 1)
+                    assertTrue("expanded next lesson clips child $index (h=$eH, $bounds)", child.bottom <= eH + 1)
                 }
+                assertTrue(
+                    "expanded next lesson collapsed footer/progress",
+                    expanded.findViewById<View>(R.id.nl_footer).height > 0 &&
+                        expanded.findViewById<View>(R.id.nl_progress_wrap).height > 0
+                )
             }
         }
     }
@@ -281,7 +330,7 @@ class WidgetRobolectricTest {
 
         val nextLesson = render(WidgetKind.NEXT_LESSON)
         assertEquals("KEIN PLAN", nextLesson.text(R.id.nl_status_pill))
-        assertEquals("Kein Stundenplan", nextLesson.text(R.id.nl_subject))
+        assertEquals("Kein Plan", nextLesson.text(R.id.nl_subject))
         assertEquals("Kurse in SurfSkin wählen", nextLesson.text(R.id.nl_detail))
         assertEquals(View.GONE, nextLesson.findViewById<View>(R.id.nl_countdown).visibility)
 
@@ -292,7 +341,7 @@ class WidgetRobolectricTest {
 
         val nextBreak = render(WidgetKind.NEXT_BREAK)
         assertEquals("KEIN PLAN", nextBreak.text(R.id.nb_status_pill))
-        assertEquals("Kein Stundenplan", nextBreak.text(R.id.nb_title))
+        assertEquals("Kein Plan", nextBreak.text(R.id.nb_title))
         assertEquals("Kurse in SurfSkin wählen", nextBreak.text(R.id.nb_next_text))
 
         prefs.alarmEnabled = false
@@ -434,7 +483,7 @@ class WidgetRobolectricTest {
         val views = render(WidgetKind.NEXT_LESSON)
         val subject = views.findViewById<TextView>(R.id.nl_subject)
         assertEquals(ContextCompat.getColor(context, R.color.widget_ink), subject.currentTextColor)
-        assertEquals(0xFFF3F6FB.toInt(), subject.currentTextColor)
+        assertEquals(0xFFF2F2EE.toInt(), subject.currentTextColor)
         assertNotNull(views.background)
     }
 

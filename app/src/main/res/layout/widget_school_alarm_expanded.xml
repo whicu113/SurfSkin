@@ -127,6 +127,12 @@
         </LinearLayout>
     </LinearLayout>
 
+    <ImageView
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:importantForAccessibility="no" />
+
     <TextView
         android:id="@+id/al_detail_text"
         android:layout_width="match_parent"

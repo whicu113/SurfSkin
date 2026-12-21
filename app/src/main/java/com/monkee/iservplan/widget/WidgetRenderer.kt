@@ -2,13 +2,16 @@ package com.monkee.iservplan.widget
 
 import android.appwidget.AppWidgetManager
 import android.content.Context
+import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
+import android.util.TypedValue
 import android.view.View
 import android.widget.RemoteViews
 import androidx.core.content.ContextCompat
 import com.monkee.iservplan.R
 import com.monkee.iservplan.alarm.SchoolAlarmScheduler
+import com.monkee.iservplan.data.AbWeekCalendar
 import com.monkee.iservplan.data.PrefsManager
 import com.monkee.iservplan.data.SubjectColorManager
 import com.monkee.iservplan.widget.WidgetScheduleEngine.AlarmPhase
@@ -107,6 +110,8 @@ object WidgetRenderer {
                 val options = appWidgetManager.getAppWidgetOptions(appWidgetId)
                 val views = buildViews(context, snapshot, prefs, kind, appWidgetId, options)
                 appWidgetManager.updateAppWidget(appWidgetId, views)
+            }.onFailure {
+                android.util.Log.w("WidgetRenderer", "updateAll failed kind=$kind id=$appWidgetId", it)
             }
         }
     }
@@ -123,6 +128,8 @@ object WidgetRenderer {
             val options = appWidgetManager.getAppWidgetOptions(appWidgetId)
             val views = buildViews(context, snapshot, prefs, kind, appWidgetId, options)
             appWidgetManager.updateAppWidget(appWidgetId, views)
+        }.onFailure {
+            android.util.Log.w("WidgetRenderer", "update failed kind=$kind id=$appWidgetId", it)
         }
     }
 
@@ -140,7 +147,7 @@ object WidgetRenderer {
         WidgetKind.TODAY_TIMETABLE -> buildTodayTimetable(context, snapshot, appWidgetId, options, now)
         WidgetKind.NEXT_BREAK -> buildNextBreak(context, snapshot, appWidgetId, options, now, zoneId)
         WidgetKind.SCHOOL_ALARM -> buildSchoolAlarm(context, snapshot, prefs, options, now, zoneId)
-        WidgetKind.WEEKLY_TIMETABLE -> buildWeeklyTimetable(context, snapshot, appWidgetId, now.toLocalDate())
+        WidgetKind.WEEKLY_TIMETABLE -> buildWeeklyTimetable(context, snapshot, appWidgetId, options, now.toLocalDate())
     }
 
     // ── Next lesson ───────────────────────────────────────────────────────
@@ -180,7 +187,18 @@ object WidgetRenderer {
                 else -> Tone.COBALT
             }
         )
+        val subjectBarColor = when {
+            info.phase == NextLessonPhase.CANCELLED -> color(context, R.color.widget_red)
+            info.focusLesson != null -> subjectColor(context, snapshot, info.focusLesson.courseKey)
+            else -> color(context, R.color.widget_muted)
+        }
+        views.setInt(R.id.nl_subject_bar, "setBackgroundColor", subjectBarColor)
         views.setTextViewText(R.id.nl_subject, info.subject)
+        views.setTextViewTextSize(
+            R.id.nl_subject,
+            TypedValue.COMPLEX_UNIT_SP,
+            nextLessonSubjectSizeSp(info.subject, expanded)
+        )
         views.setTextViewText(R.id.nl_detail, info.detail)
         views.setTextViewText(R.id.nl_time, info.timeText)
         views.setTextViewText(R.id.nl_time_caption, info.timeCaption)
@@ -268,6 +286,9 @@ object WidgetRenderer {
 
         val items = data.items
         val rowsToShow = items.size.coerceAtMost(maxRows)
+        val availableHeightDp = if (heightDp <= 0) 5 * 35 else (heightDp - 62).coerceAtLeast(rowsToShow * 35)
+        val rowHeightDp = if (rowsToShow > 0) (availableHeightDp / rowsToShow).coerceIn(34, 58) else 34
+        val rowHeightPx = (rowHeightDp * context.resources.displayMetrics.density + 0.5f).toInt()
         for (index in 1..7) {
             if (index > rowsToShow) {
                 views.setViewVisibility(TODAY_ROW_IDS[index - 1], View.GONE)
@@ -275,15 +296,24 @@ object WidgetRenderer {
             }
             val item = items[index - 1]
             views.setViewVisibility(TODAY_ROW_IDS[index - 1], View.VISIBLE)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                views.setViewLayoutHeight(
+                    TODAY_ROW_IDS[index - 1],
+                    rowHeightPx.toFloat(),
+                    TypedValue.COMPLEX_UNIT_PX
+                )
+            }
             bindTodayRow(context, views, index, item, snapshot, planDay)
         }
 
         if (items.isEmpty()) {
+            views.setViewVisibility(R.id.today_list_top_spacer, View.GONE)
             views.setViewVisibility(R.id.today_spacer, View.GONE)
             views.setViewVisibility(R.id.today_empty, View.VISIBLE)
             views.setTextViewText(R.id.today_empty_title, data.emptyTitle)
             views.setTextViewText(R.id.today_empty_subtitle, withStalePrefix(data.emptySubtitle, snapshot.isStale))
         } else {
+            views.setViewVisibility(R.id.today_list_top_spacer, View.VISIBLE)
             views.setViewVisibility(R.id.today_spacer, View.VISIBLE)
             views.setViewVisibility(R.id.today_empty, View.GONE)
         }
@@ -359,6 +389,19 @@ object WidgetRenderer {
     }
 
     // ── Next break ────────────────────────────────────────────────────────
+
+    /**
+     * RemoteViews cannot apply TextView auto-size on every launcher, so long subjects step down
+     * in size before they would be ellipsized next to the fixed-width time column.
+     */
+    private fun nextLessonSubjectSizeSp(subject: String, expanded: Boolean): Float {
+        val length = subject.length.coerceAtLeast(1)
+        val raw = if (expanded) 240f / length else 150f / length
+        val min = if (expanded) 13.5f else 12.5f
+        val max = if (expanded) 24f else 20f
+        val clamped = raw.coerceIn(min, max)
+        return kotlin.math.round(clamped * 2f) / 2f
+    }
 
     private fun buildNextBreak(
         context: Context,
@@ -514,6 +557,7 @@ object WidgetRenderer {
         context: Context,
         snapshot: WidgetSnapshot,
         appWidgetId: Int,
+        options: Bundle,
         today: LocalDate
     ): RemoteViews {
         val data = WidgetScheduleEngine.weeklyTimetable(
@@ -525,7 +569,14 @@ object WidgetRenderer {
             hasCache = snapshot.hasCache
         )
         val views = RemoteViews(context.packageName, R.layout.widget_weekly_timetable)
-        views.setTextViewText(R.id.wk_title, if (data.isNextWeek) "NÄCHSTE WOCHE" else "WOCHE")
+        val weekTitle = if (data.isNextWeek) "NÄCHSTE WOCHE" else "WOCHE"
+        val abSuffix = if (snapshot.wednesdayAbConfig.enabled) {
+            val weekType = AbWeekCalendar.getWeekType(data.days.first().date, snapshot.holidays)
+            " · ${weekType.name}"
+        } else {
+            ""
+        }
+        views.setTextViewText(R.id.wk_title, weekTitle + abSuffix)
         views.setTextViewText(R.id.wk_range, data.rangeLabel)
         views.setViewVisibility(R.id.wk_stale_badge, if (snapshot.isStale) View.VISIBLE else View.GONE)
 
@@ -539,10 +590,20 @@ object WidgetRenderer {
             WidgetNavigation.planPendingIntent(context, todayPlanDay, 6700 + (appWidgetId and 0x3F))
         )
 
+        val heightDp = heightDp(options)
+        val rowHeightPx = if (heightDp > 0) {
+            val rowHeightDp = ((heightDp - 63).coerceAtLeast(5 * 31)).toFloat() / 5f
+            (rowHeightDp * context.resources.displayMetrics.density + 0.5f).toInt()
+        } else {
+            (50f * context.resources.displayMetrics.density + 0.5f).toInt()
+        }
         for (index in 1..5) {
             val day = data.days[index - 1]
             val rowId = WEEKLY_ROW_IDS[index - 1]
             val barId = WEEKLY_BAR_IDS[index - 1]
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                views.setViewLayoutHeight(rowId, rowHeightPx.toFloat(), TypedValue.COMPLEX_UNIT_PX)
+            }
             val dayId = WEEKLY_DAY_IDS[index - 1]
             val dateId = WEEKLY_DATE_IDS[index - 1]
             val timeId = WEEKLY_TIME_IDS[index - 1]

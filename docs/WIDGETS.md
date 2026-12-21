@@ -94,12 +94,45 @@ No courses/no cache; empty weekday; weekend; public/school holiday and holiday n
 
 A cancelled lesson is never shown as an active break or counted as an attended lesson. A free period longer than 20 minutes and outside lunch is labelled `Freistunde`, not `Pause`. Break/next-lesson `nextText` shows the next subject and its start time.
 
+## Real-device QA (Nothing A142, Android 17 / API 37, Nothing Launcher)
+
+Device: Nothing A142 (PacmanEEA), Android 17, build `C5.0-261203-1127`, 1084×2412 px, 420 dpi (~413×919 dp), **Nothing Launcher** (`com.nothing.launcher/com.android.searchlauncher.SearchLauncher`). This was the only available device and launcher.
+
+Verified on the launcher (screenshots are kept outside the repository in `C:\Users\minec\AppData\Local\Temp\surfskin_widget_qa`, not committed):
+
+- All five widgets were added through the Nothing Launcher picker (search `SurfSkin` → `IServ Plan`), inspected and removed again. Picker previews, labels and sizes are correct.
+- Dark and light system themes: both palettes are readable on a red/grey photo wallpaper. Light cards use warm paper surfaces, dark text and the deep orange accent; dark cards use charcoal surfaces, warm ink and bright orange.
+- States driven with controlled local-cache fixtures (original prefs restored afterwards): before school, in class (progress bar + live `Chronometer`), regular break, cancelled lesson, free period, lunch, double lesson, after school, next day, weekend, partial holiday week, empty timetable, missing teacher/room, long subject `Gemeinschaftskunde`, A/B week, school alarm disabled/scheduled, holiday at the next school day, and alarm ringing UI.
+- NextLesson tap from a cold start opened the requested weekday (Dienstag). NextLesson/SchoolAlarm/Weekly taps and the alarm deep link opened the right destinations. Weekly refresh button sent the refresh broadcast.
+- Two NextLesson instances updated together; removing the duplicate left the remaining widgets updating. Removing all widgets cancelled the pending widget REFRESH alarm; the classic widgets were added again and rendered from the real cache.
+- `dumpsys alarm` showed the SchoolAlarm exact alarm, the single widget `REFRESH` alarm and the existing break reminder alarm. A background transition alarm was re-armed for the next boundary while the screen was off; a scheduled periodic sync also fetched real IServ data and replaced fixture data.
+- Large font scale (150%): times, subjects and states stay readable; secondary labels such as `NÄCHSTE STUNDE` and long detail lines truncate with ellipsis. No critical action or time is lost.
+- Reboot: the phone was rebooted after restoring prefs and `auto_time=1`. Wireless ADB did not reconnect within 135 seconds, so post-reboot widget recovery was not inspected in this pass.
+
+Fixes made during real-device QA:
+
+- Neutral SurfSkin palette in both `widget_colors.xml` files; colored subject bar on NextLesson.
+- Today's timetable rows share the available card height on Android 12+ (fixed rows below API 31), so sparse days and single afternoon lessons do not leave dead space.
+- NextBreak uses shorter titles (`Keine Pause`, `Schulschluss`, `Kein Plan`) and smaller title/time sizes so 3×2 cards do not truncate.
+- Weekly rows fill the card height on Android 12+; A/B filtering is labelled in the header (`WOCHE · A` / `WOCHE · B`).
+- NextLesson subject names step down in size (for example `Gemeinschaftskunde`) instead of being cut off; cancelled-lesson footer keeps the time and full subject.
+- SchoolAlarm shows `MORGEN` rather than `1. STUNDE MORGEN` when tomorrow is a weekend, holiday or free day.
+- Cold-start deep-link weekday fix in `TagesbandScreen.kt`; `MainScreen` is unchanged.
+- Widget render failures are logged through `Log.w`; temporary debug logging was removed.
+
+Known QA limitations:
+
+- Only Android 17 on Nothing Launcher was tested. Android 8–16, other launchers, other grid sizes and other display densities were not tested on hardware.
+- Compact layouts are not reachable on Nothing Launcher's grid (the minimum 3×2 cell gives at least 160 dp height); they are covered by Robolectric inflation and sizing tests only.
+- The alarm permission-missing state could not be produced through ADB on Nothing OS 17 (`SCHEDULE_EXACT_ALARM` app-op changes did not make `canScheduleExactAlarms()` false); it is covered by engine/Robolectric tests only.
+- Display-size scaling, forced RTL and timezone switching were not verified on the device in this pass.
+- The mode was restored before the commit: original SharedPreferences backup, `auto_time=1`, `Europe/Berlin`, default font scale, night mode, `SCHEDULE_EXACT_ALARM` allow, no QA widgets left. The school alarm pref is off with 100 minutes lead time, as in the backup.
+
 ## Verification
 
-- `testDebugUnitTest`: **349 tests, 0 failures, 0 errors, 0 skipped**. This includes 29 `WidgetScheduleEngineTest` cases and 18 `WidgetRobolectricTest` cases.
+- `testDebugUnitTest`: **351 tests, 0 failures, 0 errors, 0 skipped**. This includes 29 `WidgetScheduleEngineTest` cases and 20 `WidgetRobolectricTest` cases.
 - `WidgetRobolectricTest` runs on Robolectric 4.14.1 with real Android resources. It covers deterministic rendering of all five widgets (compact and expanded, in-class progress, weekend/holiday/empty/no-cache states, stale badges, night colours), alarm permission/unarmed states, real `RemoteViews` and preview layout inflation on API 34 and API 26, layout truncation attributes, minimum-size measurement without vertical clipping, explicit/immutable/unique PendingIntents, provider lifecycle (`onUpdate`, resize, disable one widget type while others remain), single transition alarm scheduling and cancellation, refresh receiver actions, manifest receiver registration, and API 31 vs API 26 provider metadata (including `res/xml-v31` attributes).
 - `assembleDebug`: **BUILD SUCCESSFUL**, APK at `app/build/outputs/apk/debug/app-debug.apk`.
 - `assembleRelease`: **BUILD SUCCESSFUL** with R8 minification and release lint-vital checks, unsigned APK at `app/build/outputs/apk/release/app-release-unsigned.apk`. It must be signed with the release key before distribution.
-- `lintDebug`: **0 errors, 17 warnings; 0 warnings in widget code or widget resources.** The remaining 17 warnings are pre-existing project-wide items: 11 `GradleDependency` for existing dependencies, 2 `UnusedAttribute` in the existing manifest activity, `BatteryLife` in `SchoolAlarmScheduler.kt`, `CustomX509TrustManager` in `TofuPinning.kt`, `ObsoleteSdkInt` in `RecapScreen.kt`, and `MonochromeLauncherIcon` in the existing launcher icon. No widget warning is suppressed.
-- Dev environment note: this cloud workspace originally had no Java or Android SDK. Builds used a temporary JDK 17 and Android SDK 35 outside the repository; `gradle/gradle-daemon-jvm.properties` was moved aside only during Gradle runs and restored afterwards (as required by `AGENTS.md`).
-- **Device limitation:** `adb devices` listed no devices, and no Android emulator or physical device was available in this environment. Actual launcher picker placement, resize behaviour, dark/light rendering, PendingIntent taps and live Chronometer rendering were **not** inspected on a device. Unit tests, Robolectric inflation/lifecycle tests, resource compilation, lint, `assembleDebug` and `assembleRelease` are the verification evidence here. On-device checks listed in `AGENTS.md` are still recommended before release.
+- `lintDebug`: **0 errors, 27 warnings; 0 warnings in widget code or widget resources.** The remaining warnings are pre-existing project-wide items (dependency versions, existing manifest attributes, `BatteryLife`, `CustomX509TrustManager`, `ObsoleteSdkInt`, `MonochromeLauncherIcon`). No widget warning is suppressed.
+- Dev environment note: builds used JDK 17; `gradle/gradle-daemon-jvm.properties` was moved aside only during Gradle runs and restored afterwards (as required by `AGENTS.md`).

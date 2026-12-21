@@ -99,7 +99,14 @@
             android:src="@drawable/ic_widget_refresh" />
     </LinearLayout>
 
-    <!-- Rows are fixed-height and filled top-down; extra rows stay gone for smaller launchers. -->
+    <ImageView
+        android:id="@+id/today_list_top_spacer"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:importantForAccessibility="no" />
+
+    <!-- Rows wrap their text and expand to share the available card height; unused rows stay gone. -->
     <LinearLayout
         android:id="@+id/today_row_1"
         android:layout_width="match_parent"

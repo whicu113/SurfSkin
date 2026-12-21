@@ -203,6 +203,14 @@ fun TagesbandPlanScreen(
                 selectedDayName = match.dayName
                 userPickedDay = true
             }
+        }
+    }
+
+    // Keep the requested day until the initial load has settled. On a cold start the main
+    // screen briefly switches to the IServ auth route, which disposes this screen once.
+    // Consuming the day before that would lose the deep link target.
+    LaunchedEffect(initialDayName, isLoading) {
+        if (!initialDayName.isNullOrBlank() && !isLoading) {
             onInitialDayConsumed()
         }
     }

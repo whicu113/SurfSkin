@@ -193,7 +193,7 @@ class WidgetScheduleEngineTest {
         assertEquals("07:55", info.timeText)
         assertEquals("in", info.countdownLabel)
         assertEquals(epoch(monday, 8, 45), info.countdownTargetEpochMillis)
-        assertEquals("Nächste Stunde: 08:45 · Englisch", info.footerText)
+        assertEquals("08:45 · Englisch", info.footerText)
 
         val timetable = WidgetScheduleEngine.todayTimetable(lessons, at(monday, 7, 0), holidays = noHolidays())
         val first = timetable.items.first()
@@ -381,9 +381,11 @@ class WidgetScheduleEngineTest {
         val finished = WidgetScheduleEngine.nextBreak(baseWeek(), at(monday, 16, 0), zone, WednesdayAbConfig(), noHolidays())
         assertEquals(WidgetScheduleEngine.BreakPhase.FINISHED, finished.phase)
         assertEquals("FEIERABEND", finished.statusLabel)
-        assertEquals("Schultag beendet", finished.title)
+        assertEquals("Freistunde", finished.title)
         assertEquals("Morgen", finished.timeCaption)
+        assertEquals("65 Min.", finished.durationText)
         assertNotNull(finished.detailText)
+        assertTrue(finished.detailText.startsWith("Nächste Freistunde"))
     }
 
     @Test
@@ -760,6 +762,7 @@ class WidgetScheduleEngineTest {
             holidays = holidays
         )
         assertEquals("Weihnachtsferien", info.tomorrowText)
+        assertEquals("MORGEN", info.tomorrowLabel)
     }
 
     @Test

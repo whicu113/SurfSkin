@@ -103,7 +103,7 @@ object WidgetScheduleEngine {
             return NextLessonInfo(
                 phase = NextLessonPhase.NO_SCHEDULE,
                 statusLabel = "KEIN PLAN",
-                subject = "Kein Stundenplan",
+                subject = "Kein Plan",
                 detail = if (!hasCourses) "Kurse in SurfSkin wählen" else "In SurfSkin aktualisieren",
                 timeText = "—",
                 timeCaption = "",
@@ -129,7 +129,7 @@ object WidgetScheduleEngine {
             val percent = ((elapsed * 100.0) / total).toInt().coerceIn(0, 100)
             val footer = when {
                 nextToday != null -> "Danach: ${nextToday.subject} · ${nextToday.startTime}"
-                future != null -> "Danach: ${relativeDayLabel(future.first, today)} ${future.second.startTime} · ${future.second.subject}"
+                future != null -> "${relativeDayLabel(future.first, today)} ${future.second.startTime} · ${future.second.subject}"
                 else -> "Letzte Stunde"
             }
             return NextLessonInfo(
@@ -157,9 +157,9 @@ object WidgetScheduleEngine {
             val nextActiveStartMinute = nextActive?.takeIf { nextDate == today }?.startMinute
             val gapKind = gapBefore(nextChronological, activeBlocks, nowSecond, today)
             val footer = when {
-                nextActiveToday != null -> "Nächste Stunde: ${nextActiveToday.startTime} · ${nextActiveToday.subject}"
-                future != null -> "Nächste Stunde: ${relativeDayLabel(future.first, today)} ${future.second.startTime} · ${future.second.subject}"
-                else -> "Danach: kein Unterricht im Plan"
+                nextActiveToday != null -> "${nextActiveToday.startTime} · ${nextActiveToday.subject}"
+                future != null -> "${relativeDayLabel(future.first, today)} ${future.second.startTime} · ${future.second.subject}"
+                else -> "Kein Unterricht mehr"
             }
             return NextLessonInfo(
                 phase = NextLessonPhase.CANCELLED,
@@ -192,7 +192,7 @@ object WidgetScheduleEngine {
                 val future = if (nextAfter == null) findNextActive(lessons, today.plusDays(1), wednesdayAbConfig, holidays) else null
                 val footer = when {
                     nextAfter != null -> "Danach: ${nextAfter.subject} · ${nextAfter.startTime}"
-                    future != null -> "Danach: ${relativeDayLabel(future.first, today)} ${future.second.startTime} · ${future.second.subject}"
+                    future != null -> "${relativeDayLabel(future.first, today)} ${future.second.startTime} · ${future.second.subject}"
                     else -> "Danach: Schulschluss"
                 }
                 return NextLessonInfo(
@@ -258,7 +258,7 @@ object WidgetScheduleEngine {
                 NextLessonInfo(
                     phase = NextLessonPhase.SCHOOL_FINISHED,
                     statusLabel = "FEIERABEND",
-                    subject = "Schultag beendet",
+                    subject = "Schulschluss",
                     detail = "Kein weiterer Unterricht im Plan",
                     timeText = "—",
                     timeCaption = "",
@@ -344,7 +344,7 @@ object WidgetScheduleEngine {
             return BreakWidgetInfo(
                 phase = BreakPhase.NO_SCHEDULE,
                 statusLabel = "KEIN PLAN",
-                title = "Kein Stundenplan",
+                title = "Kein Plan",
                 timeText = "—",
                 timeCaption = "",
                 durationText = "",
@@ -386,7 +386,7 @@ object WidgetScheduleEngine {
                 return BreakWidgetInfo(
                     phase = if (dayEnded) BreakPhase.FINISHED else BreakPhase.NO_BREAK,
                     statusLabel = if (dayEnded) "FEIERABEND" else "KEINE PAUSE",
-                    title = if (dayEnded) "Schultag beendet" else "Keine Pause mehr",
+                    title = gap.kind.title,
                     timeText = formatMinutes(gap.startMinute),
                     timeCaption = relativeDayLabel(date, today),
                     durationText = "${gap.durationMinutes} Min.",
@@ -401,7 +401,7 @@ object WidgetScheduleEngine {
             return BreakWidgetInfo(
                 phase = if (dayEnded) BreakPhase.FINISHED else BreakPhase.NO_BREAK,
                 statusLabel = if (dayEnded) "FEIERABEND" else "KEINE PAUSE",
-                title = if (dayEnded) "Schultag beendet" else "Keine Pause mehr",
+                title = if (dayEnded) "Schulschluss" else "Keine Pause",
                 timeText = if (active.isNotEmpty()) active.last().endTime else "—",
                 timeCaption = if (active.isNotEmpty()) "Schulschluss" else "",
                 durationText = "",
@@ -455,7 +455,7 @@ object WidgetScheduleEngine {
         return BreakWidgetInfo(
             phase = BreakPhase.NO_BREAK,
             statusLabel = "KEINE PAUSE",
-            title = "Keine Pause heute",
+            title = "Keine Pause",
             timeText = active.last().endTime,
             timeCaption = "Schulschluss",
             durationText = "",
@@ -886,6 +886,14 @@ object WidgetScheduleEngine {
                     .joinToString(" · ")
             }
         }
+        val tomorrowLabel = if (
+            hasCourses && hasCache && tomorrowHoliday == null && !tomorrowWeekend &&
+            tomorrowSummary != null && !tomorrowSummary.allCancelled && tomorrowSummary.startTime.isNotBlank()
+        ) {
+            "1. STUNDE MORGEN"
+        } else {
+            "MORGEN"
+        }
 
         if (!alarmEnabled) {
             return AlarmWidgetInfo(
@@ -893,7 +901,7 @@ object WidgetScheduleEngine {
                 statusLabel = "AUS",
                 wakeTime = "—",
                 wakeCaption = "Wecker aus",
-                tomorrowLabel = "1. STUNDE MORGEN",
+                tomorrowLabel = tomorrowLabel,
                 tomorrowText = tomorrowText,
                 detailText = "In SurfSkin aktivieren",
                 isActuallyScheduled = false
@@ -919,7 +927,7 @@ object WidgetScheduleEngine {
                 statusLabel = "KEIN TERMIN",
                 wakeTime = "—",
                 wakeCaption = "Kein Unterricht",
-                tomorrowLabel = "1. STUNDE MORGEN",
+                tomorrowLabel = tomorrowLabel,
                 tomorrowText = tomorrowText,
                 detailText = when {
                     !hasCourses -> "Kurse in SurfSkin wählen"
@@ -939,7 +947,7 @@ object WidgetScheduleEngine {
                 statusLabel = "INAKTIV",
                 wakeTime = plan.wakeTimeText,
                 wakeCaption = caption,
-                tomorrowLabel = "1. STUNDE MORGEN",
+                tomorrowLabel = tomorrowLabel,
                 tomorrowText = tomorrowText,
                 detailText = "Exakte Alarme in SurfSkin erlauben",
                 isActuallyScheduled = false
@@ -952,7 +960,7 @@ object WidgetScheduleEngine {
                 statusLabel = "INAKTIV",
                 wakeTime = plan.wakeTimeText,
                 wakeCaption = caption,
-                tomorrowLabel = "1. STUNDE MORGEN",
+                tomorrowLabel = tomorrowLabel,
                 tomorrowText = tomorrowText,
                 detailText = "Wecker ist nicht gestellt – SurfSkin öffnen",
                 isActuallyScheduled = false
