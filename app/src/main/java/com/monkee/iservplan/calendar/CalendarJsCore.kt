@@ -9,7 +9,7 @@ package com.monkee.iservplan.calendar
  */
 object CalendarJsCore {
 
-    const val JS: String = """
+    private val JS_PART1: String = """
 /* CAL_PURE_START */
 var CAL_PALETTE = ['lime', 'pink', 'blue', 'violet', 'orange', 'green', 'cyan'];
 var CAL_MONTHS = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
@@ -752,7 +752,7 @@ function calRenderTopbar(state) {
     var prevLabel = view === 'day' ? 'Vorheriger Tag' : (view === 'week' ? 'Vorherige Woche' : 'Vorheriger Monat');
     var nextLabel = view === 'day' ? 'Nächster Tag' : (view === 'week' ? 'Nächste Woche' : 'Nächster Monat');
     var loadingBar = state.loading ? '<div class="cal-refresh-bar"><span></span></div>' : '';
-    return '<header class="cal-topbar">' +
+    return '<div class="cal-topbar" role="banner">' +
         '<div class="cal-brand-row">' +
         '<div class="cal-month-nav">' +
         '<button type="button" class="cal-nav-btn" data-cal-action="prev-period" aria-label="' + prevLabel + '">‹</button>' +
@@ -771,7 +771,7 @@ function calRenderTopbar(state) {
         '<button type="button" role="tab" class="cal-view-btn" aria-selected="' + (view === 'day' ? 'true' : 'false') + '" data-cal-action="set-view" data-view="day">Tag</button>' +
         '<button type="button" role="tab" class="cal-view-btn" aria-selected="' + (view === 'week' ? 'true' : 'false') + '" data-cal-action="set-view" data-view="week">Woche</button>' +
         '<button type="button" role="tab" class="cal-view-btn" aria-selected="' + (view === 'month' ? 'true' : 'false') + '" data-cal-action="set-view" data-view="month">Monat</button>' +
-        '</div>' + loadingBar + '</header>';
+        '</div>' + loadingBar + '</div>';
 }
 
 function calRenderDayCard(ev, seg) {
@@ -792,6 +792,9 @@ function calRenderDayCard(ev, seg) {
         '</div></button>';
 }
 
+"""
+
+    private val JS_PART2: String = """
 function calRenderDayView(state) {
     var events = Array.isArray(state.events) ? state.events : [];
     var selectedKey = state.selectedDate;
@@ -859,7 +862,7 @@ function calRenderDayView(state) {
             if (aev.plugin) meta.push('Plugin');
             html += '<button type="button" class="cal-allday-card cal-c-' + aev.color + (aev.cancelled ? ' cal-card--cancelled' : '') + '" data-cal-action="open-event" data-event-key="' + calEscapeHtml(aev.key) + '" aria-label="' + calEscapeHtml(aev.title + ', ' + calFormatEventWhen(aev)) + '">' +
                 '<span class="cal-allday-stripe" aria-hidden="true"></span>' +
-                '<span><span class="cal-allday-title">' + calEscapeHtml(aev.title) + '</span>' +
+                '<span class="cal-allday-main"><span class="cal-allday-title">' + calEscapeHtml(aev.title) + '</span>' +
                 (meta.length ? '<span class="cal-allday-meta">' + calEscapeHtml(meta.join(' · ')) + '</span>' : '') +
                 '</span>' +
                 '<span class="cal-allday-chip">' + (aev.cancelled ? 'Abgesagt' : 'Ganztägig') + '</span>' +
@@ -918,35 +921,49 @@ function calRenderWeekView(state) {
             '<button type="button" class="cal-btn cal-btn-primary" data-cal-action="open-create">Neuer Termin</button></div>';
     }
 
-    var heads = '<div class="cal-week-days"><div></div>';
+    var heads = '<div class="cal-week-days">';
     for (var d = 0; d < weekKeys.length; d++) {
         var key = weekKeys[d];
-        heads += '<button type="button" class="cal-week-day-head' + (key === selectedKey ? ' is-selected' : '') + (key === todayKey ? ' is-today' : '') + '" data-cal-action="select-date" data-date="' + key + '" aria-label="' + calEscapeHtml(calWeekdayLong(key) + ', ' + calFormatLongDate(key)) + '">' +
+        var dayDots = calEventsOnDay(events, key).length;
+        heads += '<button type="button" class="cal-week-day-head' + (key === selectedKey ? ' is-selected' : '') + (key === todayKey ? ' is-today' : '') + '" data-cal-action="select-date" data-date="' + key + '" aria-label="' + calEscapeHtml(calWeekdayLong(key) + ', ' + calFormatLongDate(key) + ', ' + dayDots + (dayDots === 1 ? ' Termin' : ' Termine')) + '">' +
             '<span class="cal-week-dayname">' + calWeekdayShort(key) + '</span>' +
             '<span class="cal-week-daynum">' + calParseDateKey(key).getDate() + '</span>' +
+            (dayDots > 0 ? '<span class="cal-week-daydot" aria-hidden="true"></span>' : '') +
             '</button>';
     }
     heads += '</div>';
 
-    var allDayRows = '<div class="cal-week-allday">' +
-        '<div class="cal-week-allday-label">Ganz-<br>tägig</div>';
+    var colHeads = '<div class="cal-week-row cal-week-colhead-row">' +
+        '<div class="cal-week-gutter cal-week-corner" aria-hidden="true"></div>' +
+        '<div class="cal-week-colheads">';
+    for (var ch = 0; ch < weekKeys.length; ch++) {
+        var chey = weekKeys[ch];
+        colHeads += '<button type="button" class="cal-week-colhead' + (chey === selectedKey ? ' is-selected' : '') + (chey === todayKey ? ' is-today' : '') + '" data-cal-action="select-date" data-date="' + chey + '" aria-label="' + calEscapeHtml(calWeekdayLong(chey) + ', ' + calFormatLongDate(chey)) + '">' +
+            '<span>' + calWeekdayShort(chey) + '</span><b>' + calParseDateKey(chey).getDate() + '</b></button>';
+    }
+    colHeads += '</div></div>';
+
+    var allDayCells = '';
     for (var ad = 0; ad < weekKeys.length; ad++) {
         var akey = weekKeys[ad];
         var aEvents = calEventsOnDay(events, akey).filter(function (e) { return e.allDay; });
-        allDayRows += '<div class="cal-week-allday-col">';
+        allDayCells += '<div class="cal-week-allday-col' + ((akey === todayKey && aEvents.length > 0) ? ' is-today' : '') + '">';
         for (var ai = 0; ai < aEvents.length; ai++) {
             var aev = aEvents[ai];
-            allDayRows += '<button type="button" class="cal-week-allday-item cal-c-' + aev.color + (aev.cancelled ? ' cal-card--cancelled' : '') + '" data-cal-action="open-event" data-event-key="' + calEscapeHtml(aev.key) + '" aria-label="' + calEscapeHtml(aev.title + ', ' + calFormatEventWhen(aev)) + '">' + calEscapeHtml(aev.title) + '</button>';
+            allDayCells += '<button type="button" class="cal-week-allday-item cal-c-' + aev.color + (aev.cancelled ? ' cal-card--cancelled' : '') + '" data-cal-action="open-event" data-event-key="' + calEscapeHtml(aev.key) + '" aria-label="' + calEscapeHtml(aev.title + ', ' + calFormatEventWhen(aev)) + '">' + calEscapeHtml(aev.title) + '</button>';
         }
-        allDayRows += '</div>';
+        allDayCells += '</div>';
     }
-    allDayRows += '</div>';
+    var allDayRow = '<div class="cal-week-row cal-week-allday cal-week-allday-row">' +
+        '<div class="cal-week-gutter cal-week-allday-label">Ganztägig</div>' +
+        '<div class="cal-week-allday-cols">' + allDayCells + '</div>' +
+        '</div>';
 
     var hourRange = calWeekHourRange(events, weekKeys);
     var hourHeight = 54;
     var gridHeight = hourRange.hours * hourHeight;
     var pxPerMin = hourHeight / 60;
-    var gutter = '<div class="cal-week-gutter">';
+    var gutter = '<div class="cal-week-gutter cal-week-hour-gutter" style="height:' + gridHeight + 'px">';
     for (var h = hourRange.startHour; h < hourRange.endHour; h++) {
         var top = (h - hourRange.startHour) * hourHeight;
         gutter += '<span class="cal-hour-label" style="top:' + Math.max(8, top) + 'px">' + calPad2(h) + ':00</span>';
@@ -960,19 +977,19 @@ function calRenderWeekView(state) {
         var daySegs = calTimedSegmentsOnDay(events, ckey);
         if (daySegs.length) hasAnyTimed = true;
         var laidOut = calLayoutSegments(daySegs);
-        cols += '<div class="cal-week-col' + (ckey === todayKey ? ' is-today' : '') + '" data-week-day="' + ckey + '">';
+        cols += '<div class="cal-week-col' + (ckey === todayKey ? ' is-today' : '') + (ckey === selectedKey ? ' is-selected' : '') + '" data-week-day="' + ckey + '">';
         for (var s = 0; s < laidOut.length; s++) {
             var seg = laidOut[s];
             var rangeStartMin = hourRange.startHour * 60;
             var topPx = (seg.startMin - rangeStartMin) * pxPerMin;
             var rawHeight = (seg.endMin - seg.startMin) * pxPerMin;
-            var heightPx = Math.max(22, rawHeight);
+            var heightPx = Math.max(24, rawHeight);
             if (topPx < 0) topPx = 0;
             if (topPx + heightPx > gridHeight) topPx = Math.max(0, gridHeight - heightPx);
             var widthPct = 100 / seg.laneCount;
             var leftPct = seg.lane * widthPct;
             var evCls = 'cal-week-event cal-c-' + seg.ev.color + (seg.ev.cancelled ? ' cal-card--cancelled' : '');
-            cols += '<button type="button" class="' + evCls + '" data-cal-action="open-event" data-event-key="' + calEscapeHtml(seg.ev.key) + '" style="top:' + topPx.toFixed(1) + 'px;height:' + heightPx.toFixed(1) + 'px;left:calc(' + leftPct.toFixed(2) + '% + 1px);width:calc(' + widthPct.toFixed(2) + '% - 2px)" aria-label="' + calEscapeHtml(seg.ev.title + ', ' + seg.startText + ' bis ' + seg.endText) + '">' +
+            cols += '<button type="button" class="' + evCls + '" data-cal-action="open-event" data-event-key="' + calEscapeHtml(seg.ev.key) + '" style="top:' + topPx.toFixed(1) + 'px;height:' + heightPx.toFixed(1) + 'px;left:calc(' + leftPct.toFixed(2) + '% + 2px);width:calc(' + widthPct.toFixed(2) + '% - 4px)" aria-label="' + calEscapeHtml(seg.ev.title + ', ' + seg.startText + ' bis ' + seg.endText) + '">' +
                 '<span class="cal-week-event-time">' + seg.startText + '</span>' +
                 '<span class="cal-week-event-title">' + calEscapeHtml(seg.ev.title) + '</span>' +
                 '</button>';
@@ -989,14 +1006,15 @@ function calRenderWeekView(state) {
         }
     }
 
-    html += heads + allDayRows +
+    html += heads +
         '<div class="cal-week-scroll" data-cal-week-scroll data-cal-start-hour="' + hourRange.startHour + '">' +
-        '<div class="cal-week-grid" style="--cal-hour-h:' + hourHeight + 'px">' +
+        '<div class="cal-week-canvas" style="--cal-hour-h:' + hourHeight + 'px">' +
+        colHeads +
+        allDayRow +
+        '<div class="cal-week-row cal-week-time-row">' +
         gutter +
-        '<div style="grid-column: 2 / span 7">' +
-        '<div style="display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:0 2px;height:' + gridHeight + 'px">' + cols + '</div>' +
+        '<div class="cal-week-cols" style="height:' + gridHeight + 'px">' + cols + nowLine + '</div>' +
         '</div>' +
-        nowLine +
         '</div></div>';
     if (!hasAnyTimed && !state.loading) {
         html += '<div class="cal-detail-note" style="margin:12px 20px 0">Keine zeitgebundenen Termine in dieser Woche.</div>';
@@ -1055,7 +1073,8 @@ function calRenderMonthView(state) {
                     '<span class="cal-month-pill-text">' + calEscapeHtml(timePrefix + ev.title) + '</span></button>';
             }
             if (dayEvents.length > maxPills) {
-                grid += '<span class="cal-month-more">+' + (dayEvents.length - maxPills) + ' weitere</span>';
+                var extraCount = dayEvents.length - maxPills;
+                grid += '<span class="cal-month-more" aria-label="+' + extraCount + ' weitere Termine">+' + extraCount + '</span>';
             }
             grid += '</div></div>';
         }
@@ -1070,6 +1089,9 @@ function calRenderMonthView(state) {
     return html;
 }
 
+"""
+
+    private val JS_PART3: String = """
 function calRenderDetailRows(ev) {
     var rows = [];
     function row(label, value) {
@@ -1088,7 +1110,7 @@ function calRenderDetailRows(ev) {
     }
     if (ev.organizer) row('Organisator', ev.organizer);
     if (ev.creator) row('Ersteller', ev.creator);
-    if (ev.createdAt) row('Erstellt am', ev.createdAt);
+    if (ev.createdAt) row('Erstellt am', calFormatIsoDateTime(ev.createdAt));
     if (ev.alarms && ev.alarms.length > 0) {
         row('Erinnerungen', ev.alarms.length === 1 ? '1 Erinnerung' : ev.alarms.length + ' Erinnerungen');
     }
@@ -1365,6 +1387,15 @@ function calFormatGermanDateTime(key, time) {
     if (!d) return '';
     return calPad2(d.getDate()) + '.' + calPad2(d.getMonth() + 1) + '.' + d.getFullYear() + ' ' + (time || '00:00');
 }
+
+function calFormatIsoDateTime(value) {
+    var s = String(value || '');
+    var m = s.match(/^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})/);
+    if (m) return m[3] + '.' + m[2] + '.' + m[1] + ' ' + m[4] + ':' + m[5];
+    return s;
+}
 /* CAL_PURE_END */
 """
+
+    val JS: String = JS_PART1 + JS_PART2 + JS_PART3
 }
