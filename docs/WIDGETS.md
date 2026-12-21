@@ -10,9 +10,10 @@ Native Android App Widgets for the launcher. They are separate entries in **Long
 | Today's timetable | `SurfSkin – Heutiger Stundenplan` | 4×3 initial (min 250×180 dp, resize min 220×110 dp), resizable | Current and upcoming lessons, free periods/lunch, cancellation and substitution badges, current-lesson highlight.
 | Next break | `SurfSkin – Nächste Pause` | 3×2 initial (min 180×120 dp), compact and expanded | Regular break, lunch break or free period; start/end, duration, live remaining time, next lesson (subject and start time).
 | School alarm | `SurfSkin – Schulwecker` | 3×2 initial (min 180×120 dp), compact and expanded | Next wake time, first actual lesson tomorrow, enabled/armed state, permission and scheduling problems.
+| Next lesson Art | `SurfSkin – Nächste Stunde Art` | 3×2 initial (configurable minimum 180×120 dp), compact and expanded | Same next-lesson data as the classic widget, rendered per instance as **Cover**, **Poster** or **Editorial**; optional own photo for Cover/Editorial. See [Nächste Stunde Art](#nächste-stunde-art). |
 | Weekly timetable | `SurfSkin – Wochenplan` | 4×4 initial (min 250×220 dp, resize min 220×220 dp), resizable | Monday–Friday, first lesson, daily lesson count (periods, double lessons count twice), cancellations/changes, current weekday; previews next week on weekends.
 
-No extra widgets were added. "Tomorrow's first lesson" is already in the alarm widget; "countdown to school start" and "current free period" are in the next-lesson/next-break widgets; "school-day overview" is today's timetable. Adding them would duplicate information.
+No other widgets were added. "Tomorrow's first lesson" is already in the alarm widget; "countdown to school start" and "current free period" are in the next-lesson/next-break widgets; "school-day overview" is today's timetable. Adding them would duplicate information.
 
 All widget instances are independent and use the same own-profile cache. No per-instance configuration screen is needed. Tapping refreshes reads the local cache again.
 
@@ -128,11 +129,48 @@ Known QA limitations:
 - Display-size scaling, forced RTL and timezone switching were not verified on the device in this pass.
 - The mode was restored before the commit: original SharedPreferences backup, `auto_time=1`, `Europe/Berlin`, default font scale, night mode, `SCHEDULE_EXACT_ALARM` allow, no QA widgets left. The school alarm pref is off with 100 minutes lead time, as in the backup.
 
+## Nächste Stunde Art
+
+`SurfSkin – Nächste Stunde Art` is an additional, independent widget. The five classic widgets and `WidgetScheduleEngine` are unchanged. Each instance stores its own style and optional photo; all instances read the same local cache and engine result as the classic next-lesson widget.
+
+### Styles (selected per instance)
+
+| Style | Look | Photo | Countdown anchor |
+|---|---|---|---|
+| Cover | Edge-to-edge generative cover (or own photo) with a dark scrim, large subject block and high-contrast text. Without a photo, a subject-colour generative cover is drawn. | Optional; palette colours are derived from the photo. | Bottom left |
+| Poster | Swiss-style typography on a hard subject-colour field with an ink block and strict grid. | Ignored; stays a colour field. | Bottom right |
+| Editorial | Light paper background, Instrument Serif display type, whitespace and small typographic details. | Optional; palette accent when a photo is set. | Bottom right |
+
+All three styles use large, readable subject names (for example `Gemeinschaftskunde` is wrapped or scaled instead of clipped), a dedicated visual focus, no `NÄCHSTE STUNDE` heading and no default pill shapes. Long-press drag resize and compact height (<160 dp) select a compact composition. Stale cache stays visible in every style with stronger contrast and larger type (`Cache alt` on Cover, hard `CACHE ALT` badge on Poster, note under the kicker or margin note on Editorial). Cover darkens its top scrim further over photos so status, time and stale labels stay readable on bright images. Poster reserves width for the hour field of the native countdown (`0:00:00`), and Editorial on narrow-tall widgets places the stale note under the kicker and omits the decorative caption column so full-width artist/footer lines cannot collide with it.
+
+### Configuration and photos
+
+- Adding the widget opens `NextLessonArtWidgetConfigureActivity` (Compose, edge-to-edge). The user picks Cover, Poster or Editorial, sees the widget preview and a preview of the selected photo, and can optionally pick a photo or remove an existing one. **Fertig** saves; Back/cancel leaves the stored configuration untouched. While **Fertig** is saving, system Back is ignored so the save is not cancelled mid-way.
+- Photos use the system Android Photo Picker (`ActivityResultContracts.PickVisualMedia`, `PickVisualMediaRequest`). No storage permission is requested and no gallery or media permission is added to the manifest. No external covers, music or notification access are used.
+- The picked image is only read for the preview. On **Fertig**, `ArtPhotoStore` copies a downscaled version (max 1024 px edge, JPEG quality 88) to app-private `filesDir/widget_art/art_<widgetId>.jpg` using a temporary file and atomic replace. On API 26/27 the legacy decoder applies the EXIF orientation before saving; API 28+ uses `ImageDecoder`, which handles orientation itself. If an import fails, the previous photo stays intact. Palette colours are extracted from the copied bitmap and stored with the config. No original full-size image is kept.
+- Per-instance config lives in a separate preferences file `surfskin_widget_art_config`. Removing a widget instance deletes its config and photo in `onDeleted`.
+
+### Rendering and native views
+
+- `ArtCanvasPainter` draws the artwork, typography and decorative type into one ARGB bitmap in dp coordinates and scales it to the widget size. Bitmap rendering is capped at `MAX_BITMAP_PIXELS = 300_000` and `MAX_BITMAP_DIMENSION = 1024` (about 1.2 MB at the cap) to avoid oversized launcher allocations. The bitmap has a generated `contentDescription` covering style (`Stil Cover/Poster/Editorial`), optional own photo (`mit eigenem Foto` for Cover/Editorial), state, subject, time, room, next lesson and cache age.
+- Each RemoteViews layout contains only the artwork `ImageView` and a native `Chronometer` at the style-specific anchor. The countdown is live inside the launcher; no per-second polling is used. Cover and Editorial, and compact Poster, use the format `noch %s`; large Poster uses `%s` with a painted `NOCH`/`VOR SCHULE` label above the native digits. The `Chronometer` is hidden when no upcoming target exists.
+- The whole widget taps through an explicit, immutable `PendingIntent` to the matching weekday in the native timetable (request codes `20100 + (widgetId & 0x1FFF)`, outside the classic weekday range; the explicit data URI still distinguishes every weekday and widget).
+- Fonts: Space Grotesk (existing app font) and Instrument Serif (SIL OFL, licence under `app/src/main/assets/licenses/InstrumentSerif-OFL.txt`).
+- Picker previews are static PNGs in `res/drawable-nodpi/widget_art_*`; widget metadata follows the same API 26 base + API 31 (`previewLayout`, cell sizes) split as the classic widgets.
+
+### Verification for the Art widget
+
+- Design drafts are under `docs/widget-art/drafts/` (Cover, Poster, Editorial in compact and large, plus the light-photo Cover and overview sheet). The drafts were committed separately in `b99fb8b`.
+- `ArtModelAndTypographyTest` covers style parsing, config defaults, colour/luminance fallbacks, typography splits (including `Gemeinschaftskunde`), stale label selection and content description content.
+- `ArtWidgetRobolectricTest` covers real `RemoteViews` inflation and rendering for all three styles (large and compact, with and without photo), hour-long countdown and narrow-tall Editorial cases, bitmap pixel/dimension limits, native `Chronometer` visibility/format/width, generated `contentDescription` (including style and photo state), real Photo Picker `importFromUri` through a content provider on API 26 (including preserved previous photo after a failed import), config/photo storage, palette extraction, manifest receiver/config activity attributes, API 26 inflation and provider lifecycle/cleanup.
+- Rendered previews of Cover, Poster and Editorial (large, compact, with and without photo, plus narrow-tall Editorial and hour-long Poster/Editorial/Cover states) were rendered with Robolectric native graphics and visually inspected during implementation, including after the audit fixes.
+- **Real-device status:** A142 was reachable again when the audit ran. The debug APK was installed with `adb install -r` (app data kept) and `NextLessonArtWidgetConfigureActivity` started on A142 without an app crash, then was closed with Back. The device screen was pattern-locked during this pass, so the launcher picker, widget placement next to the classic widget, Photo Picker flow, live `Chronometer` position on hardware, tap target, resize behaviour, reboot recovery and large-font/RTL behaviour remain **unverified on A142**. No device preferences or clock were changed; only the debug APK was updated and the config activity was opened and closed.
+
 ## Verification
 
-- `testDebugUnitTest`: **351 tests, 0 failures, 0 errors, 0 skipped**. This includes 29 `WidgetScheduleEngineTest` cases and 20 `WidgetRobolectricTest` cases.
+- `testDebugUnitTest`: **371 tests, 0 failures, 0 errors, 0 skipped**. This includes 29 `WidgetScheduleEngineTest` cases, 20 `WidgetRobolectricTest` cases and 20 new Art cases (`ArtModelAndTypographyTest`: 10, `ArtWidgetRobolectricTest`: 10).
 - `WidgetRobolectricTest` runs on Robolectric 4.14.1 with real Android resources. It covers deterministic rendering of all five widgets (compact and expanded, in-class progress, weekend/holiday/empty/no-cache states, stale badges, night colours), alarm permission/unarmed states, real `RemoteViews` and preview layout inflation on API 34 and API 26, layout truncation attributes, minimum-size measurement without vertical clipping, explicit/immutable/unique PendingIntents, provider lifecycle (`onUpdate`, resize, disable one widget type while others remain), single transition alarm scheduling and cancellation, refresh receiver actions, manifest receiver registration, and API 31 vs API 26 provider metadata (including `res/xml-v31` attributes).
 - `assembleDebug`: **BUILD SUCCESSFUL**, APK at `app/build/outputs/apk/debug/app-debug.apk`.
 - `assembleRelease`: **BUILD SUCCESSFUL** with R8 minification and release lint-vital checks, unsigned APK at `app/build/outputs/apk/release/app-release-unsigned.apk`. It must be signed with the release key before distribution.
-- `lintDebug`: **0 errors, 27 warnings; 0 warnings in widget code or widget resources.** The remaining warnings are pre-existing project-wide items (dependency versions, existing manifest attributes, `BatteryLife`, `CustomX509TrustManager`, `ObsoleteSdkInt`, `MonochromeLauncherIcon`). No widget warning is suppressed.
+- `lintDebug`: **0 errors, 30 warnings; 0 warnings in widget code or widget resources.** The remaining warnings are pre-existing project-wide items (dependency versions, existing manifest attributes, `BatteryLife`, `CustomX509TrustManager`, `ObsoleteSdkInt`, `MonochromeLauncherIcon`). No new widget warning remains; the three Art layouts use `tools:ignore="RtlHardcoded"` only on the `Chronometer` because their root explicitly forces LTR to match the Canvas anchors, and `ArtPhotoStore` suppresses the framework `ExifInterface` lint hint for the API 26/27 fallback to avoid adding a new dependency.
 - Dev environment note: builds used JDK 17; `gradle/gradle-daemon-jvm.properties` was moved aside only during Gradle runs and restored afterwards (as required by `AGENTS.md`).

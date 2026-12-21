@@ -40,6 +40,17 @@
         </activity>
 
         <activity
+            android:name=".widget.art.NextLessonArtWidgetConfigureActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:label="@string/widget_next_lesson_art_label"
+            android:theme="@style/Theme.IServPlan">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+
+        <activity
             android:name=".alarm.AlarmRingingActivity"
             android:exported="false"
             android:excludeFromRecents="true"
@@ -123,6 +134,19 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_weekly_timetable_info" />
+        </receiver>
+
+        <!-- Art-Reihe: eigener Provider, eigene Layouts/Ressourcen; klassische Widgets bleiben unverändert. -->
+        <receiver
+            android:name=".widget.art.NextLessonArtWidgetProvider"
+            android:exported="false"
+            android:label="@string/widget_next_lesson_art_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_next_lesson_art_info" />
         </receiver>
 
         <receiver

@@ -9,6 +9,8 @@ import android.content.Context
 import android.content.Intent
 import android.os.SystemClock
 import com.monkee.iservplan.alarm.SchoolAlarmScheduler
+import com.monkee.iservplan.widget.art.NextLessonArtRenderer
+import com.monkee.iservplan.widget.art.NextLessonArtWidgetProvider
 import java.time.LocalDateTime
 import java.time.ZoneId
 
@@ -44,6 +46,13 @@ object WidgetUpdateManager {
                 else -> WidgetKind.WEEKLY_TIMETABLE
             }
             runCatching { WidgetRenderer.updateAll(appContext, manager, ids, kind) }
+        }
+        val artIds = runCatching {
+            manager.getAppWidgetIds(ComponentName(appContext, NextLessonArtWidgetProvider::class.java))
+        }.getOrDefault(IntArray(0))
+        if (artIds.isNotEmpty()) {
+            hasAnyWidget = true
+            runCatching { NextLessonArtRenderer.updateAll(appContext, manager, artIds) }
         }
         if (hasAnyWidget) {
             WidgetUpdateScheduler.scheduleNext(appContext)

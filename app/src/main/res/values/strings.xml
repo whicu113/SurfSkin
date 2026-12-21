@@ -93,4 +93,30 @@
     <string name="widget_ph_noch_23_min">noch 23 Min.</string>
     <string name="widget_ph_dash">—</string>
     <string name="widget_refresh_content_description">Widget aktualisieren</string>
+
+    <!-- Nächste Stunde Art -->
+    <string name="widget_next_lesson_art_label">SurfSkin – Nächste Stunde Art</string>
+    <string name="widget_next_lesson_art_description">Kunstvolles Widget für die nächste Stunde: Cover, Poster oder Editorial, optional mit eigenem Bild</string>
+    <string name="widget_art_config_title">Nächste Stunde Art</string>
+    <string name="widget_art_config_subtitle">Stil wählen, optional ein eigenes Bild hinzufügen. Tippen auf das Widget öffnet den Plan.</string>
+    <string name="widget_art_style_heading">Stil</string>
+    <string name="widget_art_style_cover">Cover</string>
+    <string name="widget_art_style_cover_desc">Randloses generatives Cover oder eigenes Foto. Fach als Songtitel, Lehrkraft und Raum als Interpretenzeile, Fortschritt als Abspielbalken.</string>
+    <string name="widget_art_style_poster">Poster</string>
+    <string name="widget_art_style_poster_desc">Schweizer Typografie im harten Raster: großes Farbfeld, übergroßer Fachname, harter Abspielbalken.</string>
+    <string name="widget_art_style_editorial">Editorial</string>
+    <string name="widget_art_style_editorial_desc">Helles Papier, Instrument Serif und viel Weißraum; das Cover als gerahmte Magazin-Abbildung.</string>
+    <string name="widget_art_photo_heading">Eigenes Bild (optional)</string>
+    <string name="widget_art_photo_hint">Wird beim Speichern verkleinert in SurfSkin abgelegt. Der Android Photo Picker braucht keine Speicherberechtigung.</string>
+    <string name="widget_art_photo_poster_note">Poster bleibt ein Farbfeld; das Bild wird in Cover und Editorial verwendet.</string>
+    <string name="widget_art_photo_preview">Vorschau des gewählten Bildes</string>
+    <string name="widget_art_photo_pick">Bild wählen</string>
+    <string name="widget_art_photo_change">Bild ändern</string>
+    <string name="widget_art_photo_remove">Entfernen</string>
+    <string name="widget_art_photo_pending">Wird beim Speichern übernommen.</string>
+    <string name="widget_art_photo_error">Bild konnte nicht gelesen werden. Bitte ein anderes wählen.</string>
+    <string name="widget_art_save_error">Speichern fehlgeschlagen. Bitte erneut versuchen.</string>
+    <string name="widget_art_save">Fertig</string>
+    <string name="widget_art_saving">Speichert …</string>
+    <string name="widget_art_cancel">Abbrechen</string>
 </resources>
