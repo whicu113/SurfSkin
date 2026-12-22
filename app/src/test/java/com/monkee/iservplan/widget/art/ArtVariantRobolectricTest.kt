@@ -221,6 +221,48 @@ class ArtVariantRobolectricTest {
         assertTrue(NextBreakArtRenderer.requestCode(41) != TodayTimetableArtRenderer.requestCode(41))
     }
 
+    @Test
+    fun `today micro header fits beside badge and leaves room for content`() {
+        val snapshot = freshSnapshot()
+        fun modelAt(now: LocalDateTime, snap: WidgetSnapshot, nowMillis: Long = now.atZone(zone).toInstant().toEpochMilli()): TodayArtModel {
+            val data = WidgetScheduleEngine.todayTimetable(
+                snap.lessons, now, snap.wednesdayAbConfig, snap.holidays, snap.hasCourses, snap.hasCache
+            )
+            return TodayArtModelFactory.build(data, snap, now, nowMillis)
+        }
+        val emptySnap = snapshot.copy(lessons = emptyList(), hasCourses = false, hasCache = false, isStale = false)
+        val stale = staleSnapshot()
+        val states = listOf(
+            "school" to modelAt(inClass, snapshot, inClassMillis),
+            "free day" to modelAt(LocalDateTime.of(2026, 12, 12, 9, 0), snapshot),
+            "after school" to modelAt(LocalDateTime.of(2026, 12, 7, 15, 0), snapshot),
+            "no plan" to modelAt(inClass, emptySnap, inClassMillis),
+            "stale" to modelAt(inClass, stale, inClassMillis)
+        )
+        assertNotNull("stale state missing", states.last().second.staleLabel)
+        for ((name, model) in states) {
+            for (width in listOf(110f, 180f)) {
+                val painter = TodayTimetableArtPainter(context, width, 60f, ArtCanvasTier.MICRO)
+                val layout = painter.microHeaderLayout(model)
+                assertTrue("$name@$width header blank", layout.headerText.isNotBlank())
+                assertTrue(
+                    "$name@$width header '${layout.headerText}' at ${layout.headerSize}dp is ${layout.headerWidth} wide, max ${layout.headerMaxWidth}",
+                    layout.headerWidth <= layout.headerMaxWidth + 0.5f
+                )
+                assertTrue(
+                    "$name@$width header runs under badge: ${layout.headerX + layout.headerWidth} > ${layout.badgeLeft - 3.5f}",
+                    layout.headerX + layout.headerWidth <= layout.badgeLeft - 3.5f
+                )
+                assertTrue(
+                    "$name@$width content top ${layout.contentTop} overlaps badge bottom ${layout.badgeBottom}",
+                    layout.contentTop >= layout.badgeBottom + 1.0f
+                )
+                assertTrue("$name@$width content top too low: ${layout.contentTop}", layout.contentTop < 46f)
+                assertTrue("$name@$width badge leaves no header room: ${layout.headerMaxWidth}", layout.headerMaxWidth > 12f)
+            }
+        }
+    }
+
     // ── Next break ───────────────────────────────────────────────────────
 
     @Test
@@ -337,7 +379,7 @@ class ArtVariantRobolectricTest {
         val snapshot = freshSnapshot()
         // Default prefs: alarm is off.
         val offViews = SchoolAlarmArtRenderer.buildViews(
-            context, snapshot, 61, options(180, 120), inClass, zone, inClassMillis, prefs
+            context, snapshot, 61, options(180, 120), inClass, zone, inClassMillis
         )
         val offRoot = inflate(offViews, 180, 120)
         assertBitmapWithinLimits("Alarm off", imageBitmap(offRoot))
@@ -369,7 +411,7 @@ class ArtVariantRobolectricTest {
         val expectedDesc = AlarmArtModelFactory.description(expectedModel)
         for ((w, h) in listOf(110 to 60, 110 to 120, 180 to 120, 250 to 180)) {
             val views = SchoolAlarmArtRenderer.buildViews(
-                context, snapshot, 62, options(w, h), inClass, zone, inClassMillis, prefs
+                context, snapshot, 62, options(w, h), inClass, zone, inClassMillis
             )
             val root = inflate(views, w, h)
             assertBitmapWithinLimits("Alarm on ${w}x$h", imageBitmap(root))
@@ -382,7 +424,7 @@ class ArtVariantRobolectricTest {
 
         // Stale cache stays visible in the description and is rendered on the card.
         val staleViews = SchoolAlarmArtRenderer.buildViews(
-            context, staleSnapshot(), 63, options(250, 180), inClass, zone, inClassMillis, prefs
+            context, staleSnapshot(), 63, options(250, 180), inClass, zone, inClassMillis
         )
         val staleRoot = inflate(staleViews, 250, 180)
         assertBitmapWithinLimits("Alarm stale", imageBitmap(staleRoot))
@@ -392,7 +434,7 @@ class ArtVariantRobolectricTest {
         val friday = LocalDateTime.of(2026, 12, 11, 16, 0)
         val fridayMillis = friday.atZone(zone).toInstant().toEpochMilli()
         val fridayViews = SchoolAlarmArtRenderer.buildViews(
-            context, snapshot, 64, options(250, 180), friday, zone, fridayMillis, prefs
+            context, snapshot, 64, options(250, 180), friday, zone, fridayMillis
         )
         val fridayRoot = inflate(fridayViews, 250, 180)
         assertBitmapWithinLimits("Alarm Friday", imageBitmap(fridayRoot))
@@ -404,7 +446,7 @@ class ArtVariantRobolectricTest {
         // No cache: renderer still works and reports the missing plan.
         val empty = snapshot.copy(lessons = emptyList(), hasCourses = false, hasCache = false, isStale = false)
         val emptyViews = SchoolAlarmArtRenderer.buildViews(
-            context, empty, 65, options(180, 120), inClass, zone, inClassMillis, prefs
+            context, empty, 65, options(180, 120), inClass, zone, inClassMillis
         )
         val emptyRoot = inflate(emptyViews, 180, 120)
         assertBitmapWithinLimits("Alarm empty", imageBitmap(emptyRoot))
@@ -474,7 +516,7 @@ class ArtVariantRobolectricTest {
         val cases: List<Pair<String, (Bundle) -> android.widget.RemoteViews>> = listOf(
             "today" to { o -> TodayTimetableArtRenderer.buildViews(context, snapshot, 81, o, inClass, zone, inClassMillis) },
             "break" to { o -> NextBreakArtRenderer.buildViews(context, snapshot, 82, o, inClass, zone, inClassMillis) },
-            "alarm" to { o -> SchoolAlarmArtRenderer.buildViews(context, snapshot, 83, o, inClass, zone, inClassMillis, prefs) },
+            "alarm" to { o -> SchoolAlarmArtRenderer.buildViews(context, snapshot, 83, o, inClass, zone, inClassMillis) },
             "week" to { o -> WeeklyTimetableArtRenderer.buildViews(context, snapshot, 84, o, inClass, zone, inClassMillis) }
         )
         for ((label, build) in cases) {
@@ -512,7 +554,7 @@ class ArtVariantRobolectricTest {
         assertEquals("%s", breakRoot.findViewById<Chronometer>(R.id.art_countdown).format)
 
         val alarmRoot = inflate(
-            SchoolAlarmArtRenderer.buildViews(context, snapshot, 93, options(180, 120), inClass, zone, inClassMillis, prefs),
+            SchoolAlarmArtRenderer.buildViews(context, snapshot, 93, options(180, 120), inClass, zone, inClassMillis),
             180, 120
         )
         assertBitmapWithinLimits("Alarm API 26", imageBitmap(alarmRoot), requirePainted = false)

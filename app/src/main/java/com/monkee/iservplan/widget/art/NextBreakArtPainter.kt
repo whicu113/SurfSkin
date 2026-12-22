@@ -2,11 +2,9 @@ package com.monkee.iservplan.widget.art
 
 import android.content.Context
 import android.graphics.Canvas
-import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
-import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
 import kotlin.math.max
@@ -18,7 +16,6 @@ object NextBreakArtStyle {
     const val CREAM = 0xFFFFF4DA.toInt()
     const val BUTTER = 0xFFFFD66B.toInt()
     const val CORAL = 0xFFFF7A4D.toInt()
-    const val INK = 0xFF0B2A27.toInt()
     const val STALE_BG = 0xFFFFD66B.toInt()
     const val STALE_INK = 0xFF102E2B.toInt()
 }

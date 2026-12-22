@@ -20,14 +20,14 @@ object SchoolAlarmArtRenderer {
     private const val DEFAULT_HEIGHT_DP = 130f
 
     fun updateAll(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
-        ArtVariantRenderCore.updateAll(context, appWidgetManager, appWidgetIds, LOG_TAG) { ctx, snap, prefs, id, opts, now, zone, millis ->
-            buildViews(ctx, snap, id, opts, now, zone, millis, prefs)
+        ArtVariantRenderCore.updateAll(context, appWidgetManager, appWidgetIds, LOG_TAG) { ctx, snap, id, opts, now, zone, millis ->
+            buildViews(ctx, snap, id, opts, now, zone, millis)
         }
     }
 
     fun update(context: Context, appWidgetManager: AppWidgetManager, appWidgetId: Int) {
-        ArtVariantRenderCore.update(context, appWidgetManager, appWidgetId, LOG_TAG) { ctx, snap, prefs, id, opts, now, zone, millis ->
-            buildViews(ctx, snap, id, opts, now, zone, millis, prefs)
+        ArtVariantRenderCore.update(context, appWidgetManager, appWidgetId, LOG_TAG) { ctx, snap, id, opts, now, zone, millis ->
+            buildViews(ctx, snap, id, opts, now, zone, millis)
         }
     }
 
@@ -38,9 +38,9 @@ object SchoolAlarmArtRenderer {
         options: Bundle,
         now: LocalDateTime = LocalDateTime.now(),
         zoneId: ZoneId = ZoneId.systemDefault(),
-        nowMillis: Long = System.currentTimeMillis(),
-        prefs: PrefsManager = PrefsManager(context)
+        nowMillis: Long = System.currentTimeMillis()
     ): RemoteViews {
+        val prefs = PrefsManager(context)
         val info = WidgetScheduleEngine.alarmInfo(
             lessons = snapshot.lessons,
             now = now,

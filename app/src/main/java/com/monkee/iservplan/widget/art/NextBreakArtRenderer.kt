@@ -8,7 +8,6 @@ import android.util.TypedValue
 import android.view.View
 import android.widget.RemoteViews
 import com.monkee.iservplan.R
-import com.monkee.iservplan.data.PrefsManager
 import com.monkee.iservplan.widget.WidgetNavigation
 import com.monkee.iservplan.widget.WidgetScheduleEngine
 import com.monkee.iservplan.widget.WidgetSnapshot
@@ -25,14 +24,14 @@ object NextBreakArtRenderer {
     internal fun requestCode(appWidgetId: Int): Int = REQUEST_CODE_BASE + (appWidgetId and 0x1FFF)
 
     fun updateAll(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
-        ArtVariantRenderCore.updateAll(context, appWidgetManager, appWidgetIds, LOG_TAG) { ctx, snap, prefs, id, opts, now, zone, millis ->
-            buildViews(ctx, snap, id, opts, now, zone, millis, prefs)
+        ArtVariantRenderCore.updateAll(context, appWidgetManager, appWidgetIds, LOG_TAG) { ctx, snap, id, opts, now, zone, millis ->
+            buildViews(ctx, snap, id, opts, now, zone, millis)
         }
     }
 
     fun update(context: Context, appWidgetManager: AppWidgetManager, appWidgetId: Int) {
-        ArtVariantRenderCore.update(context, appWidgetManager, appWidgetId, LOG_TAG) { ctx, snap, prefs, id, opts, now, zone, millis ->
-            buildViews(ctx, snap, id, opts, now, zone, millis, prefs)
+        ArtVariantRenderCore.update(context, appWidgetManager, appWidgetId, LOG_TAG) { ctx, snap, id, opts, now, zone, millis ->
+            buildViews(ctx, snap, id, opts, now, zone, millis)
         }
     }
 
@@ -43,8 +42,7 @@ object NextBreakArtRenderer {
         options: Bundle,
         now: LocalDateTime = LocalDateTime.now(),
         zoneId: ZoneId = ZoneId.systemDefault(),
-        nowMillis: Long = System.currentTimeMillis(),
-        @Suppress("UNUSED_PARAMETER") prefs: PrefsManager = PrefsManager(context)
+        nowMillis: Long = System.currentTimeMillis()
     ): RemoteViews {
         val info = WidgetScheduleEngine.nextBreak(
             lessons = snapshot.lessons,

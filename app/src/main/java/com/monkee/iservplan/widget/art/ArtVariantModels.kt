@@ -1,7 +1,6 @@
 package com.monkee.iservplan.widget.art
 
 import com.monkee.iservplan.data.AbWeekCalendar
-import com.monkee.iservplan.model.WednesdayAbConfig
 import com.monkee.iservplan.widget.WidgetScheduleEngine
 import com.monkee.iservplan.widget.WidgetSnapshot
 import java.time.DayOfWeek

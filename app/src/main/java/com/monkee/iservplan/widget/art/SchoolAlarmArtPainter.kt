@@ -2,12 +2,10 @@ package com.monkee.iservplan.widget.art
 
 import android.content.Context
 import android.graphics.Canvas
-import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Shader
-import android.graphics.Typeface
 import com.monkee.iservplan.widget.WidgetScheduleEngine.AlarmPhase
 import java.util.Random
 import kotlin.math.cos
@@ -24,7 +22,6 @@ object SchoolAlarmArtStyle {
     const val FACE_EDGE = 0xFFE8B95A.toInt()
     const val BELL = 0xFFFF7A5C.toInt()
     const val HAND = 0xFF0B1233.toInt()
-    const val RIM = 0xFF2A3678.toInt()
     const val BUTTER = 0xFFFFD66B.toInt()
     const val STALE_BG = 0xFFFFD66B.toInt()
     const val STALE_INK = 0xFF1A1630.toInt()

@@ -1,20 +1,17 @@
 package com.monkee.iservplan.widget.art
 
 import android.appwidget.AppWidgetManager
-import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
-import android.graphics.Rect
 import android.graphics.RectF
 import android.os.Bundle
 import java.util.Random
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.sqrt
 
 /**
  * Shared size classes for the Art variant widgets. The thresholds match the real launcher
@@ -134,20 +131,6 @@ internal object ArtBrush {
         }
     }
 
-    fun clippedText(
-        canvas: Canvas,
-        txt: ArtText,
-        value: String,
-        x: Float,
-        visualTop: Float,
-        paint: Paint,
-        maxWidth: Float,
-        tracking: Float = 0f
-    ): Float {
-        // Safety net: painters always fit their text, but never let a glyph escape a card.
-        if (maxWidth > 0f) txt.fitSize(paint, value, maxWidth, paint.textSize, 5f, tracking)
-        return txt.drawVisualTop(canvas, value, x, visualTop, paint, tracking)
-    }
 }
 
 /**
@@ -268,11 +251,6 @@ internal fun ArtText.segmentLines(
         val lines = splitSegments(paint, segments, maxWidth, tracking)
         lastLines = lines
         if (lines.size <= targetLines) return lines
-        if (size <= floor) {
-            // Below the comfort floor only shrink if that avoids an extra line.
-            size -= 0.5f
-            continue
-        }
         size -= 0.5f
     }
     paint.textSize = 4.5f
@@ -311,12 +289,6 @@ private fun ArtText.splitSegments(
     }
     if (current.isNotEmpty()) lines.add(current)
     return lines
-}
-
-/** Total height of [lines] when drawn with the font box of [paint]. */
-internal fun ArtText.blockHeight(paint: Paint, lines: List<String>, lineFactor: Float = 1f): Float {
-    if (lines.isEmpty()) return 0f
-    return boxHeight(paint) * lines.size * lineFactor
 }
 
 private val SPLIT_DIGRAPHS = setOf("sc", "ch", "ck", "ph", "th", "pf", "qu", "sh")
@@ -400,11 +372,3 @@ internal fun ArtText.fitParagraphBlock(
     return wrapToWidth(paint, normalized, maxWidth, tracking)
 }
 
-/** Height/width helper kept here so all new painters share the same text bounds. */
-internal fun ArtText.textWidth(paint: Paint, value: String, tracking: Float = 0f): Float = width(paint, value, tracking)
-
-internal fun ArtText.glyphBox(paint: Paint, value: String): Rect {
-    val bounds = Rect()
-    paint.getTextBounds(value, 0, value.length, bounds)
-    return bounds
-}

@@ -2,12 +2,10 @@ package com.monkee.iservplan.widget.art
 
 import android.content.Context
 import android.graphics.Canvas
-import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.roundToInt
 
 /** Palette and shared colour tokens for the Bauhaus-inspired timetable blocks. */
 object TodayArtStyle {
@@ -427,39 +425,84 @@ class TodayTimetableArtPainter(
 
     // ── Micro: 2x1 strip ─────────────────────────────────────────────────
 
+    internal fun microHeaderLayout(model: TodayArtModel): MicroHeaderLayout {
+        val left = MICRO_M
+        val right = W - MICRO_M
+        val badgeText = model.headerBadge.uppercase()
+        val badgePaint = txt.paint(MICRO_BADGE_SIZE, txt.interBold, TodayArtStyle.CREAM)
+        val badgeW = txt.width(badgePaint, badgeText, 0.3f) + MICRO_BADGE_PAD_H * 2f
+        val badgeH = txt.boxHeight(badgePaint) + MICRO_BADGE_PAD_V * 2f
+        val badgeLeft = right - badgeW
+        val badgeTop = MICRO_TOP + MICRO_BADGE_OFFSET
+        val badgeBottom = badgeTop + badgeH
+        val headerX = left + MICRO_SQUARE + MICRO_HEADER_GAP
+        val headerMaxW = (badgeLeft - MICRO_BADGE_GAP - headerX).coerceAtLeast(8f)
+
+        val headerPaint = txt.paint(MICRO_HEADER_SIZE, txt.interBold, TodayArtStyle.INK)
+        val day = model.dayTitle.uppercase()
+        val weekday = model.weekdayShort.uppercase()
+        // At 110 dp the badge leaves no room for a full date line next to it. Try the
+        // complete header first, then drop the date, then keep only the day title. Every
+        // candidate is measured with the real font, so no text can run under the badge.
+        val candidates = listOf(
+            "$day · $weekday ${model.dateLabel}",
+            "$day · $weekday",
+            day
+        )
+        var chosenText = day
+        var chosenSize = MICRO_HEADER_MIN
+        for (candidate in candidates) {
+            txt.fitSize(headerPaint, candidate, headerMaxW, MICRO_HEADER_SIZE, MICRO_HEADER_MIN, tracking = MICRO_HEADER_TRACKING)
+            chosenText = candidate
+            chosenSize = headerPaint.textSize
+            if (txt.width(headerPaint, candidate, MICRO_HEADER_TRACKING) <= headerMaxW + 0.5f) break
+        }
+        headerPaint.textSize = chosenSize
+        var headerWidth = txt.width(headerPaint, chosenText, MICRO_HEADER_TRACKING)
+        while (headerWidth > headerMaxW + 0.5f && chosenSize > 4.5f) {
+            chosenSize = (chosenSize - 0.25f).coerceAtLeast(4.5f)
+            headerPaint.textSize = chosenSize
+            headerWidth = txt.width(headerPaint, chosenText, MICRO_HEADER_TRACKING)
+        }
+        val headerH = chosenSize * 0.78f
+        val contentTop = max(MICRO_TOP + headerH, badgeBottom) + 2.2f
+        return MicroHeaderLayout(
+            headerText = chosenText,
+            headerSize = chosenSize,
+            headerWidth = headerWidth,
+            headerX = headerX,
+            headerMaxWidth = headerMaxW,
+            badgeLeft = badgeLeft,
+            badgeTop = badgeTop,
+            badgeBottom = badgeBottom,
+            headerHeight = headerH,
+            contentTop = contentTop
+        )
+    }
+
     private fun paintMicro(canvas: Canvas, model: TodayArtModel) {
-        val m = 7f
-        val top = 5.5f
+        val m = MICRO_M
+        val top = MICRO_TOP
         val bottom = 6f
         val left = m
         val right = W - m
+        val header = microHeaderLayout(model)
 
         val badgeText = model.headerBadge.uppercase()
-        val badgeSize = 6.4f
-        val badgePaint = txt.paint(badgeSize, txt.interBold, TodayArtStyle.CREAM)
-        val badgePadH = 3.8f
-        val badgePadV = 1.4f
-        val badgeW = txt.width(badgePaint, badgeText, 0.3f) + badgePadH * 2f
-        val badgeH = txt.boxHeight(badgePaint) + badgePadV * 2f
-        val badgeLeft = right - badgeW
-        canvas.drawRect(RectF(badgeLeft, top - 0.8f, right, top - 0.8f + badgeH), ArtBrush.fill(badgeFill(model.headerBadge)))
-        txt.draw(canvas, badgeText, badgeLeft + badgePadH, top - 0.8f + badgePadV, badgePaint, tracking = 0.3f)
+        val badgePaint = txt.paint(MICRO_BADGE_SIZE, txt.interBold, TodayArtStyle.CREAM)
+        canvas.drawRect(RectF(header.badgeLeft, header.badgeTop, right, header.badgeBottom), ArtBrush.fill(badgeFill(model.headerBadge)))
+        txt.draw(canvas, badgeText, header.badgeLeft + MICRO_BADGE_PAD_H, header.badgeTop + MICRO_BADGE_PAD_V, badgePaint, tracking = 0.3f)
 
-        val square = 4.4f
-        val headerX = left + square + 2.4f
-        val headerMaxW = (badgeLeft - 4f - headerX).coerceAtLeast(12f)
-        val headerPaint = txt.paint(7.0f, txt.interBold, TodayArtStyle.INK)
-        val headerText = "${model.dayTitle.uppercase()} · ${model.weekdayShort.uppercase()} ${model.dateLabel}"
-        txt.fitSize(headerPaint, headerText, headerMaxW, 7.0f, 5.4f, tracking = 0.25f)
-        val headerH = headerPaint.textSize * 0.78f
-        canvas.drawRect(RectF(left, top + (headerH - square) / 2f, left + square, top + (headerH + square) / 2f), ArtBrush.fill(TodayArtStyle.BLUE))
-        txt.drawVisualTop(canvas, headerText, headerX, top, headerPaint, tracking = 0.25f)
+        val headerPaint = txt.paint(header.headerSize, txt.interBold, TodayArtStyle.INK)
+        val headerH = header.headerHeight
+        canvas.drawRect(RectF(left, top + (headerH - MICRO_SQUARE) / 2f, left + MICRO_SQUARE, top + (headerH + MICRO_SQUARE) / 2f), ArtBrush.fill(TodayArtStyle.BLUE))
+        txt.drawVisualTop(canvas, header.headerText, header.headerX, top, headerPaint, tracking = MICRO_HEADER_TRACKING)
 
         val footerText = model.staleLabel?.let { if (W < 150f) "CACHE ALT" else it }
         val hidden = if (model.items.isEmpty()) 0 else (model.items.size - 1).coerceAtLeast(0)
         val footerReserved = (footerText != null || hidden > 0)
         val footerH = 7.0f
-        val contentTop = top + headerH + 2.6f
+        val contentTop = header.contentTop
         val contentBottom = H - bottom - if (footerReserved) footerH + 1.0f else 0f
 
         val items = model.items
@@ -602,6 +645,31 @@ class TodayTimetableArtPainter(
             txt.drawVisualTop(canvas, metaText, x, topY + titleH + metaGap, metaPaint, tracking = 0.05f)
         }
     }
+    private companion object {
+        const val MICRO_M = 7f
+        const val MICRO_TOP = 5.5f
+        const val MICRO_BADGE_SIZE = 6.4f
+        const val MICRO_BADGE_PAD_H = 3.8f
+        const val MICRO_BADGE_PAD_V = 1.4f
+        const val MICRO_BADGE_OFFSET = -0.8f
+        const val MICRO_SQUARE = 4.4f
+        const val MICRO_HEADER_GAP = 2.4f
+        const val MICRO_BADGE_GAP = 4f
+        const val MICRO_HEADER_SIZE = 7.0f
+        const val MICRO_HEADER_MIN = 5.4f
+        const val MICRO_HEADER_TRACKING = 0.25f
+    }
 }
 
-internal fun Float.toIntRounded(): Int = roundToInt()
+internal data class MicroHeaderLayout(
+    val headerText: String,
+    val headerSize: Float,
+    val headerWidth: Float,
+    val headerX: Float,
+    val headerMaxWidth: Float,
+    val badgeLeft: Float,
+    val badgeTop: Float,
+    val badgeBottom: Float,
+    val headerHeight: Float,
+    val contentTop: Float
+)
