@@ -9,8 +9,16 @@ import android.content.Context
 import android.content.Intent
 import android.os.SystemClock
 import com.monkee.iservplan.alarm.SchoolAlarmScheduler
+import com.monkee.iservplan.widget.art.NextBreakArtRenderer
+import com.monkee.iservplan.widget.art.NextBreakArtWidgetProvider
 import com.monkee.iservplan.widget.art.NextLessonArtRenderer
 import com.monkee.iservplan.widget.art.NextLessonArtWidgetProvider
+import com.monkee.iservplan.widget.art.SchoolAlarmArtRenderer
+import com.monkee.iservplan.widget.art.SchoolAlarmArtWidgetProvider
+import com.monkee.iservplan.widget.art.TodayTimetableArtRenderer
+import com.monkee.iservplan.widget.art.TodayTimetableArtWidgetProvider
+import com.monkee.iservplan.widget.art.WeeklyTimetableArtRenderer
+import com.monkee.iservplan.widget.art.WeeklyTimetableArtWidgetProvider
 import java.time.LocalDateTime
 import java.time.ZoneId
 
@@ -47,12 +55,20 @@ object WidgetUpdateManager {
             }
             runCatching { WidgetRenderer.updateAll(appContext, manager, ids, kind) }
         }
-        val artIds = runCatching {
-            manager.getAppWidgetIds(ComponentName(appContext, NextLessonArtWidgetProvider::class.java))
-        }.getOrDefault(IntArray(0))
-        if (artIds.isNotEmpty()) {
+        val artUpdaters: List<Pair<Class<*>, (Context, AppWidgetManager, IntArray) -> Unit>> = listOf(
+            NextLessonArtWidgetProvider::class.java to { ctx, mgr, ids -> NextLessonArtRenderer.updateAll(ctx, mgr, ids) },
+            TodayTimetableArtWidgetProvider::class.java to { ctx, mgr, ids -> TodayTimetableArtRenderer.updateAll(ctx, mgr, ids) },
+            NextBreakArtWidgetProvider::class.java to { ctx, mgr, ids -> NextBreakArtRenderer.updateAll(ctx, mgr, ids) },
+            SchoolAlarmArtWidgetProvider::class.java to { ctx, mgr, ids -> SchoolAlarmArtRenderer.updateAll(ctx, mgr, ids) },
+            WeeklyTimetableArtWidgetProvider::class.java to { ctx, mgr, ids -> WeeklyTimetableArtRenderer.updateAll(ctx, mgr, ids) }
+        )
+        for ((providerClass, updateAll) in artUpdaters) {
+            val ids = runCatching {
+                manager.getAppWidgetIds(ComponentName(appContext, providerClass))
+            }.getOrDefault(IntArray(0))
+            if (ids.isEmpty()) continue
             hasAnyWidget = true
-            runCatching { NextLessonArtRenderer.updateAll(appContext, manager, artIds) }
+            runCatching { updateAll(appContext, manager, ids) }
         }
         if (hasAnyWidget) {
             WidgetUpdateScheduler.scheduleNext(appContext)

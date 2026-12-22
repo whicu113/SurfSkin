@@ -104,7 +104,7 @@ object ArtBitmapRenderer {
     }
 }
 
-private class ArtText(context: Context) {
+internal class ArtText(context: Context) {
     val sgBold: Typeface = Typeface.create(
         ResourcesCompat.getFont(context, R.font.space_grotesk) ?: Typeface.SANS_SERIF,
         Typeface.BOLD

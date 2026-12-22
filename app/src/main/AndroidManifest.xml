@@ -149,6 +149,55 @@
                 android:resource="@xml/widget_next_lesson_art_info" />
         </receiver>
 
+        <!-- Weitere Art-Widgets: jeweils eigener Provider und eigenes Layout, ohne Konfiguration. -->
+        <receiver
+            android:name=".widget.art.TodayTimetableArtWidgetProvider"
+            android:exported="false"
+            android:label="@string/widget_today_art_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_today_art_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.art.NextBreakArtWidgetProvider"
+            android:exported="false"
+            android:label="@string/widget_next_break_art_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_next_break_art_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.art.SchoolAlarmArtWidgetProvider"
+            android:exported="false"
+            android:label="@string/widget_school_alarm_art_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_school_alarm_art_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.art.WeeklyTimetableArtWidgetProvider"
+            android:exported="false"
+            android:label="@string/widget_weekly_art_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_weekly_art_info" />
+        </receiver>
+
         <receiver
             android:name=".widget.WidgetUpdateReceiver"
             android:exported="false">

@@ -119,4 +119,14 @@
     <string name="widget_art_save">Fertig</string>
     <string name="widget_art_saving">Speichert …</string>
     <string name="widget_art_cancel">Abbrechen</string>
+
+    <!-- Weitere Art-Widgets -->
+    <string name="widget_today_art_label">SurfSkin – Heutiger Stundenplan Art</string>
+    <string name="widget_today_art_description">Kunstvoller Stundenplan im Bauhaus-Stil mit Stundenblöcken, Fachfarben und Fortschritt – auch als 2×1</string>
+    <string name="widget_next_break_art_label">SurfSkin – Nächste Pause Art</string>
+    <string name="widget_next_break_art_description">Retro-Pausenplakat mit Sonne, großer Uhrzeit und Countdown – auch als 2×1</string>
+    <string name="widget_school_alarm_art_label">SurfSkin – Schulwecker Art</string>
+    <string name="widget_school_alarm_art_description">Nachtblaues Wecker-Widget mit analogem Zifferblatt und großer Weckzeit – auch als 2×1</string>
+    <string name="widget_weekly_art_label">SurfSkin – Wochenplan Art</string>
+    <string name="widget_weekly_art_description">Ultramariner Wochenfries mit fünf Tagestickets, Fachfarben und Änderungsmarkern – auch als 2×1</string>
 </resources>
