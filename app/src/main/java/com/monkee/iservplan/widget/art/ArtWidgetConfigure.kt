@@ -2,6 +2,7 @@ package com.monkee.iservplan.widget.art
 
 import android.app.Activity
 import android.appwidget.AppWidgetManager
+import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
@@ -26,8 +27,8 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -67,12 +68,32 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+data class ArtStyleOption(
+    val style: ArtStyle,
+    val labelRes: Int,
+    val descriptionRes: Int,
+    val previewRes: Int
+)
+
+val NEXT_LESSON_STYLE_OPTIONS = listOf(
+    ArtStyleOption(ArtStyle.COVER, R.string.widget_art_style_cover, R.string.widget_art_style_cover_desc, R.drawable.widget_art_style_cover),
+    ArtStyleOption(ArtStyle.POSTER, R.string.widget_art_style_poster, R.string.widget_art_style_poster_desc, R.drawable.widget_art_style_poster),
+    ArtStyleOption(ArtStyle.EDITORIAL, R.string.widget_art_style_editorial, R.string.widget_art_style_editorial_desc, R.drawable.widget_art_style_editorial)
+)
+
 /**
- * Per-instance configuration for "Nächste Stunde Art":
- * choose Cover, Poster or Editorial, optionally pick a photo through the Android Photo Picker.
- * The photo is resized and copied into app-private filesDir only when the user confirms.
+ * Shared configuration flow for all Art widgets: optional photo (Android Photo Picker),
+ * optional style choice for "Nächste Stunde Art". The photo is resized and copied into
+ * app-private filesDir only when the user confirms; without a photo the design still works.
  */
-class NextLessonArtWidgetConfigureActivity : ComponentActivity() {
+abstract class BaseArtWidgetConfigureActivity : ComponentActivity() {
+
+    protected abstract val configTitleRes: Int
+    protected abstract val configSubtitleRes: Int
+    protected open val styleOptions: List<ArtStyleOption> = emptyList()
+    protected open val showPosterNote: Boolean = false
+
+    protected abstract fun updateWidget(context: Context, appWidgetManager: AppWidgetManager, widgetId: Int)
 
     private var widgetId: Int = AppWidgetManager.INVALID_APPWIDGET_ID
 
@@ -92,10 +113,18 @@ class NextLessonArtWidgetConfigureActivity : ComponentActivity() {
                 ArtConfigScreen(
                     widgetId = widgetId,
                     existing = existing,
+                    titleRes = configTitleRes,
+                    subtitleRes = configSubtitleRes,
+                    styleOptions = styleOptions,
+                    showPosterNote = showPosterNote,
                     onCancel = { finish() },
                     onSaved = {
                         setResult(Activity.RESULT_OK, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId))
                         finish()
+                    },
+                    onAfterSave = { context, id ->
+                        val manager = AppWidgetManager.getInstance(context)
+                        updateWidget(context, manager, id)
                     }
                 )
             }
@@ -103,25 +132,64 @@ class NextLessonArtWidgetConfigureActivity : ComponentActivity() {
     }
 }
 
-private data class StyleOption(
-    val style: ArtStyle,
-    val labelRes: Int,
-    val descriptionRes: Int,
-    val previewRes: Int
-)
+class NextLessonArtWidgetConfigureActivity : BaseArtWidgetConfigureActivity() {
+    override val configTitleRes: Int = R.string.widget_art_config_title
+    override val configSubtitleRes: Int = R.string.widget_art_config_subtitle
+    override val styleOptions: List<ArtStyleOption> = NEXT_LESSON_STYLE_OPTIONS
+    override val showPosterNote: Boolean = true
 
-private val STYLE_OPTIONS = listOf(
-    StyleOption(ArtStyle.COVER, R.string.widget_art_style_cover, R.string.widget_art_style_cover_desc, R.drawable.widget_art_style_cover),
-    StyleOption(ArtStyle.POSTER, R.string.widget_art_style_poster, R.string.widget_art_style_poster_desc, R.drawable.widget_art_style_poster),
-    StyleOption(ArtStyle.EDITORIAL, R.string.widget_art_style_editorial, R.string.widget_art_style_editorial_desc, R.drawable.widget_art_style_editorial)
-)
+    override fun updateWidget(context: Context, appWidgetManager: AppWidgetManager, widgetId: Int) {
+        NextLessonArtRenderer.update(context, appWidgetManager, widgetId)
+    }
+}
+
+class TodayTimetableArtWidgetConfigureActivity : BaseArtWidgetConfigureActivity() {
+    override val configTitleRes: Int = R.string.widget_today_art_config_title
+    override val configSubtitleRes: Int = R.string.widget_today_art_config_subtitle
+
+    override fun updateWidget(context: Context, appWidgetManager: AppWidgetManager, widgetId: Int) {
+        TodayTimetableArtRenderer.update(context, appWidgetManager, widgetId)
+    }
+}
+
+class NextBreakArtWidgetConfigureActivity : BaseArtWidgetConfigureActivity() {
+    override val configTitleRes: Int = R.string.widget_next_break_art_config_title
+    override val configSubtitleRes: Int = R.string.widget_next_break_art_config_subtitle
+
+    override fun updateWidget(context: Context, appWidgetManager: AppWidgetManager, widgetId: Int) {
+        NextBreakArtRenderer.update(context, appWidgetManager, widgetId)
+    }
+}
+
+class SchoolAlarmArtWidgetConfigureActivity : BaseArtWidgetConfigureActivity() {
+    override val configTitleRes: Int = R.string.widget_school_alarm_art_config_title
+    override val configSubtitleRes: Int = R.string.widget_school_alarm_art_config_subtitle
+
+    override fun updateWidget(context: Context, appWidgetManager: AppWidgetManager, widgetId: Int) {
+        SchoolAlarmArtRenderer.update(context, appWidgetManager, widgetId)
+    }
+}
+
+class WeeklyTimetableArtWidgetConfigureActivity : BaseArtWidgetConfigureActivity() {
+    override val configTitleRes: Int = R.string.widget_weekly_art_config_title
+    override val configSubtitleRes: Int = R.string.widget_weekly_art_config_subtitle
+
+    override fun updateWidget(context: Context, appWidgetManager: AppWidgetManager, widgetId: Int) {
+        WeeklyTimetableArtRenderer.update(context, appWidgetManager, widgetId)
+    }
+}
 
 @Composable
 private fun ArtConfigScreen(
     widgetId: Int,
     existing: ArtWidgetConfig,
+    titleRes: Int,
+    subtitleRes: Int,
+    styleOptions: List<ArtStyleOption>,
+    showPosterNote: Boolean,
     onCancel: () -> Unit,
-    onSaved: () -> Unit
+    onSaved: () -> Unit,
+    onAfterSave: (Context, Int) -> Unit
 ) {
     val context = LocalContext.current
     var styleKey by rememberSaveable { mutableStateOf(existing.style.key) }
@@ -178,14 +246,14 @@ private fun ArtConfigScreen(
                         finalPath = null
                         palette = null
                     }
+                    val chosenStyle = if (styleOptions.isEmpty()) existing.style else ArtStyle.fromKey(styleKey)
                     val config = ArtWidgetConfig(
-                        style = ArtStyle.fromKey(styleKey),
+                        style = chosenStyle,
                         imagePath = finalPath,
                         palette = if (finalPath != null) palette else null
                     )
                     ArtConfigStore.save(context, widgetId, config)
-                    val manager = AppWidgetManager.getInstance(context)
-                    NextLessonArtRenderer.update(context, manager, widgetId)
+                    onAfterSave(context, widgetId)
                     WidgetUpdateScheduler.scheduleNext(context)
                 }
             }
@@ -207,7 +275,7 @@ private fun ArtConfigScreen(
                 .padding(horizontal = 20.dp, vertical = 14.dp)
         ) {
             Text(
-                text = stringResource(R.string.widget_art_config_title),
+                text = stringResource(titleRes),
                 fontFamily = FontFamily(Font(R.font.space_grotesk, FontWeight.Bold)),
                 fontWeight = FontWeight.Bold,
                 fontSize = 26.sp,
@@ -215,68 +283,70 @@ private fun ArtConfigScreen(
             )
             Spacer(Modifier.height(4.dp))
             Text(
-                text = stringResource(R.string.widget_art_config_subtitle),
+                text = stringResource(subtitleRes),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
-            Spacer(Modifier.height(18.dp))
-            Text(
-                text = stringResource(R.string.widget_art_style_heading),
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onBackground
-            )
-            Spacer(Modifier.height(8.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                for (option in STYLE_OPTIONS) {
-                    val selected = option.style == style
-                    val shape = RoundedCornerShape(12.dp)
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(shape)
-                            .border(
-                                width = if (selected) 2.dp else 1.dp,
-                                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
-                                shape = shape
-                            )
-                            .background(MaterialTheme.colorScheme.surface)
-                            .clickable(enabled = !saving) { styleKey = option.style.key }
-                            .padding(6.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Image(
-                            painter = painterResource(option.previewRes),
-                            contentDescription = stringResource(option.labelRes),
-                            contentScale = ContentScale.Crop,
+            if (styleOptions.isNotEmpty()) {
+                Spacer(Modifier.height(18.dp))
+                Text(
+                    text = stringResource(R.string.widget_art_style_heading),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onBackground
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    for (option in styleOptions) {
+                        val selected = option.style == style
+                        val shape = RoundedCornerShape(12.dp)
+                        Column(
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .aspectRatio(1.5f)
-                                .clip(RoundedCornerShape(8.dp))
-                        )
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            text = stringResource(option.labelRes),
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                                .weight(1f)
+                                .clip(shape)
+                                .border(
+                                    width = if (selected) 2.dp else 1.dp,
+                                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                                    shape = shape
+                                )
+                                .background(MaterialTheme.colorScheme.surface)
+                                .clickable(enabled = !saving) { styleKey = option.style.key }
+                                .padding(6.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Image(
+                                painter = painterResource(option.previewRes),
+                                contentDescription = stringResource(option.labelRes),
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .aspectRatio(1.5f)
+                                    .clip(RoundedCornerShape(8.dp))
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                text = stringResource(option.labelRes),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
+                Spacer(Modifier.height(8.dp))
+                val selectedOption = styleOptions.first { it.style == style }
+                Text(
+                    text = stringResource(selectedOption.descriptionRes),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
-            Spacer(Modifier.height(8.dp))
-            val selectedOption = STYLE_OPTIONS.first { it.style == style }
-            Text(
-                text = stringResource(selectedOption.descriptionRes),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
 
             Spacer(Modifier.height(20.dp))
             Text(
@@ -291,7 +361,7 @@ private fun ArtConfigScreen(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            if (style == ArtStyle.POSTER) {
+            if (showPosterNote && style == ArtStyle.POSTER) {
                 Spacer(Modifier.height(3.dp))
                 Text(
                     text = stringResource(R.string.widget_art_photo_poster_note),
@@ -376,4 +446,3 @@ private fun ArtConfigScreen(
         }
     }
 }
-

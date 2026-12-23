@@ -1,6 +1,7 @@
 package com.monkee.iservplan.widget.art
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
@@ -17,6 +18,8 @@ object TodayArtStyle {
     const val RED = 0xFFFF4D2E.toInt()
     const val YELLOW = 0xFFFFC93C.toInt()
     const val FREE_BLOCK = 0xFFB9BFC9.toInt()
+    /** Slightly muted cream for the 2x1 strip so it does not glare on a dark home screen. */
+    const val CREAM_SOFT = 0xFFF1EAD8.toInt()
     const val CANCELLED = 0xFFFF4D2E.toInt()
     const val MUTED = 0xFF5E6470.toInt()
 }
@@ -35,12 +38,23 @@ class TodayTimetableArtPainter(
 ) {
     private val txt = ArtText(context)
 
-    fun paint(canvas: Canvas, model: TodayArtModel) {
+    fun paint(canvas: Canvas, model: TodayArtModel, photo: Bitmap? = null) {
         ArtBrush.clipRounded(canvas, W, H) {
-            canvas.drawColor(TodayArtStyle.BG)
+            if (photo != null) {
+                ArtPhotoLayer.drawCover(canvas, photo, 0f, 0f, W, H)
+                ArtPhotoLayer.drawVerticalScrim(
+                    canvas, W, H,
+                    topColor = TodayArtStyle.PAPER,
+                    bottomColor = TodayArtStyle.CREAM_SOFT,
+                    topAlpha = 214,
+                    bottomAlpha = 236
+                )
+            } else {
+                canvas.drawColor(TodayArtStyle.BG)
+            }
             ArtBrush.grain(canvas, W, H, 0x70A1B2L, light = false, count = if (tier == ArtCanvasTier.LARGE) 260 else 170)
             if (tier == ArtCanvasTier.MICRO) {
-                paintMicro(canvas, model)
+                paintMicro(canvas, model, photo != null)
             } else {
                 paintCard(canvas, model)
             }
@@ -425,251 +439,125 @@ class TodayTimetableArtPainter(
 
     // ── Micro: 2x1 strip ─────────────────────────────────────────────────
 
-    internal fun microHeaderLayout(model: TodayArtModel): MicroHeaderLayout {
-        val left = MICRO_M
-        val right = W - MICRO_M
-        val badgeText = model.headerBadge.uppercase()
-        val badgePaint = txt.paint(MICRO_BADGE_SIZE, txt.interBold, TodayArtStyle.CREAM)
-        val badgeW = txt.width(badgePaint, badgeText, 0.3f) + MICRO_BADGE_PAD_H * 2f
-        val badgeH = txt.boxHeight(badgePaint) + MICRO_BADGE_PAD_V * 2f
-        val badgeLeft = right - badgeW
-        val badgeTop = MICRO_TOP + MICRO_BADGE_OFFSET
-        val badgeBottom = badgeTop + badgeH
-        val headerX = left + MICRO_SQUARE + MICRO_HEADER_GAP
-        val headerMaxW = (badgeLeft - MICRO_BADGE_GAP - headerX).coerceAtLeast(8f)
-
-        val headerPaint = txt.paint(MICRO_HEADER_SIZE, txt.interBold, TodayArtStyle.INK)
-        val day = model.dayTitle.uppercase()
-        val weekday = model.weekdayShort.uppercase()
-        // At 110 dp the badge leaves no room for a full date line next to it. Try the
-        // complete header first, then drop the date, then keep only the day title. Every
-        // candidate is measured with the real font, so no text can run under the badge.
-        val candidates = listOf(
-            "$day · $weekday ${model.dateLabel}",
-            "$day · $weekday",
-            day
-        )
-        var chosenText = day
-        var chosenSize = MICRO_HEADER_MIN
-        for (candidate in candidates) {
-            txt.fitSize(headerPaint, candidate, headerMaxW, MICRO_HEADER_SIZE, MICRO_HEADER_MIN, tracking = MICRO_HEADER_TRACKING)
-            chosenText = candidate
-            chosenSize = headerPaint.textSize
-            if (txt.width(headerPaint, candidate, MICRO_HEADER_TRACKING) <= headerMaxW + 0.5f) break
-        }
-        headerPaint.textSize = chosenSize
-        var headerWidth = txt.width(headerPaint, chosenText, MICRO_HEADER_TRACKING)
-        while (headerWidth > headerMaxW + 0.5f && chosenSize > 4.5f) {
-            chosenSize = (chosenSize - 0.25f).coerceAtLeast(4.5f)
-            headerPaint.textSize = chosenSize
-            headerWidth = txt.width(headerPaint, chosenText, MICRO_HEADER_TRACKING)
-        }
-        val headerH = chosenSize * 0.78f
-        val contentTop = max(MICRO_TOP + headerH, badgeBottom) + 2.2f
-        return MicroHeaderLayout(
-            headerText = chosenText,
-            headerSize = chosenSize,
-            headerWidth = headerWidth,
-            headerX = headerX,
-            headerMaxWidth = headerMaxW,
-            badgeLeft = badgeLeft,
-            badgeTop = badgeTop,
-            badgeBottom = badgeBottom,
-            headerHeight = headerH,
-            contentTop = contentTop
-        )
-    }
-
-    private fun paintMicro(canvas: Canvas, model: TodayArtModel) {
-        val m = MICRO_M
-        val top = MICRO_TOP
+    /**
+     * 2x1 shows exactly one large statement (the running lesson, else the next one) and
+     * at most one short label ("danach: …" / "ab …"). The old header, badge and "+N"
+     * counter are gone: leave them out instead of shrinking them.
+     */
+    private fun paintMicro(canvas: Canvas, model: TodayArtModel, hasPhoto: Boolean) {
+        val m = 7f
+        val top = 6f
         val bottom = 6f
         val left = m
         val right = W - m
-        val header = microHeaderLayout(model)
-
-        val badgeText = model.headerBadge.uppercase()
-        val badgePaint = txt.paint(MICRO_BADGE_SIZE, txt.interBold, TodayArtStyle.CREAM)
-        canvas.drawRect(RectF(header.badgeLeft, header.badgeTop, right, header.badgeBottom), ArtBrush.fill(badgeFill(model.headerBadge)))
-        txt.draw(canvas, badgeText, header.badgeLeft + MICRO_BADGE_PAD_H, header.badgeTop + MICRO_BADGE_PAD_V, badgePaint, tracking = 0.3f)
-
-        val headerPaint = txt.paint(header.headerSize, txt.interBold, TodayArtStyle.INK)
-        val headerH = header.headerHeight
-        canvas.drawRect(RectF(left, top + (headerH - MICRO_SQUARE) / 2f, left + MICRO_SQUARE, top + (headerH + MICRO_SQUARE) / 2f), ArtBrush.fill(TodayArtStyle.BLUE))
-        txt.drawVisualTop(canvas, header.headerText, header.headerX, top, headerPaint, tracking = MICRO_HEADER_TRACKING)
-
-        val footerText = model.staleLabel?.let { if (W < 150f) "CACHE ALT" else it }
-        val hidden = if (model.items.isEmpty()) 0 else (model.items.size - 1).coerceAtLeast(0)
-        val footerReserved = (footerText != null || hidden > 0)
-        val footerH = 7.0f
-        val contentTop = header.contentTop
-        val contentBottom = H - bottom - if (footerReserved) footerH + 1.0f else 0f
-
-        val items = model.items
-        if (items.isEmpty()) {
-            val emptyH = (contentBottom - contentTop).coerceAtLeast(8f)
-            val title = model.emptyTitle.ifBlank { model.dayTitle }
-            val titlePaint = txt.paint(11.5f, txt.sgBold, TodayArtStyle.INK)
-            val titleLines = txt.paragraphLines(titlePaint, title, right - left, 1, 11.5f, 7.4f)
-            val titleSize = titlePaint.textSize
-            val titleH = titleSize * 0.78f
-            val subPaint = txt.paint(6.8f, txt.inter, ArtBrush.alpha(TodayArtStyle.INK, 185))
-            val subText = model.emptySubtitle
-            val maxSubLines = if (emptyH >= titleH + 11f) 2 else 1
-            val subLines = if (subText.isNotBlank()) txt.paragraphLines(subPaint, subText, right - left, maxSubLines, 6.8f, 5.4f) else emptyList()
-            val subAdvance = subPaint.textSize * 1.2f
-            val subH = if (subLines.isEmpty()) 0f else (subLines.size - 1) * subAdvance + subPaint.textSize * 0.8f
-            val gap = if (subLines.isEmpty()) 0f else 1.4f
-            var y = contentTop + ((emptyH - (titleH + gap + subH)) / 2f).coerceAtLeast(0f)
-            for (line in titleLines) {
-                txt.drawVisualTop(canvas, line, left, y, titlePaint, tracking = -0.05f)
-                y += titleSize * 1.02f
-            }
-            if (subLines.isNotEmpty()) {
-                y = contentTop + ((emptyH - (titleH + gap + subH)) / 2f).coerceAtLeast(0f) + titleH + gap
-                for (line in subLines) {
-                    txt.drawVisualTop(canvas, line, left, y, subPaint, tracking = 0.05f)
-                    y += subAdvance
-                }
-            }
-        } else {
-            val rect = RectF(left, contentTop, right, contentBottom)
-            if (rect.height() >= 10f) drawMicroFocus(canvas, items.first(), rect)
+        val focus = TodayArtModelFactory.microFocus(model)
+        if (focus == null) {
+            paintMicroEmpty(canvas, model, left, top, right, bottom)
+            return
         }
-
-        if (footerText != null || hidden > 0) {
-            val tagTop = H - bottom - 7.2f
-            val fy = H - bottom - 6.4f
-            val morePaint = txt.paint(6.5f, txt.interBold, TodayArtStyle.CREAM)
-            val moreText = "+$hidden"
-            val tagW = if (hidden > 0) txt.width(morePaint, moreText, 0.2f) + 7f else 0f
-            footerText?.let {
-                val stalePaint = txt.paint(6.3f, txt.interBold, TodayArtStyle.RED)
-                val staleMaxW = ((W - 2f * m) - (if (hidden > 0) tagW + 4f else 0f)).coerceAtLeast(20f)
-                txt.fitSize(stalePaint, it.uppercase(), staleMaxW, 6.3f, 5.2f, tracking = 0.35f)
-                txt.drawVisualTop(canvas, it.uppercase(), left, fy, stalePaint, tracking = 0.35f)
-            }
-            if (hidden > 0) {
-                val tagLeft = right - tagW
-                canvas.drawRect(RectF(tagLeft, tagTop, right, tagTop + 7.2f), ArtBrush.fill(TodayArtStyle.BLUE))
-                val glyphH = txt.glyphHeight(morePaint, moreText)
-                txt.drawVisualTop(
-                    canvas,
-                    moreText,
-                    tagLeft + 3.5f,
-                    tagTop + (7.2f - glyphH) / 2f,
-                    morePaint,
-                    tracking = 0.2f
-                )
-            }
-        }
-    }
-
-    private fun drawMicroFocus(canvas: Canvas, item: TodayArtItem, rect: RectF) {
+        val item = focus.item
         val current = item.isCurrent
-        val primary = if (current) TodayArtStyle.CREAM else TodayArtStyle.INK
-        val secondary = if (current) ArtBrush.alpha(TodayArtStyle.CREAM, 204) else ArtBrush.alpha(TodayArtStyle.INK, 170)
-        val borderColor = if (item.isCancelled) TodayArtStyle.RED else TodayArtStyle.INK
+        val slabW = 6f
         if (current) {
-            canvas.drawRect(rect, ArtBrush.fill(TodayArtStyle.INK))
-        } else {
-            canvas.drawRect(rect, ArtBrush.fill(TodayArtStyle.PAPER))
-            drawHatchIfFree(canvas, item, rect)
-            canvas.drawRect(rect, ArtBrush.stroke(borderColor, 1.1f))
+            canvas.drawRect(
+                RectF(0f, 0f, W, H),
+                ArtBrush.fill(if (hasPhoto) ArtBrush.alpha(TodayArtStyle.INK, 204) else TodayArtStyle.INK)
+            )
+        } else if (!hasPhoto) {
+            canvas.drawRect(RectF(0f, 0f, W, H), ArtBrush.fill(TodayArtStyle.CREAM_SOFT))
         }
-        val slabW = 4.8f
-        val slab = RectF(rect.left, rect.top, rect.left + slabW, rect.bottom)
+        val slab = RectF(0f, 0f, slabW, H)
         canvas.drawRect(slab, ArtBrush.fill(item.subjectColor))
         if (!current) {
-            drawDiagonalLines(canvas, slab, ArtBrush.alpha(TodayArtStyle.PAPER, 95), 2.6f)
-            canvas.drawRect(rect, ArtBrush.stroke(borderColor, 1.1f))
+            drawDiagonalLines(canvas, slab, ArtBrush.alpha(TodayArtStyle.CREAM_SOFT, 85), 2.6f)
         }
-
-        val padH = 5f
-        val padV = 3.0f
-        val x = rect.left + slabW + padH
-        val w = (rect.right - padH - x).coerceAtLeast(10f)
-        val availH = (rect.height() - 2f * padV).coerceAtLeast(4f)
-
-        val timeText = listOf(item.startTime, item.endTime).filter { it.isNotBlank() }.joinToString(" – ")
-        val metaText = if (item.subtitle.isNotBlank() && timeText.isNotBlank()) "$timeText · ${item.subtitle}" else timeText.ifBlank { item.subtitle }
-
-        val metaSize = 6.9f
-        val metaPaint = txt.paint(metaSize, txt.inter, secondary)
-        val metaFitsWidth = metaText.isNotBlank() && run {
-            txt.fitSize(metaPaint, metaText, w, metaSize, 5.4f, tracking = 0.05f)
-            txt.width(metaPaint, metaText, 0.05f) <= w + 0.5f
+        if (item.isCancelled) {
+            canvas.drawRect(RectF(0f, 0f, W, 2.2f), ArtBrush.fill(TodayArtStyle.RED))
         }
-        val metaH = if (metaFitsWidth) txt.glyphHeight(metaPaint, metaText) else 0f
-        val metaGap = 1.5f
+        val x = slabW + 8f
+        val contentW = (W - m - x).coerceAtLeast(20f)
+        val primary = if (current) TodayArtStyle.CREAM else TodayArtStyle.INK
+        val secondary = if (current) ArtBrush.alpha(TodayArtStyle.CREAM, 190) else ArtBrush.alpha(TodayArtStyle.MUTED, 235)
+        val label = focus.label?.takeIf { it.isNotBlank() }
+        val labelPaint = txt.paint(7.2f, txt.interBold, if (item.isCancelled && !current) TodayArtStyle.RED else secondary)
+        val labelFits = if (label != null) {
+            txt.fitSize(labelPaint, label, contentW, 7.2f, 6.2f, tracking = 0.05f)
+            txt.width(labelPaint, label, 0.05f) <= contentW + 0.5f && labelPaint.textSize >= 6.2f
+        } else false
+        val labelH = if (labelFits) labelPaint.textSize * 0.82f else 0f
+        val gap = if (labelFits) 2.2f else 0f
+        val availH = (H - top - bottom).coerceAtLeast(10f)
+        val heroBudget = (availH - (if (labelFits) labelH + gap else 0f)).coerceAtLeast(9f)
 
-        // Prefer one complete title line (with the detail line) and only wrap long names to
-        // two lines. Glyph heights are used so descenders never bleed into the detail line.
-        val maxTitle = (availH * 0.58f).coerceIn(10.5f, 15.5f)
-        val titlePaint = txt.paint(maxTitle, txt.sgBold, primary)
-        val minComfort = max(8.2f, maxTitle * 0.62f)
-        txt.fitSize(titlePaint, item.subject, w, maxTitle, minComfort, tracking = -0.05f)
-        val oneLineFits = txt.width(titlePaint, item.subject, -0.05f) <= w + 0.5f
-        var titleLines: List<String>
-        var titleSize: Float
-        if (oneLineFits) {
-            titleLines = listOf(item.subject)
-            titleSize = titlePaint.textSize
+        val maxHero = 20f
+        val heroPaint = txt.paint(maxHero, txt.sgBold, primary)
+        val subject = item.subject
+        // One statement: a single line at a comfortable size when possible, else two lines
+        // of the same size (compound split with a hyphen) as one visual unit.
+        txt.fitSize(heroPaint, subject, contentW, maxHero, 6.0f, tracking = -0.08f)
+        var lines: List<String>
+        if (txt.width(heroPaint, subject, -0.08f) <= contentW + 0.5f && heroPaint.textSize >= 11.0f) {
+            lines = listOf(subject)
         } else {
-            val reserveMeta = metaFitsWidth && availH >= 22f
-            val titleBudget = (if (reserveMeta) availH - metaH - metaGap else availH).coerceAtLeast(8f)
-            titlePaint.textSize = min(maxTitle, titleBudget / 1.72f).coerceAtLeast(6.6f)
-            titleLines = txt.fitParagraphBlock(
-                titlePaint, item.subject, w, titleBudget, 2, titlePaint.textSize, 6.2f, tracking = -0.05f
-            )
-            titleSize = titlePaint.textSize
+            val parts = ArtTypography.hyphenSplit(subject)
+            val twoLine = if (parts.size == 2) {
+                val splitPaint = txt.paint(maxHero, txt.sgBold, primary)
+                val size = min(
+                    txt.fitSize(splitPaint, parts[0], contentW, maxHero, 8.0f, tracking = -0.08f),
+                    txt.fitSize(splitPaint, parts[1], contentW, maxHero, 8.0f, tracking = -0.08f)
+                )
+                val twoH = size * 0.98f + size * 0.80f
+                if (size >= 8.0f && twoH <= heroBudget + 0.5f) parts to size else null
+            } else null
+            if (twoLine != null) {
+                heroPaint.textSize = twoLine.second
+                lines = twoLine.first
+            } else {
+                heroPaint.textSize = maxHero
+                lines = txt.fitParagraphBlock(heroPaint, subject, contentW, heroBudget, 2, maxHero, 7.6f, tracking = -0.08f)
+            }
         }
-        var titleAdvance = titleSize * 1.02f
-        var titleH = txt.glyphBlockHeight(titlePaint, titleLines, titleAdvance)
-        if (titleH > availH) {
-            val factor = (availH / titleH).coerceAtLeast(0.55f)
-            titleSize *= factor
-            titlePaint.textSize = titleSize
-            titleAdvance = titleSize * 1.02f
-            titleH = txt.glyphBlockHeight(titlePaint, titleLines, titleAdvance)
+        val heroSize = heroPaint.textSize
+        val heroAdvance = heroSize * 0.98f
+        val heroH = if (lines.isEmpty()) 0f else (lines.size - 1) * heroAdvance + heroSize * 0.80f
+        val totalH = heroH + (if (labelFits) gap + labelH else 0f)
+        val startY = top + ((H - top - bottom - totalH) / 2f).coerceAtLeast(0f)
+        var y = startY
+        for (line in lines) {
+            txt.drawVisualTop(canvas, line, x, y, heroPaint, tracking = -0.08f)
+            y += heroAdvance
         }
-        val showMeta = metaFitsWidth && titleH + metaGap + metaH <= availH + 0.2f
-        val totalH = titleH + (if (showMeta) metaGap + metaH else 0f)
-        val topY = rect.top + ((rect.height() - totalH) / 2f).coerceAtLeast(0f)
-        var y = topY
-        for (line in titleLines) {
-            txt.drawVisualTop(canvas, line, x, y, titlePaint, tracking = -0.05f)
-            y += titleAdvance
-        }
-        if (showMeta) {
-            txt.drawVisualTop(canvas, metaText, x, topY + titleH + metaGap, metaPaint, tracking = 0.05f)
+        if (labelFits && label != null) {
+            txt.drawVisualTop(canvas, label, x, startY + heroH + gap, labelPaint, tracking = 0.05f)
         }
     }
-    private companion object {
-        const val MICRO_M = 7f
-        const val MICRO_TOP = 5.5f
-        const val MICRO_BADGE_SIZE = 6.4f
-        const val MICRO_BADGE_PAD_H = 3.8f
-        const val MICRO_BADGE_PAD_V = 1.4f
-        const val MICRO_BADGE_OFFSET = -0.8f
-        const val MICRO_SQUARE = 4.4f
-        const val MICRO_HEADER_GAP = 2.4f
-        const val MICRO_BADGE_GAP = 4f
-        const val MICRO_HEADER_SIZE = 7.0f
-        const val MICRO_HEADER_MIN = 5.4f
-        const val MICRO_HEADER_TRACKING = 0.25f
+
+    private fun paintMicroEmpty(canvas: Canvas, model: TodayArtModel, left: Float, top: Float, right: Float, bottom: Float) {
+        val contentW = (right - left).coerceAtLeast(20f)
+        val hero = TodayArtModelFactory.microEmptyTitle(model)
+        val heroPaint = txt.paint(15f, txt.sgBold, TodayArtStyle.INK)
+        val lines = txt.paragraphLines(heroPaint, hero, contentW, 2, 15f, 9.5f, tracking = -0.05f)
+        val heroSize = heroPaint.textSize
+        val heroAdvance = heroSize * 1.0f
+        val heroH = if (lines.isEmpty()) 0f else (lines.size - 1) * heroAdvance + heroSize * 0.78f
+        val labelText = model.emptySubtitle.trim().trimEnd('.')
+        val labelPaint = txt.paint(7.0f, txt.inter, ArtBrush.alpha(TodayArtStyle.INK, 175))
+        val labelLines = if (labelText.isNotBlank()) {
+            txt.paragraphLines(labelPaint, labelText, contentW, 1, 7.0f, 6.2f)
+        } else emptyList()
+        val labelFits = labelLines.size == 1 && labelPaint.textSize >= 6.2f &&
+            txt.width(labelPaint, labelLines[0], 0.02f) <= contentW + 0.5f
+        val labelH = if (labelFits) labelPaint.textSize * 0.80f else 0f
+        val gap = if (labelFits) 2.4f else 0f
+        val totalH = heroH + gap + labelH
+        val startY = top + ((H - top - bottom - totalH) / 2f).coerceAtLeast(0f)
+        var y = startY
+        for (line in lines) {
+            txt.drawVisualTop(canvas, line, left, y, heroPaint, tracking = -0.05f)
+            y += heroAdvance
+        }
+        if (labelFits) {
+            txt.drawVisualTop(canvas, labelLines[0], left, startY + heroH + gap, labelPaint, tracking = 0.02f)
+        }
     }
 }
-
-internal data class MicroHeaderLayout(
-    val headerText: String,
-    val headerSize: Float,
-    val headerWidth: Float,
-    val headerX: Float,
-    val headerMaxWidth: Float,
-    val badgeLeft: Float,
-    val badgeTop: Float,
-    val badgeBottom: Float,
-    val headerHeight: Float,
-    val contentTop: Float
-)

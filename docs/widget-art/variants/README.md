@@ -1,6 +1,6 @@
 # Weitere Art-Widgets – Bilder und Prüfstände
 
-Vier zusätzliche Art-Widgets neben **Nächste Stunde Art**. Jedes hat eine eigene, feste Bildsprache und bleibt bewusst kleiner als die bisherigen 3×2-Karten: Alle vier sind ab **110×60 dp** nutzbar und frei in der Größe veränderbar (Mindestgröße 110×60 dp).
+Vier zusätzliche Art-Widgets neben **Nächste Stunde Art**. Jedes hat eine eigene, feste Bildsprache und bleibt bewusst kleiner als die bisherigen 3×2-Karten: Heute/Pause/Woche sind ab **110×60 dp** nutzbar, **Schulwecker Art** lässt sich bis **40×40 dp (1×1)** verkleinern. Alle vier sind frei in der Größe veränderbar und haben eine eigene Konfiguration für ein optionales Foto (ohne Foto funktioniert das Design unverändert).
 
 | Widget | Picker-Name | Bildsprache | Zielzellen (API 31+) | Vorschau |
 | --- | --- | --- | --- | --- |
@@ -19,18 +19,18 @@ Die Vorschauen sind echte Robolectric-NATIVE-Renderings derselben Painter, die a
 
 ## Gestaltung
 
-- **Heutiger Stundenplan – Stundenblöcke:** kühles Papier, harte schwarze Regeln, Fachfarben-Balken, Status-Chips, großer Fokusblock bei 2×1 mit blauem „+N“-Tag. Lange Fächer wie `Gemeinschaftskunde` werden einzeilig verkleinert oder sauber getrennt, nie abgeschnitten.
-- **Nächste Pause – Pausen-Sonne:** tiefes Teal, gestreifte aufgehende Sonne unten rechts, Instrument Serif Italic, Butter-Countdown. Der Countdown ist ein natives `Chronometer` unten links mit gemaltem `IN`/`NOCH`-Label (Format `%s`).
-- **Schulwecker – Nachtuhr:** Indigo-Nachthimmel mit Sternen, große analoge Alarmuhr mit Zeigern auf der echten Weckzeit, Glocke und Beine; bei „AUS“ ein Mond. Breite Karten zeigen die Uhr links, schmale oben zentriert. `NÄCHSTER SCHULTAG` bzw. `MORGEN` ersetzt das irreführende Engine-Label an Wochenenden und Ferien.
-- **Wochenplan – Wochenfries:** Ultramarin-Raster, fünf cremefarbene Tages-Tickets, Lime für heute, Koralle für Änderung/Entfall, Schraffur für frei/Ferien. 4×3 zeigt Spalten mit vollständigem Fach, kleinere Größen Listenzeilen; 2×2 ein 5-Spalten-Zählerraster, 2×1 ein Wochenstreifen.
+- **Heutiger Stundenplan – Stundenblöcke:** kühles Papier, harte schwarze Regeln, Fachfarben-Balken, Status-Chips. 2×1 zeigt genau EINE große Aussage (laufende Stunde, sonst nächste) und höchstens ein kurzes Label („danach: …“ / „ab …“) auf gedämpftem Creme – kein Header, kein Badge, kein „+N“. Eigenes Foto unter Papier-Schleier.
+- **Nächste Pause – Pausen-Sonne:** tiefes Teal, gestreifte aufgehende Sonne unten rechts, Instrument Serif Italic. Nur EINE große Zahl: der native Countdown unten links (Label `IN`/`NOCH`, Format `%s`) bzw. ohne Countdown die nächste Pausenzeit; Dauer klein daneben (`DAUER 125 MIN.`), dazu `BIS`/`BEGINN` als kleines Label. Eigenes Foto unter Teal-Schleier.
+- **Schulwecker – Nachtuhr:** Indigo-Nachthimmel mit Sternen, analoge Alarmuhr mit Zeigern auf der echten Weckzeit. An = farbig (auch in Ferien ohne Wecken), Aus = komplett grau mit Mond, eingeschaltet aber blockiert = grau mit kleinem gelbem Warnzeichen, nie farbig. 1×1 zeigt nur die Uhr (kein Text, keine Zeit; `contentDescription` „Schulwecker an/aus/Problem“), 2×1 ohne Zifferblatt nur große Weckzeit bzw. `AUS`/`FREI` plus ein kurzes Label. Eigenes Foto: an farbig, aus/Problem inklusive Foto graustufig.
+- **Wochenplan – Wochenfries:** Ultramarin-Raster, fünf cremefarbene Tages-Tickets, Lime für heute, Koralle für Änderung/Entfall, Schraffur für frei/Ferien. 4×3 füllt die Ticket-Leerflächen mit einem Farbblock pro Fach des Tages (Entfall hellkorall und durchgestrichen, Änderung als Punkt), kleinere Größen Listenzeilen; 2×1 zeigt nur den heutigen Tag (Start–Ende, Änderungen). Eigenes Foto unter Royal-Blau-Schleier.
 
 ## Technische Hinweise
 
-- Keine Konfigurations-Activity, keine Fotos, keine neuen Abhängigkeiten oder Schriften (Space Grotesk, Inter, Instrument Serif/Italic sind bereits eingebunden).
-- Gemeinsame Datenlogik bleibt `WidgetScheduleEngine` (unverändert); die vier Varianten nutzen eigene Provider, Modelle, Painter und Renderer.
+- Eigene Configure-Activities je Widget (`BaseArtWidgetConfigureActivity` + gemeinsamer `ArtConfigScreen`, Android Photo Picker); `onDeleted` räumt die Konfiguration auf. Keine neuen Abhängigkeiten oder Schriften.
+- Gemeinsame Datenlogik bleibt `WidgetScheduleEngine` (Datenmodell der klassischen Widgets unverändert; der Wochenplan liefert zusätzlich Fachlisten für die 4×3-Blöcke); die vier Varianten nutzen eigene Provider, Modelle, Painter und Renderer.
 - Canvas-Bitmaps bleiben unter ~300.000 px und 1024 px Kantenlänge; jede Bitmap hat eine vollständige `contentDescription`; Tap-Ziele sind explizite, immutable `PendingIntent`s.
 - Request-Codes: Heute `21100 + (id & 0x1FFF)`, Pause `21200 + …`, Woche `21300 + …`, Schulwecker nutzt das bestehende Alarm-Einstellungs-Intent. „Nächste Stunde Art“ bleibt unverändert.
-- Tests: `ArtVariantModelTest` (7) und `ArtVariantRobolectricTest` (11) decken Modelle, alle Größen und Zustände, Bitmap-Limits, `Chronometer`, Beschreibungen, Metadaten, API 26, Provider-Lifecycle, Trennlogik und die Text-/Badge-Grenzen des 110×60-Headers im Heute-Widget ab.
+- Tests: `ArtVariantModelTest`, `ArtVariantRobolectricTest`, `AlarmSettingsFocusTest` und `ArtQaGalleryTest` decken Modelle, alle Größen und Zustände, 1×1-Wecker (Farbe/Grau/Problem, Ferien, `contentDescription`), 2×1-Aussagen, Fotos inkl. grauem Wecker-1×1, Wochen-Farbblöcke, Poster-Typografie, Bitmap-Limits, `Chronometer`, Metadaten/Configure-Activities, API 26, Provider-Lifecycle inkl. Konfigurations-Cleanup, Trennlogik sowie die Fokus-Berechnung für die Wecker-Einstellungen ab.
 
 ## Prüfstatus
 

@@ -2,14 +2,24 @@ package com.monkee.iservplan.widget.art
 
 import android.appwidget.AppWidgetManager
 import android.content.Context
+import android.graphics.Bitmap
 import android.os.Bundle
 import android.util.Log
 import android.widget.RemoteViews
 import com.monkee.iservplan.widget.WidgetDataRepository
 import com.monkee.iservplan.widget.WidgetDemoMode
 import com.monkee.iservplan.widget.WidgetSnapshot
+import java.io.File
 import java.time.LocalDateTime
 import java.time.ZoneId
+
+/** Loads the optional per-instance photo for an Art variant; null when none is configured. */
+internal fun ArtWidgetConfig.loadPhotoBitmap(): Bitmap? =
+    imagePath?.takeIf { File(it).isFile }?.let { ArtPhotoStore.loadPreviewFromFile(it, maxDimension = 1024) }
+
+/** Appends the photo note to a widget description only when a photo is really painted. */
+internal fun artDescription(base: String, hasPhoto: Boolean): String =
+    base + if (hasPhoto) ", mit eigenem Foto" else ""
 
 internal typealias ArtVariantBuilder = (
     Context, WidgetSnapshot, Int, Bundle, LocalDateTime, ZoneId, Long

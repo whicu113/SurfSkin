@@ -2,6 +2,7 @@ package com.monkee.iservplan.widget.art
 
 import android.appwidget.AppWidgetManager
 import android.content.Context
+import android.graphics.Bitmap
 import android.os.Bundle
 import android.widget.RemoteViews
 import com.monkee.iservplan.R
@@ -39,7 +40,8 @@ object WeeklyTimetableArtRenderer {
         options: Bundle,
         now: LocalDateTime = LocalDateTime.now(),
         zoneId: ZoneId = ZoneId.systemDefault(),
-        nowMillis: Long = System.currentTimeMillis()
+        nowMillis: Long = System.currentTimeMillis(),
+        config: ArtWidgetConfig = ArtConfigStore.load(context, appWidgetId)
     ): RemoteViews {
         val today = now.toLocalDate()
         val data = WidgetScheduleEngine.weeklyTimetable(
@@ -52,14 +54,21 @@ object WeeklyTimetableArtRenderer {
         )
         val model = WeekArtModelFactory.build(data, snapshot, today, nowMillis)
         val viewport = artViewport(options, DEFAULT_WIDTH_DP, DEFAULT_HEIGHT_DP)
-        val bitmap = ArtBitmapSurface.render(
-            viewport.widthDp, viewport.heightDp, context.resources.displayMetrics.density
-        ) { canvas, w, h ->
-            WeeklyTimetableArtPainter(context, w, h, viewport.tier).paint(canvas, model)
+        val photo = config.loadPhotoBitmap()
+        val hasPhoto = photo != null
+        val bitmap: Bitmap = try {
+            ArtBitmapSurface.render(
+                viewport.widthDp, viewport.heightDp, context.resources.displayMetrics.density
+            ) { canvas, w, h ->
+                WeeklyTimetableArtPainter(context, w, h, viewport.tier).paint(canvas, model, photo)
+            }
+        } finally {
+            if (photo != null && !photo.isRecycled) photo.recycle()
         }
         val views = RemoteViews(context.packageName, R.layout.widget_week_art)
         views.setImageViewBitmap(R.id.art_image, bitmap)
-        views.setContentDescription(R.id.art_image, WeekArtModelFactory.description(model))
+        val description = artDescription(WeekArtModelFactory.description(model), hasPhoto)
+        views.setContentDescription(R.id.art_image, description)
         val day = planDayForArtDate(today)
         views.setOnClickPendingIntent(
             R.id.widget_root,

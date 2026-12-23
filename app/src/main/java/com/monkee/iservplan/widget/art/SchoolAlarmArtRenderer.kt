@@ -2,6 +2,7 @@ package com.monkee.iservplan.widget.art
 
 import android.appwidget.AppWidgetManager
 import android.content.Context
+import android.graphics.Bitmap
 import android.os.Bundle
 import android.widget.RemoteViews
 import com.monkee.iservplan.R
@@ -18,6 +19,7 @@ object SchoolAlarmArtRenderer {
     private const val LOG_TAG = "SchoolAlarmArtRenderer"
     private const val DEFAULT_WIDTH_DP = 180f
     private const val DEFAULT_HEIGHT_DP = 130f
+    private const val ONE_BY_ONE_MAX_WIDTH_DP = 100f
 
     fun updateAll(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
         ArtVariantRenderCore.updateAll(context, appWidgetManager, appWidgetIds, LOG_TAG) { ctx, snap, id, opts, now, zone, millis ->
@@ -38,7 +40,8 @@ object SchoolAlarmArtRenderer {
         options: Bundle,
         now: LocalDateTime = LocalDateTime.now(),
         zoneId: ZoneId = ZoneId.systemDefault(),
-        nowMillis: Long = System.currentTimeMillis()
+        nowMillis: Long = System.currentTimeMillis(),
+        config: ArtWidgetConfig = ArtConfigStore.load(context, appWidgetId)
     ): RemoteViews {
         val alarm = WidgetDemoMode.alarmInputs(context) { PrefsManager(context) }
         val info = WidgetScheduleEngine.alarmInfo(
@@ -57,14 +60,26 @@ object SchoolAlarmArtRenderer {
         )
         val model = AlarmArtModelFactory.build(info, snapshot, nowMillis)
         val viewport = artViewport(options, DEFAULT_WIDTH_DP, DEFAULT_HEIGHT_DP)
-        val bitmap = ArtBitmapSurface.render(
-            viewport.widthDp, viewport.heightDp, context.resources.displayMetrics.density
-        ) { canvas, w, h ->
-            SchoolAlarmArtPainter(context, w, h, viewport.tier).paint(canvas, model)
+        val iconOnly = viewport.widthDp < ONE_BY_ONE_MAX_WIDTH_DP
+        val photo = config.loadPhotoBitmap()
+        val hasPhoto = photo != null
+        val bitmap: Bitmap = try {
+            ArtBitmapSurface.render(
+                viewport.widthDp, viewport.heightDp, context.resources.displayMetrics.density
+            ) { canvas, w, h ->
+                SchoolAlarmArtPainter(context, w, h, viewport.tier).paint(canvas, model, photo)
+            }
+        } finally {
+            if (photo != null && !photo.isRecycled) photo.recycle()
         }
         val views = RemoteViews(context.packageName, R.layout.widget_alarm_art)
         views.setImageViewBitmap(R.id.art_image, bitmap)
-        views.setContentDescription(R.id.art_image, AlarmArtModelFactory.description(model))
+        val description = if (iconOnly) {
+            AlarmArtModelFactory.iconDescription(model)
+        } else {
+            artDescription(AlarmArtModelFactory.description(model), hasPhoto)
+        }
+        views.setContentDescription(R.id.art_image, description)
         views.setOnClickPendingIntent(R.id.widget_root, WidgetNavigation.alarmSettingsPendingIntent(context))
         return views
     }

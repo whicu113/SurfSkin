@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:configure="com.monkee.iservplan.widget.art.TodayTimetableArtWidgetConfigureActivity"
     android:description="@string/widget_today_art_description"
     android:initialLayout="@layout/widget_preview_today_art"
     android:minHeight="60dp"

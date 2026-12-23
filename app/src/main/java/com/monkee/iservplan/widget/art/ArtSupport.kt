@@ -4,9 +4,14 @@ import android.appwidget.AppWidgetManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
+import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.Rect
 import android.graphics.RectF
+import android.graphics.Shader
 import android.os.Bundle
 import java.util.Random
 import kotlin.math.ceil
@@ -67,6 +72,55 @@ internal object ArtBitmapSurface {
             }
         }
     }
+}
+
+/**
+ * Draws optional user photos as full-bleed, centre-cropped backgrounds with a design-tinted
+ * scrim so text stays readable. The same helpers keep the no-photo path unchanged.
+ */
+internal object ArtPhotoLayer {
+    fun drawCover(
+        canvas: Canvas,
+        photo: Bitmap,
+        left: Float = 0f,
+        top: Float = 0f,
+        width: Float = canvas.width.toFloat(),
+        height: Float = canvas.height.toFloat(),
+        grayscale: Boolean = false
+    ) {
+        val bw = photo.width.toFloat()
+        val bh = photo.height.toFloat()
+        if (bw <= 0f || bh <= 0f || width <= 0f || height <= 0f) return
+        val target = width / height
+        val src: Rect
+        if (bw / bh > target) {
+            val cropW = bh * target
+            src = Rect(((bw - cropW) / 2f).toInt(), 0, ((bw + cropW) / 2f).toInt(), bh.toInt())
+        } else {
+            val cropH = bw / target
+            src = Rect(0, ((bh - cropH) / 2f).toInt(), bw.toInt(), ((bh + cropH) / 2f).toInt())
+        }
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        if (grayscale) {
+            paint.colorFilter = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(0f) })
+        }
+        canvas.drawBitmap(photo, src, RectF(left, top, left + width, top + height), paint)
+    }
+
+    /** Vertical linear scrim from the top colour to the bottom colour. */
+    fun drawVerticalScrim(canvas: Canvas, W: Float, H: Float, topColor: Int, bottomColor: Int, topAlpha: Int, bottomAlpha: Int) {
+        val baseTop = Color.rgb(Color.red(topColor), Color.green(topColor), Color.blue(topColor))
+        val baseBottom = Color.rgb(Color.red(bottomColor), Color.green(bottomColor), Color.blue(bottomColor))
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(
+                0f, 0f, 0f, H,
+                intArrayOf(ArtBrush.alpha(baseTop, topAlpha), ArtBrush.alpha(baseBottom, bottomAlpha)),
+                null, Shader.TileMode.CLAMP
+            )
+        }
+        canvas.drawRect(0f, 0f, W, H, paint)
+    }
+
 }
 
 internal object ArtBrush {

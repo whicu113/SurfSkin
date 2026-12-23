@@ -1,6 +1,7 @@
 package com.monkee.iservplan.widget.art
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.LinearGradient
 import android.graphics.Paint
@@ -22,9 +23,14 @@ object NextBreakArtStyle {
 
 /**
  * "Pausen-Sonne": a retro poster in deep teal with a striped rising sun in the
- * bottom-right corner, Instrument Serif Italic display type and a bold butter
- * countdown. The native Chronometer sits bottom-left; the painter reserves its
- * exact slot and draws the "IN"/"NOCH" caption above the native digits.
+ * bottom-right corner and Instrument Serif Italic title type.
+ *
+ * Layout rule: exactly ONE large number per card. While a countdown runs, that number
+ * is the native Chronometer at bottom-left (label "NOCH"/"IN" above it); the duration
+ * sits small next to it ("DAUER 125 MIN.") and the end/start time is a small caption
+ * ("BIS 12:15"). Without a countdown the next break time is the single large number,
+ * with its caption above and the duration small beside it. An optional user photo
+ * replaces the teal sky as a tinted background.
  */
 class NextBreakArtPainter(
     context: Context,
@@ -43,9 +49,21 @@ class NextBreakArtPainter(
         val size: Float get() = paint.textSize
     }
 
-    fun paint(canvas: Canvas, model: BreakArtModel, previewCountdownText: String? = null) {
+    private data class TitleFit(
+        val lines: List<String>,
+        val size: Float,
+        val advance: Float,
+        val height: Float
+    )
+
+    fun paint(
+        canvas: Canvas,
+        model: BreakArtModel,
+        previewCountdownText: String? = null,
+        photo: Bitmap? = null
+    ) {
         ArtBrush.clipRounded(canvas, W, H) {
-            paintBackground(canvas)
+            paintBackground(canvas, photo)
             val cdPresent = model.countdownTargetEpochMillis != null
             val cdSize = BreakArtStyle.countdownSizeDp(W, tier)
             val cdDigitsH = cdSize * 1.12f
@@ -53,14 +71,18 @@ class NextBreakArtPainter(
             val cdLabelBlock = BreakArtStyle.countdownLabelBlockDp(cdSize, tier)
             val cdRight = BreakArtStyle.CD_MARGIN_START + BreakArtStyle.countdownDigitsWidth(cdSize)
             val bandTop = H - BreakArtStyle.CD_MARGIN_BOTTOM - cdDigitsH - cdLabelBlock
-            val sunTop = if (cdPresent) bandTop - 1.5f else H - 13f
+            val sunTop = when {
+                tier == ArtCanvasTier.MICRO -> if (cdPresent) H - BreakArtStyle.CD_MARGIN_BOTTOM - cdDigitsH * 0.9f else H - 13f
+                cdPresent -> bandTop - 1.5f
+                else -> H - 13f
+            }
             val sunLeft = if (cdPresent) cdRight + 5f else W * 0.56f
             drawRisingSun(canvas, model, sunTop, sunLeft)
 
             when (tier) {
                 ArtCanvasTier.MICRO -> paintMicro(canvas, model, cdPresent, cdSize, cdDigitsH, cdLabelSize)
                 ArtCanvasTier.COMPACT, ArtCanvasTier.LARGE -> paintCard(
-                    canvas, model, cdPresent, cdSize, cdDigitsH, cdLabelSize, cdLabelBlock, bandTop
+                    canvas, model, cdPresent, cdSize, cdDigitsH, cdLabelSize, cdLabelBlock, bandTop, cdRight
                 )
             }
 
@@ -91,22 +113,33 @@ class NextBreakArtPainter(
         }
     }
 
-    private fun paintBackground(canvas: Canvas) {
-        val base = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = LinearGradient(
-                0f, 0f, W * 0.35f, H,
-                intArrayOf(NextBreakArtStyle.DEEP, NextBreakArtStyle.DEEP_2),
-                null, Shader.TileMode.CLAMP
+    private fun paintBackground(canvas: Canvas, photo: Bitmap?) {
+        if (photo != null) {
+            ArtPhotoLayer.drawCover(canvas, photo, 0f, 0f, W, H)
+            ArtPhotoLayer.drawVerticalScrim(
+                canvas, W, H,
+                topColor = NextBreakArtStyle.DEEP,
+                bottomColor = NextBreakArtStyle.DEEP_2,
+                topAlpha = 168,
+                bottomAlpha = 204
             )
-        }
-        canvas.drawRect(0f, 0f, W, H, base)
+        } else {
+            val base = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                shader = LinearGradient(
+                    0f, 0f, W * 0.35f, H,
+                    intArrayOf(NextBreakArtStyle.DEEP, NextBreakArtStyle.DEEP_2),
+                    null, Shader.TileMode.CLAMP
+                )
+            }
+            canvas.drawRect(0f, 0f, W, H, base)
 
-        // Faint curved horizon bands that echo the sun motif without touching the text.
-        val arc = ArtBrush.stroke(ArtBrush.alpha(NextBreakArtStyle.CREAM, 20), 1f)
-        val arc2 = ArtBrush.stroke(ArtBrush.alpha(NextBreakArtStyle.CORAL, 26), 1.2f)
-        canvas.drawCircle(W * 0.06f, H * 1.08f, W * 0.42f, arc)
-        canvas.drawCircle(W * 0.06f, H * 1.08f, W * 0.54f, arc2)
-        val wave = ArtBrush.stroke(ArtBrush.alpha(NextBreakArtStyle.CREAM, 34), 1f)
+            // Faint curved horizon bands that echo the sun motif without touching the text.
+            val arc = ArtBrush.stroke(ArtBrush.alpha(NextBreakArtStyle.CREAM, 20), 1f)
+            val arc2 = ArtBrush.stroke(ArtBrush.alpha(NextBreakArtStyle.CORAL, 26), 1.2f)
+            canvas.drawCircle(W * 0.06f, H * 1.08f, W * 0.42f, arc)
+            canvas.drawCircle(W * 0.06f, H * 1.08f, W * 0.54f, arc2)
+        }
+        val wave = ArtBrush.stroke(ArtBrush.alpha(NextBreakArtStyle.CREAM, if (photo != null) 46 else 34), 1f)
         val y = H * 0.90f
         val path = Path()
         path.moveTo(-4f, y)
@@ -177,218 +210,264 @@ class NextBreakArtPainter(
         cdDigitsH: Float,
         cdLabelSize: Float,
         cdLabelBlock: Float,
-        bandTop: Float
+        bandTop: Float,
+        cdRight: Float
     ) {
+        val large = tier == ArtCanvasTier.LARGE
         val narrow = W < 150f
         val m = when {
-            tier == ArtCanvasTier.LARGE -> 13f
+            large -> 13f
             narrow -> 8.5f
             else -> 10f
         }
-        val top = if (tier == ArtCanvasTier.LARGE) 11f else 7.5f
-        val bottom = if (cdPresent) 10f else 7.5f
-        val textBottom = if (cdPresent) {
-            (H - BreakArtStyle.CD_MARGIN_BOTTOM - cdDigitsH - cdLabelBlock - 2f).coerceAtLeast(top + 12f)
-        } else {
-            H - bottom - 4f
-        }
+        val top = if (large) 11f else 7.5f
+        val bottom = if (large) 10f else 7.5f
         val left = m
         val right = W - m
         val contentW = right - left
 
-        // Meta row: status with sun dot on the left, stale tag or duration on the right.
+        // Meta row: status with sun dot on the left, stale tag on the right.
         val metaSize = when {
-            tier == ArtCanvasTier.LARGE -> 9.0f
+            large -> 9.0f
             narrow -> 7.2f
             else -> 7.8f
         }
-        val dotR = if (cdPresent) (metaSize * 0.26f).coerceAtLeast(1.8f) else 2.0f
-        val accent = if (model.countdownTargetEpochMillis != null) model.sunAccent else NextBreakArtStyle.BUTTER
+        val dotR = (metaSize * 0.26f).coerceAtLeast(1.8f)
+        val accent = if (cdPresent) model.sunAccent else NextBreakArtStyle.BUTTER
         canvas.drawCircle(left + dotR, top + metaSize * 0.42f, dotR, ArtBrush.fill(accent))
         val metaX = left + dotR * 2f + 2.6f
 
         val staleText = model.staleLabel?.let { if (narrow) "CACHE ALT" else it.uppercase() }
-        val durationPaint = txt.paint(metaSize, txt.interBold, NextBreakArtStyle.BUTTER)
         val stalePaint = txt.paint(metaSize - 0.4f, txt.interBold, NextBreakArtStyle.STALE_INK)
         val stalePadH = 4.2f
         val stalePadV = 1.5f
-        val staleW = if (staleText != null) txt.width(stalePaint, staleText, 0.3f) + stalePadH * 2f else 0f
-        val staleH = if (staleText != null) txt.boxHeight(stalePaint) + stalePadV * 2f else 0f
-        val staleLeft = if (staleText != null) right - staleW else right
-
-        val statusPaint = txt.paint(metaSize, txt.interBold, NextBreakArtStyle.CREAM)
-        val statusMaxW = (if (staleText != null) staleLeft - 4f else right) - metaX
-        txt.fitSize(statusPaint, model.status.uppercase(), statusMaxW.coerceAtLeast(14f), metaSize, 5.8f, tracking = 0.65f)
-        txt.draw(canvas, model.status.uppercase(), metaX, top, statusPaint, tracking = 0.65f)
-
+        var staleW = 0f
+        var staleH = 0f
         if (staleText != null) {
             txt.fitSize(stalePaint, staleText, contentW * 0.58f, metaSize - 0.4f, 5.8f, tracking = 0.3f)
-            val tagW = txt.width(stalePaint, staleText, 0.3f) + stalePadH * 2f
-            val tagLeft = right - tagW
+            staleW = txt.width(stalePaint, staleText, 0.3f) + stalePadH * 2f
+            staleH = txt.boxHeight(stalePaint) + stalePadV * 2f
+        }
+        val statusPaint = txt.paint(metaSize, txt.interBold, NextBreakArtStyle.CREAM)
+        val statusMaxW = ((if (staleText != null) right - staleW - 4f else right) - metaX).coerceAtLeast(14f)
+        txt.fitSize(statusPaint, model.status.uppercase(), statusMaxW, metaSize, 5.8f, tracking = 0.65f)
+        txt.draw(canvas, model.status.uppercase(), metaX, top, statusPaint, tracking = 0.65f)
+        if (staleText != null) {
+            val tagLeft = right - staleW
             canvas.drawRect(RectF(tagLeft, top - 1f, right, top - 1f + staleH), ArtBrush.fill(NextBreakArtStyle.STALE_BG))
             txt.draw(canvas, staleText, tagLeft + stalePadH, top - 1f + stalePadV, stalePaint, tracking = 0.3f)
-        } else if (model.durationText.isNotBlank()) {
-            val durationText = model.durationText.uppercase()
-            txt.fitSize(durationPaint, durationText, contentW * 0.46f, metaSize, 6.0f, tracking = 0.35f)
-            txt.draw(canvas, durationText, right, top, durationPaint, tracking = 0.35f, align = Paint.Align.RIGHT)
         }
         val metaH = max(metaSize * 0.80f, staleH)
+        var y = top + metaH + (if (large) 5f else 3.4f)
 
-        val bodyTop = top + metaH + (if (tier == ArtCanvasTier.LARGE) 5f else 3.4f)
-        val bodyAvail = (textBottom - bodyTop).coerceAtLeast(12f)
+        val hasClock = isClockTime(model.timeText)
+        val durationText = model.durationText.trim().let { if (it.isBlank()) "" else it.uppercase() }
+        val timeLine = listOf(model.timeCaption.trim().uppercase(), model.timeText.trim())
+            .filter { it.isNotBlank() && it != "—" }
+            .joinToString(" ")
 
-        // Big time row: native countdown handles the rest; this is start/end clock time.
-        val timeMaxSize = when {
-            tier == ArtCanvasTier.LARGE -> if (narrow) 28f else (W * 0.145f).coerceIn(28f, 42f)
-            else -> if (narrow) 23.5f else 25f
+        // Side stack next to the native Chronometer: duration small, labelled, plus the end/start time.
+        val sideX = cdRight + (if (large) 8f else 5.5f)
+        val sideW = (right - sideX).coerceAtLeast(0f)
+        val sideDuration = cdPresent && durationText.isNotBlank() && sideW >= 34f
+        val narrowLine = cdPresent && (durationText.isNotBlank() || timeLine.isNotBlank()) && !sideDuration
+
+        val narrowReserve = if (narrowLine) 10.5f else 0f
+        val contentBottom = when {
+            cdPresent -> (bandTop - 1.5f - narrowReserve).coerceAtLeast(y + 10f)
+            else -> H - bottom - 4f
         }
-        val timePaint = txt.paint(timeMaxSize, txt.sgBold, NextBreakArtStyle.CREAM)
-        val timeMaxW = contentW * 0.54f
-        val timeText = model.timeText
-        val hasTime = timeText.isNotBlank() && timeText != "—"
-        if (hasTime) {
-            txt.fitSize(timePaint, timeText, timeMaxW, timeMaxSize, 12f, tracking = 0.1f)
+
+        // Bottom hero block without countdown: the next break time is the one large number,
+        // with its caption above and the duration small beside it.
+        val heroTimeSize = when {
+            large -> 34f
+            narrow -> 25f
+            else -> 28f
         }
-        val timeW = if (hasTime) txt.width(timePaint, timeText, 0.1f) else 0f
-        val timeH = if (hasTime) timePaint.textSize * 0.78f else 0f
-        val gapTime = if (hasTime) (contentW * 0.06f).coerceIn(4f, 9f) else 0f
-        val leftColW = (contentW - timeW - gapTime).coerceAtLeast(0f)
-
-        val captionSize = if (tier == ArtCanvasTier.LARGE) 8.6f else if (narrow) 7.0f else 7.6f
-        val captionPaint = txt.paint(captionSize, txt.interBold, ArtBrush.alpha(NextBreakArtStyle.CREAM, 215))
-        val captionText = model.timeCaption.uppercase()
-        val captionFits = captionText.isNotBlank() && leftColW > 12f && run {
-            txt.fitSize(captionPaint, captionText, leftColW, captionSize, 5.6f, tracking = 0.55f)
-            txt.width(captionPaint, captionText, 0.55f) <= leftColW + 0.5f
+        val durationValueSize = if (large) 12f else if (narrow) 9.2f else 10.2f
+        val durationLabelSize = if (large) 7.2f else 6.4f
+        val heroCaptionSize = if (large) 8.8f else if (narrow) 7.4f else 8.0f
+        val heroCaption = model.timeCaption.trim().uppercase()
+        var bottomBlockTop = contentBottom
+        if (!cdPresent && hasClock) {
+            val timePaint = txt.paint(heroTimeSize, txt.sgBold, NextBreakArtStyle.CREAM)
+            val durValuePaint = txt.paint(durationValueSize, txt.interBold, NextBreakArtStyle.BUTTER)
+            val durLabelPaint = txt.paint(durationLabelSize, txt.interBold, ArtBrush.alpha(NextBreakArtStyle.CREAM, 190))
+            val durValueW = if (durationText.isNotBlank()) txt.width(durValuePaint, durationText, 0.2f) else 0f
+            val durLabelW = if (durationText.isNotBlank()) txt.width(durLabelPaint, "DAUER", 0.6f) else 0f
+            val durW = max(durValueW, durLabelW)
+            val durGap = if (durationText.isNotBlank()) (if (large) 8f else 5f) else 0f
+            txt.fitSize(timePaint, model.timeText.trim(), (contentW - durW - durGap).coerceAtLeast(24f), heroTimeSize, 12f, tracking = 0.1f)
+            val timeH = timePaint.textSize * 0.80f
+            val durH = if (durationText.isNotBlank()) durLabelPaint.textSize * 0.82f + 1.4f + durValuePaint.textSize * 0.82f else 0f
+            val capH = if (heroCaption.isNotBlank()) heroCaptionSize * 0.82f + 2.2f else 0f
+            bottomBlockTop = (contentBottom - (capH + max(timeH, durH))).coerceAtLeast(y)
         }
-        val captionH = if (captionFits) captionPaint.textSize * 0.80f else 0f
+        // Without a clock time (holiday / no plan) no large number exists; the title carries the card.
 
-        // Duration gets the left column below the caption when stale occupies the meta row.
-        val durationLeftSize = if (tier == ArtCanvasTier.LARGE) 11f else if (narrow) 8.6f else 9.4f
-        val durationLeftPaint = txt.paint(durationLeftSize, txt.interBold, NextBreakArtStyle.BUTTER)
-        val durationLeftText = model.durationText
-        val durationLeftFits = staleText != null && durationLeftText.isNotBlank() && leftColW > 12f && run {
-            txt.fitSize(durationLeftPaint, durationLeftText, leftColW, durationLeftSize, 6.2f, tracking = 0.2f)
-            txt.width(durationLeftPaint, durationLeftText, 0.2f) <= leftColW + 0.5f
+        // Content stack above the hero band: title, then optional next/detail lines.
+        val titleMax = when {
+            large -> 22f
+            narrow -> 15.5f
+            else -> 17f
         }
-        val durationLeftH = if (durationLeftFits) durationLeftPaint.textSize * 0.82f else 0f
-        val leftColH = captionH + (if (durationLeftFits) 1.6f + durationLeftH else 0f)
-        val timeRowH = max(timeH, leftColH)
+        val nextSize = if (large) 9.6f else if (narrow) 7.8f else 8.4f
+        val detailSize = if (large) 8.6f else if (narrow) 7.0f else 7.5f
+        val nextBlock = buildBlock(
+            txt.paint(nextSize, txt.interBold, ArtBrush.alpha(NextBreakArtStyle.CREAM, 238)),
+            model.nextText, contentW, 2, nextSize, 6.2f
+        )
+        val detailBlock = buildBlock(
+            txt.paint(detailSize, txt.inter, ArtBrush.alpha(NextBreakArtStyle.CREAM, 186)),
+            model.detailText, contentW, 2, detailSize, 5.8f
+        )
+        val gapTitleNext = if (large) 5.6f else 4.2f
+        val gapNextDetail = if (large) 3.0f else 2.0f
+        val availH = (bottomBlockTop - y).coerceAtLeast(8f)
 
-        // Secondary text blocks.
-        val nextMaxSize = if (tier == ArtCanvasTier.LARGE) 9.8f else if (narrow) 8.0f else 8.4f
-        val detailMaxSize = if (tier == ArtCanvasTier.LARGE) 8.8f else if (narrow) 7.2f else 7.6f
-        val nextPaint = txt.paint(nextMaxSize, txt.interBold, ArtBrush.alpha(NextBreakArtStyle.CREAM, 242))
-        val nextBlock = buildBlock(nextPaint, model.nextText, contentW, 2, nextMaxSize, 6.2f)
-        val detailPaint = txt.paint(detailMaxSize, txt.inter, ArtBrush.alpha(NextBreakArtStyle.CREAM, 186))
-        val detailBlock = buildBlock(detailPaint, model.detailText, contentW, 2, detailMaxSize, 5.8f)
-        val gapAfterTitle = if (tier == ArtCanvasTier.LARGE) 4.5f else 2.6f
-        val gapBetween = if (tier == ArtCanvasTier.LARGE) 3.4f else 2.2f
-
-        // Try with next + detail first, then drop detail if the title would get too small.
         var includeDetail = detailBlock != null
-        var titleFit: TitleFit? = null
-        for (attempt in 0..2) {
-            val nextH = nextBlock?.height ?: 0f
-            val detailH = if (includeDetail && detailBlock != null) detailBlock.height else 0f
-            val belowH = (if (hasTime) gapAfterTitle + timeRowH else 0f) +
-                (if (nextBlock != null) gapBetween + nextH else 0f) +
-                (if (includeDetail && detailBlock != null) gapBetween + detailH else 0f)
-            val titleAvail = bodyAvail - belowH
-            titleFit = chooseTitle(model.title, contentW, titleAvail, titleTierMax())
-            if (titleFit != null) break
+        var includeNext = nextBlock != null
+        var fit: TitleFit? = null
+        for (attempt in 0..3) {
+            val below = (if (includeNext && nextBlock != null) gapTitleNext + nextBlock.height else 0f) +
+                (if (includeDetail && detailBlock != null) gapNextDetail + detailBlock.height else 0f)
+            val titleBudget = availH - below
+            fit = if (!hasClock && !cdPresent) {
+                // Title is the hero when there is no number at all.
+                fitBigTitle(model.title, contentW, availH, if (large) 26f else 19f)
+            } else {
+                chooseTitle(model.title, contentW, titleBudget, titleMax)
+            }
+            if (fit != null) break
             if (includeDetail) {
                 includeDetail = false
+            } else if (includeNext) {
+                includeNext = false
             } else {
-                // Last resort: force compact blocks and accept a small title.
-                val squeezedNext = nextBlock?.let { it.copy(height = min(it.height, 11f)) }
-                if (squeezedNext != nextBlock) {
-                    // handled below when drawing; return the fallback fit directly
-                }
                 break
             }
         }
-        val fit = titleFit ?: chooseTitle(model.title, contentW, 18f, titleTierMax().coerceAtMost(15f))
-            ?: run {
-                // Emergency fallback: keep the complete title, never truncate it.
-                val fallbackPaint = txt.paint(8f, txt.serifItalic, NextBreakArtStyle.CREAM)
-                val lines = txt.paragraphLines(fallbackPaint, model.title, contentW, 3, 8f, 5.0f, tracking = -0.1f)
-                val size = fallbackPaint.textSize
-                TitleFit(lines, size, txt.serifItalic, size * 0.90f, size * 0.78f * lines.size.coerceAtLeast(1))
-            }
-        val waitSqueeze = titleFit == null
-
-        var y = bodyTop
-        // Title (Instrument Serif Italic).
-        val titlePaint = txt.paint(fit.size, txt.serifItalic, NextBreakArtStyle.CREAM)
-        for (line in fit.lines) {
+        val finalFit = fit ?: forceTitle(model.title, contentW, availH, titleMax)
+        val titlePaint = txt.paint(finalFit.size, txt.serifItalic, NextBreakArtStyle.CREAM)
+        val titleStart = y
+        for (line in finalFit.lines) {
             txt.drawVisualTop(canvas, line, left - 0.4f, y, titlePaint, tracking = -0.1f)
-            y += fit.advance
+            y += finalFit.advance
         }
-        y -= fit.advance
-        y += fit.height
-        if (hasTime) {
-            y += gapAfterTitle
-            val rowTop = y
-            txt.drawVisualTop(canvas, timeText, right, rowTop, timePaint, tracking = 0.1f, align = Paint.Align.RIGHT)
-            if (captionFits) {
-                // When a second line (duration) sits below the caption, centre the whole left
-                // stack vertically; otherwise centre the caption alone next to the time.
-                val capTop = if (durationLeftFits) {
-                    rowTop + (timeRowH - leftColH) / 2f
-                } else {
-                    rowTop + (timeRowH - captionH) / 2f
-                }
-                txt.drawVisualTop(canvas, captionText, left, capTop, captionPaint, tracking = 0.55f)
-                if (durationLeftFits) {
-                    val dTop = capTop + captionH + 1.6f
-                    txt.drawVisualTop(canvas, durationLeftText, left, dTop, durationLeftPaint, tracking = 0.2f)
-                }
-            } else if (durationLeftFits) {
-                txt.drawVisualTop(
-                    canvas,
-                    durationLeftText,
-                    left,
-                    rowTop + (timeRowH - durationLeftH) / 2f,
-                    durationLeftPaint,
-                    tracking = 0.2f
-                )
-            }
-            y += timeRowH
-        }
-        if (nextBlock != null) {
-            y += gapBetween
-            val drawNext = if (waitSqueeze) nextBlock.copy(height = min(nextBlock.height, bodyAvail - (y - bodyTop)).coerceAtLeast(6f)) else nextBlock
-            val end = drawTextBlock(canvas, drawNext, left, y, textBottom)
+        y = titleStart + (finalFit.lines.size - 1) * finalFit.advance + inkHeight(titlePaint, finalFit.lines)
+        if (includeNext && nextBlock != null && y + gapTitleNext + nextBlock.height <= bottomBlockTop + 0.4f) {
+            y += gapTitleNext
+            val end = drawTextBlock(canvas, nextBlock, left, y, bottomBlockTop)
             y = end
+            if (includeDetail && detailBlock != null && y + gapNextDetail + detailBlock.height <= bottomBlockTop + 0.4f) {
+                y += gapNextDetail
+                drawTextBlock(canvas, detailBlock, left, y, bottomBlockTop)
+            }
+        } else if (includeDetail && detailBlock != null && y + gapTitleNext + detailBlock.height <= bottomBlockTop + 0.4f) {
+            drawTextBlock(canvas, detailBlock, left, y + gapTitleNext, bottomBlockTop)
         }
-        if (includeDetail && detailBlock != null) {
-            if (y + gapBetween + detailBlock.height <= textBottom + 0.4f) {
-                y += gapBetween
-                drawTextBlock(canvas, detailBlock, left, y, textBottom)
+
+        if (cdPresent) {
+            if (sideDuration) {
+                val durLabelPaint = txt.paint(durationLabelSize, txt.interBold, ArtBrush.alpha(NextBreakArtStyle.CREAM, 190))
+                val durValuePaint = txt.paint(durationValueSize, txt.interBold, NextBreakArtStyle.BUTTER)
+                val digitsTop = H - BreakArtStyle.CD_MARGIN_BOTTOM - cdDigitsH
+                val blockH = durLabelPaint.textSize * 0.82f + 1.6f + durValuePaint.textSize * 0.82f +
+                    (if (timeLine.isNotBlank()) 2.6f + heroCaptionSize * 0.80f else 0f)
+                var sy = digitsTop + ((cdDigitsH - blockH) / 2f).coerceAtLeast(0f)
+                txt.fitSize(durValuePaint, durationText, sideW, durationValueSize, 7.4f, tracking = 0.2f)
+                txt.drawVisualTop(canvas, "DAUER", sideX, sy, durLabelPaint, tracking = 0.6f)
+                sy += durLabelPaint.textSize * 0.82f + 1.6f
+                txt.drawVisualTop(canvas, durationText, sideX, sy, durValuePaint, tracking = 0.2f)
+                sy += durValuePaint.textSize * 0.82f
+                if (timeLine.isNotBlank()) {
+                    sy += 2.6f
+                    val timePaintSmall = txt.paint(heroCaptionSize, txt.interBold, ArtBrush.alpha(NextBreakArtStyle.CREAM, 215))
+                    txt.fitSize(timePaintSmall, timeLine, sideW, heroCaptionSize, 5.8f, tracking = 0.45f)
+                    txt.drawVisualTop(canvas, timeLine, sideX, sy, timePaintSmall, tracking = 0.45f)
+                }
+            }
+            if (narrowLine) {
+                val linePaint = txt.paint(6.9f, txt.interBold, NextBreakArtStyle.BUTTER)
+                val lineY = bandTop - 9.6f
+                val rightTimePaint = txt.paint(6.7f, txt.interBold, ArtBrush.alpha(NextBreakArtStyle.CREAM, 215))
+                val leftText = if (durationText.isNotBlank()) "DAUER $durationText" else ""
+                val rightText = timeLine
+                val rightW = if (rightText.isNotBlank()) {
+                    txt.fitSize(rightTimePaint, rightText, contentW * 0.5f, 6.7f, 5.4f, tracking = 0.35f)
+                    txt.width(rightTimePaint, rightText, 0.35f)
+                } else 0f
+                val leftMax = (contentW - rightW - 4f).coerceAtLeast(16f)
+                if (leftText.isNotBlank()) {
+                    txt.fitSize(linePaint, leftText, leftMax, 6.9f, 5.6f, tracking = 0.25f)
+                    txt.drawVisualTop(canvas, leftText, left, lineY, linePaint, tracking = 0.25f)
+                }
+                if (rightText.isNotBlank()) {
+                    txt.drawVisualTop(canvas, rightText, right, lineY, rightTimePaint, tracking = 0.35f, align = Paint.Align.RIGHT)
+                }
+            }
+        } else if (hasClock) {
+            // Bottom hero: caption above, the ONE large time, duration small beside it.
+            val timePaint = txt.paint(heroTimeSize, txt.sgBold, NextBreakArtStyle.CREAM)
+            val durValuePaint = txt.paint(durationValueSize, txt.interBold, NextBreakArtStyle.BUTTER)
+            val durLabelPaint = txt.paint(durationLabelSize, txt.interBold, ArtBrush.alpha(NextBreakArtStyle.CREAM, 190))
+            val durValueW = if (durationText.isNotBlank()) txt.width(durValuePaint, durationText, 0.2f) else 0f
+            val durLabelW = if (durationText.isNotBlank()) txt.width(durLabelPaint, "DAUER", 0.6f) else 0f
+            val durW = max(durValueW, durLabelW)
+            val durGap = if (durationText.isNotBlank()) (if (large) 8f else 5f) else 0f
+            txt.fitSize(timePaint, model.timeText.trim(), (contentW - durW - durGap).coerceAtLeast(24f), heroTimeSize, 12f, tracking = 0.1f)
+            val heroTimeW = txt.width(timePaint, model.timeText.trim(), 0.1f)
+            val timeH = timePaint.textSize * 0.80f
+            val durH = if (durationText.isNotBlank()) durLabelPaint.textSize * 0.82f + 1.4f + durValuePaint.textSize * 0.82f else 0f
+            val capH = if (heroCaption.isNotBlank()) heroCaptionSize * 0.82f + 2.2f else 0f
+            val blockTop = contentBottom - (capH + max(timeH, durH))
+            var hy = blockTop
+            if (heroCaption.isNotBlank()) {
+                val capPaint = txt.paint(heroCaptionSize, txt.interBold, ArtBrush.alpha(NextBreakArtStyle.CREAM, 205))
+                txt.fitSize(capPaint, heroCaption, contentW, heroCaptionSize, 6.0f, tracking = 0.6f)
+                txt.drawVisualTop(canvas, heroCaption, left, hy, capPaint, tracking = 0.6f)
+                hy += heroCaptionSize * 0.82f + 2.2f
+            }
+            val rowMid = hy + max(timeH, durH) / 2f
+            txt.drawVisualTop(canvas, model.timeText.trim(), left - 0.4f, hy + (max(timeH, durH) - timeH) / 2f, timePaint, tracking = 0.1f)
+            if (durationText.isNotBlank()) {
+                txt.fitSize(durValuePaint, durationText, (right - (left + heroTimeW + durGap)).coerceAtLeast(20f), durationValueSize, 7.2f, tracking = 0.2f)
+                val dx = left + heroTimeW + durGap
+                val dh = durLabelPaint.textSize * 0.82f + 1.4f + durValuePaint.textSize * 0.82f
+                var dy = rowMid - dh / 2f
+                txt.drawVisualTop(canvas, "DAUER", dx, dy, durLabelPaint, tracking = 0.6f)
+                dy += durLabelPaint.textSize * 0.82f + 1.4f
+                txt.drawVisualTop(canvas, durationText, dx, dy, durValuePaint, tracking = 0.2f)
             }
         }
     }
 
-    private data class TitleFit(
-        val lines: List<String>,
-        val size: Float,
-        val typeface: android.graphics.Typeface,
-        val advance: Float,
-        val height: Float
-    )
+    private fun isClockTime(raw: String): Boolean =
+        Regex("^([01]?\\d|2[0-3]):[0-5]\\d$").matches(raw.trim())
 
-    private fun titleTierMax(): Float = when {
-        tier == ArtCanvasTier.LARGE -> 40f
-        W < 150f -> 24.5f
-        else -> 27f
+    private fun inkHeight(paint: Paint, lines: List<String>): Float {
+        if (lines.isEmpty()) return 0f
+        return lines.maxOf { txt.glyphHeight(paint, it) }.coerceAtLeast(paint.textSize * 0.55f)
     }
 
-    /**
-     * Tries a comfortable single-line serif title first (fits the width by size, down to a
-     * readable floor), then two hyphenated lines if the name needs them. Returns null when
-     * the requested vertical budget is too small; the caller then drops secondary text.
-     */
+    /** Builds a title fit whose height uses real glyph ink, so descenders never hit the next line. */
+    private fun titleFit(paint: Paint, lines: List<String>, size: Float): TitleFit {
+        paint.textSize = size
+        val advance = size * 0.90f
+        val height = (lines.size - 1) * advance + inkHeight(paint, lines)
+        return TitleFit(lines, size, advance, height)
+    }
+
+    private fun fitBigTitle(title: String, maxW: Float, availH: Float, maxSize: Float): TitleFit? {
+        if (availH < 9f) return null
+        val paint = txt.paint(maxSize, txt.serifItalic, NextBreakArtStyle.CREAM)
+        val lines = txt.paragraphLines(paint, title, maxW, 2, maxSize, 8.0f, tracking = -0.1f)
+        val fit = titleFit(paint, lines, paint.textSize)
+        if (fit.height > availH + 0.6f) return null
+        return fit
+    }
+
     private fun chooseTitle(title: String, maxW: Float, availH: Float, preferredMax: Float): TitleFit? {
         if (availH < 8f) return null
         val maxLinesDefault = if (availH >= 19f) 2 else 1
@@ -397,30 +476,36 @@ class NextBreakArtPainter(
         txt.fitSize(probe, title, maxW, preferredMax, 6.5f, tracking = -0.1f)
         val oneLineSize = probe.textSize
         val oneLineFitsWidth = txt.width(probe, title, -0.1f) <= maxW + 0.5f
-        if (oneLineFitsWidth && oneLineSize >= idealMin && oneLineSize * 0.78f <= availH) {
-            return TitleFit(listOf(title), oneLineSize, txt.serifItalic, oneLineSize * 0.90f, oneLineSize * 0.78f)
+        if (oneLineFitsWidth && oneLineSize >= idealMin) {
+            val fit = titleFit(probe, listOf(title), oneLineSize)
+            if (fit.height <= availH) return fit
         }
         if (maxLinesDefault == 1 || availH < 8.0f * 1.55f) {
             val size = min(preferredMax, availH / 0.78f).coerceAtLeast(6.0f)
             probe.textSize = size
             val lines = txt.paragraphLines(probe, title, maxW, 1, size, 6.0f, tracking = -0.1f)
-            val actual = probe.textSize
-            return TitleFit(lines, actual, txt.serifItalic, actual * 0.90f, actual * 0.78f)
+            return titleFit(probe, lines, probe.textSize)
         }
-        val maxByHeight = (availH / 1.62f).coerceAtLeast(7.0f)
-        val startSize = min(preferredMax, maxByHeight)
-        val twoPaint = txt.paint(startSize, txt.serifItalic, NextBreakArtStyle.CREAM)
-        val lines = txt.paragraphLines(twoPaint, title, maxW, 2, startSize, 7.0f, tracking = -0.1f)
-        val actual = twoPaint.textSize
-        val advance = actual * 0.90f
-        val height = (lines.size - 1) * advance + actual * 0.78f
-        if (height > availH + 0.6f) {
-            val factor = (availH / height).coerceAtLeast(0.55f)
-            val shrunk = actual * factor
-            val h2 = (lines.size - 1) * shrunk * 0.90f + shrunk * 0.78f
-            return TitleFit(lines, shrunk, txt.serifItalic, shrunk * 0.90f, h2)
+        val twoPaint = txt.paint(min(preferredMax, availH.coerceAtLeast(12f)), txt.serifItalic, NextBreakArtStyle.CREAM)
+        val lines = txt.paragraphLines(twoPaint, title, maxW, 2, twoPaint.textSize, 7.0f, tracking = -0.1f)
+        val fit = titleFit(twoPaint, lines, twoPaint.textSize)
+        if (fit.height > availH + 0.6f) {
+            val factor = (availH / fit.height).coerceAtLeast(0.55f)
+            return titleFit(twoPaint, lines, fit.size * factor)
         }
-        return TitleFit(lines, actual, txt.serifItalic, advance, height)
+        return fit
+    }
+
+    private fun forceTitle(title: String, maxW: Float, availH: Float, preferredMax: Float): TitleFit {
+        val budget = availH.coerceAtLeast(9f)
+        val size = min(preferredMax, budget / 0.80f).coerceAtLeast(6f)
+        val paint = txt.paint(size, txt.serifItalic, NextBreakArtStyle.CREAM)
+        val wrapped = txt.paragraphLines(paint, title, maxW, 2, size, 5.5f, tracking = -0.1f)
+        val fit = titleFit(paint, wrapped, paint.textSize)
+        if (fit.height > budget + 0.5f) {
+            return titleFit(paint, wrapped, fit.size * (budget / fit.height).coerceAtLeast(0.5f))
+        }
+        return fit
     }
 
     private fun buildBlock(
@@ -489,10 +574,13 @@ class NextBreakArtPainter(
             canvas.drawRect(RectF(staleLeft, top - 0.8f, right, top - 0.8f + staleH), ArtBrush.fill(NextBreakArtStyle.STALE_BG))
             txt.draw(canvas, staleText, staleLeft + stalePadH, top - 0.8f + stalePadV, stalePaint, tracking = 0.3f)
         } else {
-            val rightText = model.timeText.ifBlank { model.durationText }
+            val rightText = listOf(model.timeCaption.trim(), model.timeText.trim())
+                .filter { it.isNotBlank() && it != "—" }
+                .joinToString(" ")
+                .ifBlank { model.durationText.trim() }
             if (rightText.isNotBlank()) {
-                val rightPaint = txt.paint(8.0f, txt.interBold, NextBreakArtStyle.BUTTER)
-                txt.fitSize(rightPaint, rightText, contentW * 0.42f, 8.0f, 6.0f, tracking = 0.15f)
+                val rightPaint = txt.paint(7.6f, txt.interBold, NextBreakArtStyle.BUTTER)
+                txt.fitSize(rightPaint, rightText, contentW * 0.46f, 7.6f, 5.8f, tracking = 0.15f)
                 txt.draw(canvas, rightText, right, top - 0.5f, rightPaint, tracking = 0.15f, align = Paint.Align.RIGHT)
             }
         }
@@ -504,7 +592,7 @@ class NextBreakArtPainter(
         val titleAvail = (maxTitleBottom - titleTop).coerceAtLeast(6f)
 
         // One complete serif title line; falls back to a fitted smaller line instead of clipping.
-        val titleMax = if (tier == ArtCanvasTier.MICRO) 16.0f else 16.0f
+        val titleMax = 16.0f
         val titlePaint = txt.paint(titleMax, txt.serifItalic, NextBreakArtStyle.CREAM)
         val oneH = titleAvail.coerceAtMost(13.5f)
         val oneSize = min(titleMax, oneH / 0.78f).coerceAtLeast(7.5f)
@@ -523,15 +611,14 @@ class NextBreakArtPainter(
             }
         }
 
-        if (!cdPresent && model.nextText.isNotBlank()) {
-            val nextTop = titleTop + (if (titleFitsOne) titlePaint.textSize * 0.78f else titleAvail) + 1.5f
-            val nextBottom = H - bottom - 12f
-            if (nextBottom - nextTop >= 5.5f) {
-                val nextPaint = txt.paint(7.0f, txt.inter, ArtBrush.alpha(NextBreakArtStyle.CREAM, 225))
-                val nextLines = txt.paragraphLines(nextPaint, model.nextText, contentW, 1, 7.0f, 5.4f)
-                if (nextLines.isNotEmpty()) {
-                    txt.drawVisualTop(canvas, nextLines[0], left, nextTop, nextPaint, tracking = 0.05f)
-                }
+        if (!cdPresent) {
+            // Small duration label in the free strip when there is no chronometer.
+            val dur = model.durationText.trim()
+            if (dur.isNotBlank()) {
+                val durPaint = txt.paint(6.8f, txt.interBold, NextBreakArtStyle.BUTTER)
+                val text = "DAUER ${dur.uppercase()}"
+                txt.fitSize(durPaint, text, contentW, 6.8f, 5.4f, tracking = 0.25f)
+                txt.drawVisualTop(canvas, text, left, H - bottom - 6.4f, durPaint, tracking = 0.25f)
             }
         }
     }

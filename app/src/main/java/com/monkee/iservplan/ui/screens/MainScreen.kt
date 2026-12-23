@@ -20,6 +20,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -47,6 +48,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -104,8 +107,13 @@ import com.monkee.iservplan.ui.theme.*
 import com.monkee.iservplan.widget.WidgetDemoMode
 import com.monkee.iservplan.widget.WidgetDestinations
 import com.monkee.iservplan.widget.WidgetUpdateManager
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.Locale
+import kotlin.math.roundToInt
 
 private const val TAG = "IServPlan"
 private const val VIEW_MODE_NATIVE = 0
@@ -266,6 +274,8 @@ fun MainScreen(
     var deleteProfileTarget by remember { mutableStateOf<UserProfile?>(null) }
 
     var showSettingsSheet by remember { mutableStateOf(false) }
+    // Increments only when an alarm widget deep link opens the settings; 0 for normal opening.
+    var alarmFocusRequest by remember { mutableIntStateOf(0) }
     var showFriendsSheet by remember { mutableStateOf(false) }
     var showMoreSheet by remember { mutableStateOf(false) }
     var alarmEnabled by remember { mutableStateOf(prefsManager.alarmEnabled) }
@@ -301,6 +311,8 @@ fun MainScreen(
                 showFriendsSheet = false
                 showMoreSheet = false
                 showSettingsSheet = true
+                // Scroll to the alarm switch and highlight it briefly; normal openings leave this at 0.
+                alarmFocusRequest += 1
             }
         }
         if (initialDestination != null) onDestinationConsumed()
@@ -747,7 +759,7 @@ fun MainScreen(
                             contentDescription = if (viewMode == VIEW_MODE_FEED) "Feed neu laden" else "Seite neu laden"
                         )
                     }
-                    IconButton(onClick = { showSettingsSheet = true }) {
+                    IconButton(onClick = { alarmFocusRequest = 0; showSettingsSheet = true }) {
                         Icon(
                             imageVector = Icons.Rounded.Settings,
                             contentDescription = "Einstellungen öffnen"
@@ -1067,6 +1079,7 @@ fun MainScreen(
                                         if (weeklyLessons.isNotEmpty()) {
                                             viewMode = if (viewMode == VIEW_MODE_WEB) VIEW_MODE_NATIVE else VIEW_MODE_WEB
                                         } else {
+                                            alarmFocusRequest = 0
                                             showSettingsSheet = true
                                         }
                                     }
@@ -1671,6 +1684,7 @@ fun MainScreen(
                     }
                     add(Triple("Einstellungen", Icons.Rounded.Settings) {
                         showMoreSheet = false
+                        alarmFocusRequest = 0
                         showSettingsSheet = true
                     })
                 }
@@ -2136,7 +2150,10 @@ fun MainScreen(
                     activeRecapStats = sampleStats
                 }
             },
-            onDismiss = { showSettingsSheet = false },
+            onDismiss = {
+                showSettingsSheet = false
+                alarmFocusRequest = 0
+            },
             onReload = {
                 showSettingsSheet = false
                 triggerFilter(true)
@@ -2144,6 +2161,12 @@ fun MainScreen(
             onEditCourses = {
                 showSettingsSheet = false
                 onNavigateToSetup()
+            },
+            alarmFocusRequest = alarmFocusRequest,
+            onAlarmFocusHandled = { handled ->
+                // Only the newest request clears the trigger; a cancelled older effect must not
+                // swallow a repeated widget tap that arrived during the highlight.
+                if (alarmFocusRequest == handled) alarmFocusRequest = 0
             }
         )
     }
@@ -3202,8 +3225,55 @@ private fun SettingsSheet(
     onTestRecapWithSampleData: () -> Unit,
     onDismiss: () -> Unit,
     onReload: () -> Unit,
-    onEditCourses: () -> Unit
+    onEditCourses: () -> Unit,
+    alarmFocusRequest: Int = 0,
+    onAlarmFocusHandled: (Int) -> Unit = {}
 ) {
+    val settingsScrollState = rememberScrollState()
+    var alarmRowWindowTop by remember { mutableStateOf<Float?>(null) }
+    var alarmRowHeightPx by remember { mutableIntStateOf(0) }
+    var viewportWindowTop by remember { mutableStateOf<Float?>(null) }
+    // Holds the request id currently highlighted, so a cancelled older effect cannot clear
+    // the highlight of a newer repeated tap.
+    var highlightRequestId by remember { mutableStateOf<Int?>(null) }
+    val alarmHighlighted = highlightRequestId != null
+    // Widget deep link only (request > 0): wait for the sheet layout (row, viewport and scroll
+    // range measured), scroll the alarm row to the vertical middle, highlight it for 1-2 s,
+    // then return to normal. Nothing happens on normal open (request stays 0).
+    LaunchedEffect(alarmFocusRequest) {
+        val requestId = alarmFocusRequest
+        if (requestId <= 0) return@LaunchedEffect
+        val layout = withTimeoutOrNull(2500) {
+            snapshotFlow {
+                val rowTop = alarmRowWindowTop
+                val viewportTop = viewportWindowTop
+                if (
+                    rowTop != null && viewportTop != null && alarmRowHeightPx > 0 &&
+                    settingsScrollState.viewportSize > 0 && settingsScrollState.maxValue > 0
+                ) {
+                    AlarmSettingsFocus.FocusLayout(
+                        rowWindowTop = rowTop,
+                        viewportWindowTop = viewportTop,
+                        rowHeight = alarmRowHeightPx,
+                        viewportHeight = settingsScrollState.viewportSize,
+                        maxScroll = settingsScrollState.maxValue,
+                        currentScroll = settingsScrollState.value
+                    )
+                } else null
+            }.first { it != null }
+        }
+        if (layout != null) {
+            val target = AlarmSettingsFocus.targetFor(layout)
+            if (settingsScrollState.value != target) settingsScrollState.animateScrollTo(target)
+        }
+        highlightRequestId = requestId
+        try {
+            delay(AlarmSettingsFocus.HIGHLIGHT_MILLIS)
+        } finally {
+            if (highlightRequestId == requestId) highlightRequestId = null
+            onAlarmFocusHandled(requestId)
+        }
+    }
     var inDebugMenu by remember { mutableStateOf(false) }
     var inHolidayMenu by remember { mutableStateOf(false) }
     var allowListInput by remember { mutableStateOf("") }
@@ -3237,7 +3307,8 @@ private fun SettingsSheet(
                 modifier = Modifier
                     .widthIn(max = AppSizes.maxContentWidth)
                     .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
+                    .onGloballyPositioned { coords -> viewportWindowTop = coords.positionInRoot().y }
+                    .verticalScroll(settingsScrollState)
                     .padding(horizontal = AppSpacing.xxl)
                     .padding(bottom = AppSpacing.xxl)
             ) {
@@ -3450,13 +3521,30 @@ private fun SettingsSheet(
                             "Mit ${formatLeadTimeLabel(alarmLeadMinutes)} Vorlauf: ${activeAlarmPlan.dayName} ${activeAlarmPlan.wakeTimeText} Uhr"
                         else -> "Weckt automatisch passend zum Schulbeginn"
                     }
-                    AppSettingsToggleRow(
-                        icon = if (alarmEnabled) Icons.Rounded.Alarm else Icons.Rounded.AlarmOff,
-                        title = "Schul-Wecker",
-                        subtitle = alarmSubtitle,
-                        checked = alarmEnabled,
-                        onCheckedChange = onAlarmToggle
-                    )
+                    val alarmHighlightShape = RoundedCornerShape(AppRadius.md)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .onGloballyPositioned { coords ->
+                                alarmRowWindowTop = coords.positionInRoot().y
+                                alarmRowHeightPx = coords.size.height
+                            }
+                            .clip(alarmHighlightShape)
+                            .background(if (alarmHighlighted) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else Color.Transparent)
+                            .border(
+                                width = if (alarmHighlighted) 1.5.dp else 0.dp,
+                                color = if (alarmHighlighted) MaterialTheme.colorScheme.primary else Color.Transparent,
+                                shape = alarmHighlightShape
+                            )
+                    ) {
+                        AppSettingsToggleRow(
+                            icon = if (alarmEnabled) Icons.Rounded.Alarm else Icons.Rounded.AlarmOff,
+                            title = "Schul-Wecker",
+                            subtitle = alarmSubtitle,
+                            checked = alarmEnabled,
+                            onCheckedChange = onAlarmToggle
+                        )
+                    }
 
                     if (alarmEnabled && verifiedInSystem) {
                         Row(

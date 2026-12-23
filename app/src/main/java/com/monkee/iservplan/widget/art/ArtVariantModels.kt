@@ -63,6 +63,11 @@ data class TodayArtModel(
     val staleLabel: String?
 )
 
+data class TodayMicroFocus(
+    val item: TodayArtItem,
+    val label: String?
+)
+
 object TodayArtModelFactory {
     fun build(
         data: WidgetScheduleEngine.TodayTimetableData,
@@ -100,6 +105,30 @@ object TodayArtModelFactory {
             staleLabel = ArtModelFactory.staleLabel(snapshot.isStale, snapshot.cachedAtMillis, nowMillis)
         )
     }
+
+    /**
+     * Picks the one statement for the 2x1 strip: the running item (lesson or break), else the
+     * next item. The short label is "danach: <next lesson>" for the running item.
+     */
+    fun microFocus(model: TodayArtModel): TodayMicroFocus? {
+        val items = model.items
+        if (items.isEmpty()) return null
+        val currentIndex = items.indexOfFirst { it.isCurrent }
+        val primaryIndex = if (currentIndex >= 0) currentIndex else 0
+        val primary = items[primaryIndex]
+        val nextLesson = items.drop(primaryIndex + 1).firstOrNull { !it.isFree && !it.isCancelled }
+        val label = when {
+            primary.isCurrent -> if (nextLesson != null) "danach: ${nextLesson.subject}" else "danach: Schulschluss"
+            primary.isCancelled -> primary.statusLabel ?: "Entfall"
+            primary.isFree -> primary.startTime.takeIf { it.isNotBlank() && it != "—" }?.let { "ab $it" } ?: "Pause"
+            primary.startTime.isNotBlank() && primary.startTime != "—" -> "ab ${primary.startTime}"
+            else -> null
+        }
+        return TodayMicroFocus(primary, label)
+    }
+
+    fun microEmptyTitle(model: TodayArtModel): String =
+        if (model.headerBadge.equals("KEIN PLAN", ignoreCase = true)) "Kein Plan" else model.emptyTitle
 
     fun description(model: TodayArtModel): String {
         val parts = ArrayList<String>()
@@ -252,7 +281,50 @@ object AlarmArtStyle {
     }
 }
 
+enum class AlarmArtState {
+    ON, OFF, PROBLEM;
+
+    companion object {
+        fun of(phase: WidgetScheduleEngine.AlarmPhase): AlarmArtState = when (phase) {
+            WidgetScheduleEngine.AlarmPhase.DISABLED -> OFF
+            WidgetScheduleEngine.AlarmPhase.PERMISSION_MISSING,
+            WidgetScheduleEngine.AlarmPhase.NOT_ARMED -> PROBLEM
+            WidgetScheduleEngine.AlarmPhase.SCHEDULED,
+            WidgetScheduleEngine.AlarmPhase.NO_UPCOMING_LESSON -> ON
+        }
+    }
+}
+
+val AlarmArtModel.state: AlarmArtState
+    get() = AlarmArtState.of(phase)
+
 object AlarmArtModelFactory {
+
+    /** Short state voice for the 1x1 icon. */
+    fun iconDescription(model: AlarmArtModel): String = when (model.state) {
+        AlarmArtState.ON -> "Schulwecker an"
+        AlarmArtState.OFF -> "Schulwecker aus"
+        AlarmArtState.PROBLEM -> "Schulwecker Problem"
+    }
+
+    /** The one large statement of the 2x1 strip. */
+    fun microHero(model: AlarmArtModel): String = when (model.state) {
+        AlarmArtState.OFF -> "AUS"
+        AlarmArtState.ON, AlarmArtState.PROBLEM -> if (model.wakeHour != null) model.wakeTime else when (model.phase) {
+            WidgetScheduleEngine.AlarmPhase.NO_UPCOMING_LESSON -> "FREI"
+            else -> "INAKTIV"
+        }
+    }
+
+    /** The single short label under the 2x1 hero. */
+    fun microLabel(model: AlarmArtModel): String = when (model.state) {
+        AlarmArtState.OFF -> "Wecker aus"
+        AlarmArtState.PROBLEM -> when (model.phase) {
+            WidgetScheduleEngine.AlarmPhase.PERMISSION_MISSING -> "Berechtigung fehlt"
+            else -> "Nicht gestellt"
+        }
+        AlarmArtState.ON -> model.wakeCaption.ifBlank { if (model.wakeHour != null) "Morgen" else "Kein Unterricht" }
+    }
     fun build(
         info: WidgetScheduleEngine.AlarmWidgetInfo,
         snapshot: WidgetSnapshot,
@@ -302,6 +374,13 @@ object AlarmArtModelFactory {
 
 // ── Wochenplan Art ─────────────────────────────────────────────────────────
 
+data class WeekArtLesson(
+    val subject: String,
+    val color: Int,
+    val isCancelled: Boolean,
+    val hasChange: Boolean
+)
+
 data class WeekArtDay(
     val dayShort: String,
     val dayNumber: String,
@@ -314,7 +393,10 @@ data class WeekArtDay(
     val lessonCount: Int?,
     val hasCancellation: Boolean,
     val hasChange: Boolean,
-    val accent: Int
+    val accent: Int,
+    val endTimeText: String = "",
+    val lessons: List<WeekArtLesson> = emptyList(),
+    val changeSummary: String = ""
 )
 
 data class WeekArtModel(
@@ -324,6 +406,12 @@ data class WeekArtModel(
     val days: List<WeekArtDay>,
     val staleLabel: String?,
     val isNextWeek: Boolean
+)
+
+data class WeekMicroContent(
+    val kicker: String,
+    val hero: String,
+    val label: String?
 )
 
 object WeekArtModelFactory {
@@ -349,6 +437,19 @@ object WeekArtModelFactory {
             }
             val lessonCount = COUNT_REGEX.find(day.subline)?.groupValues?.getOrNull(1)?.toIntOrNull()
                 ?: if (!day.isFree && !day.isHoliday && day.hasCancellation) 0 else null
+            val changeSummary = day.changeSummary.trim().ifBlank {
+                day.subline.split(" · ")
+                    .map { it.trim() }
+                    .filter { it.isNotEmpty() && !it.contains("Std.", ignoreCase = true) }
+                    .joinToString(" · ")
+            }.ifBlank {
+                when {
+                    day.hasCancellation && day.hasChange -> "Entfall · Änderung"
+                    day.hasCancellation -> "Entfall"
+                    day.hasChange -> "Änderung"
+                    else -> ""
+                }
+            }
             WeekArtDay(
                 dayShort = day.dayShort.uppercase(),
                 dayNumber = day.dayNumber,
@@ -361,7 +462,18 @@ object WeekArtModelFactory {
                 lessonCount = lessonCount,
                 hasCancellation = day.hasCancellation,
                 hasChange = day.hasChange,
-                accent = accent
+                accent = accent,
+                endTimeText = day.endTimeText.trim(),
+                lessons = day.lessons.map { lesson ->
+                    WeekArtLesson(
+                        subject = lesson.subject.trim().ifBlank { "—" },
+                        color = if (lesson.isCancelled) ArtModelFactory.CANCELLED_SOFT else
+                            ArtModelFactory.subjectColorFor(lesson.courseKey, snapshot.subjectColorMap),
+                        isCancelled = lesson.isCancelled,
+                        hasChange = lesson.hasChange
+                    )
+                },
+                changeSummary = changeSummary
             )
         }
         return WeekArtModel(
@@ -372,6 +484,32 @@ object WeekArtModelFactory {
             staleLabel = ArtModelFactory.staleLabel(snapshot.isStale, snapshot.cachedAtMillis, nowMillis),
             isNextWeek = data.isNextWeek
         )
+    }
+
+    /** Content of the 2x1 strip: only today's day with start, end and change summary. */
+    fun microContent(model: WeekArtModel): WeekMicroContent {
+        val today = model.days.firstOrNull { it.isToday }
+            ?: return WeekMicroContent(
+                kicker = (model.title + model.abSuffix).uppercase(),
+                hero = model.rangeLabel,
+                label = null
+            )
+        val kicker = "${today.dayShort} ${today.dayNumber}"
+        if (today.isHoliday) {
+            return WeekMicroContent(kicker, "FERIEN", today.subline.ifBlank { null })
+        }
+        if (today.isFree) {
+            val hero = if (today.subject.equals("Kein Plan", ignoreCase = true)) "KEIN PLAN" else "FREI"
+            return WeekMicroContent(kicker, hero, today.subline.ifBlank { null })
+        }
+        val start = today.timeText.takeIf { it.isNotBlank() && it != "—" }
+        val end = today.endTimeText.takeIf { it.isNotBlank() && it != "—" }
+        if (start == null) {
+            return WeekMicroContent(kicker, "ENTFALL", today.changeSummary.ifBlank { "Nur Entfall" })
+        }
+        val hero = if (end != null && end != start) "$start–$end" else start
+        val label = today.changeSummary.ifBlank { "Keine Änderungen" }
+        return WeekMicroContent(kicker, hero, label)
     }
 
     fun description(model: WeekArtModel): String {

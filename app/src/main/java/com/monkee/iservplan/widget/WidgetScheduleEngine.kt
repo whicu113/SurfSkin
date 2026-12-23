@@ -705,6 +705,16 @@ object WidgetScheduleEngine {
 
     // ── Weekly timetable ──────────────────────────────────────────────────
 
+    data class WeekDayLesson(
+        val subject: String,
+        val courseKey: String,
+        val startTime: String,
+        val endTime: String,
+        val isCancelled: Boolean,
+        val hasChange: Boolean,
+        val statusLabel: String? = null
+    )
+
     data class WeekDaySummary(
         val date: LocalDate,
         val dayShort: String,
@@ -717,7 +727,10 @@ object WidgetScheduleEngine {
         val subline: String,
         val courseKey: String,
         val hasCancellation: Boolean,
-        val hasChange: Boolean
+        val hasChange: Boolean,
+        val endTimeText: String = "",
+        val lessons: List<WeekDayLesson> = emptyList(),
+        val changeSummary: String = ""
     )
 
     data class WeeklyTimetableData(
@@ -782,6 +795,7 @@ object WidgetScheduleEngine {
             }
             val raw = PlanParser.lessonsForDate(lessons, date, wednesdayAbConfig, holidays)
             val active = mergedBlocks(raw, date, includeCancelled = false)
+            val allBlocks = mergedBlocks(raw, date, includeCancelled = true)
             val cancelledCount = raw.count { it.status == LessonStatus.CANCELLED }
             val changeCount = raw.count {
                 it.status == LessonStatus.SUBSTITUTION ||
@@ -789,6 +803,30 @@ object WidgetScheduleEngine {
                     it.status == LessonStatus.SHIFTED ||
                     it.status == LessonStatus.EVA
             }
+            val dayLessons = allBlocks.map { block ->
+                val status = block.lesson.status
+                WeekDayLesson(
+                    subject = block.subject,
+                    courseKey = block.courseKey,
+                    startTime = block.startTime,
+                    endTime = block.endTime,
+                    isCancelled = block.isCancelled,
+                    hasChange = status == LessonStatus.SUBSTITUTION ||
+                        status == LessonStatus.ROOM_CHANGE ||
+                        status == LessonStatus.SHIFTED ||
+                        status == LessonStatus.EVA,
+                    statusLabel = block.statusLabel
+                )
+            }
+            val dayEnd = active.lastOrNull()?.endTime ?: allBlocks.lastOrNull()?.endTime ?: "—"
+            val changeParts = ArrayList<String>()
+            if (cancelledCount > 0) {
+                changeParts.add(if (cancelledCount == 1) "1 Entfall" else "$cancelledCount Entfälle")
+            }
+            if (changeCount > 0) {
+                changeParts.add(if (changeCount == 1) "1 Änderung" else "$changeCount Änderungen")
+            }
+            val changeSummary = changeParts.joinToString(" · ")
             val first = active.firstOrNull()
             if (first == null && cancelledCount == 0) {
                 return@map WeekDaySummary(
@@ -829,7 +867,10 @@ object WidgetScheduleEngine {
                 subline = parts.joinToString(" · "),
                 courseKey = first?.courseKey ?: "",
                 hasCancellation = cancelledCount > 0,
-                hasChange = changeCount > 0
+                hasChange = changeCount > 0,
+                endTimeText = dayEnd,
+                lessons = dayLessons,
+                changeSummary = changeSummary
             )
         }
         return WeeklyTimetableData("WOCHE", range, days, weekend)

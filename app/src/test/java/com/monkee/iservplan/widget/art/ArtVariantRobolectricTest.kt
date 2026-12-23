@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.drawable.BitmapDrawable
@@ -21,6 +22,8 @@ import androidx.test.core.app.ApplicationProvider
 import com.monkee.iservplan.R
 import com.monkee.iservplan.alarm.SchoolAlarmScheduler
 import com.monkee.iservplan.data.AbWeekCalendar
+import com.monkee.iservplan.data.HolidayKind
+import com.monkee.iservplan.data.HolidayPeriod
 import com.monkee.iservplan.data.PrefsManager
 import com.monkee.iservplan.model.Lesson
 import com.monkee.iservplan.model.LessonStatus
@@ -42,6 +45,9 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowAppWidgetManager
 import org.xmlpull.v1.XmlPullParser
+import java.io.File
+import java.io.FileOutputStream
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.util.TimeZone
@@ -222,45 +228,59 @@ class ArtVariantRobolectricTest {
     }
 
     @Test
-    fun `today micro header fits beside badge and leaves room for content`() {
+    fun `today micro shows one statement and danach label instead of plus counter`() {
         val snapshot = freshSnapshot()
-        fun modelAt(now: LocalDateTime, snap: WidgetSnapshot, nowMillis: Long = now.atZone(zone).toInstant().toEpochMilli()): TodayArtModel {
+        fun modelAt(now: LocalDateTime, snap: WidgetSnapshot = snapshot): TodayArtModel {
             val data = WidgetScheduleEngine.todayTimetable(
                 snap.lessons, now, snap.wednesdayAbConfig, snap.holidays, snap.hasCourses, snap.hasCache
             )
-            return TodayArtModelFactory.build(data, snap, now, nowMillis)
+            return TodayArtModelFactory.build(data, snap, now, now.atZone(zone).toInstant().toEpochMilli())
         }
-        val emptySnap = snapshot.copy(lessons = emptyList(), hasCourses = false, hasCache = false, isStale = false)
-        val stale = staleSnapshot()
+        // Monday 09:50: Physik is running; the next active lesson is Gemeinschaftskunde.
+        val running = TodayArtModelFactory.microFocus(modelAt(inClass))
+        assertNotNull("running focus missing", running)
+        assertTrue(running!!.item.isCurrent)
+        assertEquals("Physik", running.item.subject)
+        assertEquals("danach: Gemeinschaftskunde", running.label)
+        assertFalse(running.label!!.startsWith("+") || running.label!!.contains("+"))
+
+        // Before school on Monday: next lesson plus its start time as the single short label.
+        val beforeSchool = TodayArtModelFactory.microFocus(modelAt(LocalDateTime.of(2026, 12, 7, 7, 30)))
+        assertNotNull(beforeSchool)
+        assertFalse(beforeSchool!!.item.isCurrent)
+        assertEquals("Mathematik", beforeSchool.item.subject)
+        assertEquals("ab 07:55", beforeSchool.label)
+
+        // Weekend / no plan have a clear empty title and no focus item.
+        val weekend = modelAt(LocalDateTime.of(2026, 12, 12, 10, 0))
+        assertNull(TodayArtModelFactory.microFocus(weekend))
+        assertEquals("Wochenende", TodayArtModelFactory.microEmptyTitle(weekend))
+        val noPlanSnap = snapshot.copy(lessons = emptyList(), hasCourses = false, hasCache = false, isStale = false)
+        val noPlan = modelAt(inClass, noPlanSnap)
+        assertNull(TodayArtModelFactory.microFocus(noPlan))
+        assertEquals("Kein Plan", TodayArtModelFactory.microEmptyTitle(noPlan))
+
+        // Rendering the 2x1 strip works for every state, stale included.
         val states = listOf(
-            "school" to modelAt(inClass, snapshot, inClassMillis),
-            "free day" to modelAt(LocalDateTime.of(2026, 12, 12, 9, 0), snapshot),
-            "after school" to modelAt(LocalDateTime.of(2026, 12, 7, 15, 0), snapshot),
-            "no plan" to modelAt(inClass, emptySnap, inClassMillis),
-            "stale" to modelAt(inClass, stale, inClassMillis)
+            "running" to snapshot,
+            "weekend" to snapshot
         )
-        assertNotNull("stale state missing", states.last().second.staleLabel)
-        for ((name, model) in states) {
-            for (width in listOf(110f, 180f)) {
-                val painter = TodayTimetableArtPainter(context, width, 60f, ArtCanvasTier.MICRO)
-                val layout = painter.microHeaderLayout(model)
-                assertTrue("$name@$width header blank", layout.headerText.isNotBlank())
-                assertTrue(
-                    "$name@$width header '${layout.headerText}' at ${layout.headerSize}dp is ${layout.headerWidth} wide, max ${layout.headerMaxWidth}",
-                    layout.headerWidth <= layout.headerMaxWidth + 0.5f
+        for ((name, snap) in states) {
+            val at = if (name == "weekend") LocalDateTime.of(2026, 12, 12, 10, 0) else inClass
+            val millis = at.atZone(zone).toInstant().toEpochMilli()
+            for ((w, h) in listOf(110 to 60, 160 to 70, 180 to 60)) {
+                val root = inflate(
+                    TodayTimetableArtRenderer.buildViews(context, snap, 44, options(w, h), at, zone, millis), w, h
                 )
-                assertTrue(
-                    "$name@$width header runs under badge: ${layout.headerX + layout.headerWidth} > ${layout.badgeLeft - 3.5f}",
-                    layout.headerX + layout.headerWidth <= layout.badgeLeft - 3.5f
-                )
-                assertTrue(
-                    "$name@$width content top ${layout.contentTop} overlaps badge bottom ${layout.badgeBottom}",
-                    layout.contentTop >= layout.badgeBottom + 1.0f
-                )
-                assertTrue("$name@$width content top too low: ${layout.contentTop}", layout.contentTop < 46f)
-                assertTrue("$name@$width badge leaves no header room: ${layout.headerMaxWidth}", layout.headerMaxWidth > 12f)
+                assertBitmapWithinLimits("Today micro $name ${w}x$h", imageBitmap(root))
             }
         }
+        val stale = staleSnapshot()
+        val staleRoot = inflate(
+            TodayTimetableArtRenderer.buildViews(context, stale, 45, options(110, 60), inClass, zone, inClassMillis), 110, 60
+        )
+        assertBitmapWithinLimits("Today micro stale", imageBitmap(staleRoot))
+        assertDescription(staleRoot.findViewById(R.id.art_image), "Cache alt")
     }
 
     // ── Next break ───────────────────────────────────────────────────────
@@ -566,18 +586,23 @@ class ArtVariantRobolectricTest {
         assertBitmapWithinLimits("Week API 26", imageBitmap(weekRoot), requirePainted = false)
 
         val ns = "http://schemas.android.com/apk/res/android"
-        for (resId in listOf(
-            R.xml.widget_today_art_info, R.xml.widget_next_break_art_info,
-            R.xml.widget_school_alarm_art_info, R.xml.widget_weekly_art_info
-        )) {
+        val baseSpecs = listOf(
+            Triple(R.xml.widget_today_art_info, 110, "TodayTimetableArtWidgetConfigureActivity"),
+            Triple(R.xml.widget_next_break_art_info, 110, "NextBreakArtWidgetConfigureActivity"),
+            Triple(R.xml.widget_school_alarm_art_info, 40, "SchoolAlarmArtWidgetConfigureActivity"),
+            Triple(R.xml.widget_weekly_art_info, 110, "WeeklyTimetableArtWidgetConfigureActivity")
+        )
+        for ((resId, minDp, configureClass) in baseSpecs) {
             val parser = parseProvider(resId)
-            assertDpAttribute(parser, "minWidth", 110)
-            assertDpAttribute(parser, "minHeight", 60)
-            assertDpAttribute(parser, "minResizeWidth", 110)
-            assertDpAttribute(parser, "minResizeHeight", 60)
+            assertDpAttribute(parser, "minWidth", minDp)
+            assertDpAttribute(parser, "minHeight", if (minDp == 40) 40 else 60)
+            assertDpAttribute(parser, "minResizeWidth", minDp)
+            assertDpAttribute(parser, "minResizeHeight", if (minDp == 40) 40 else 60)
             assertEquals(0, parser.getAttributeResourceValue(ns, "previewLayout", 0))
             assertEquals(0, parser.getAttributeIntValue(ns, "targetCellWidth", 0))
             assertEquals(0, parser.getAttributeIntValue(ns, "targetCellHeight", 0))
+            val configure = parser.getAttributeValue(ns, "configure").orEmpty()
+            assertTrue("configure=$configure", configure.endsWith(configureClass))
             assertTrue(parser.getAttributeResourceValue(ns, "initialLayout", 0) != 0)
             assertTrue(parser.getAttributeResourceValue(ns, "description", 0) != 0)
         }
@@ -600,22 +625,35 @@ class ArtVariantRobolectricTest {
 
     @Test
     fun `manifest metadata previews and layouts register four small independent variants`() {
+        data class ProviderSpec(
+            val receiverClass: Class<*>,
+            val xmlRes: Int,
+            val previewLayout: Int,
+            val previewDrawable: Int,
+            val cells: Pair<Int, Int>,
+            val minDp: Int,
+            val configureClass: String
+        )
         val providers = listOf(
-            Triple(
+            ProviderSpec(
                 TodayTimetableArtWidgetProvider::class.java, R.xml.widget_today_art_info,
-                Triple(R.layout.widget_preview_today_art, R.drawable.widget_today_art_preview, 3 to 2)
+                R.layout.widget_preview_today_art, R.drawable.widget_today_art_preview, 3 to 2, 110,
+                "TodayTimetableArtWidgetConfigureActivity"
             ),
-            Triple(
+            ProviderSpec(
                 NextBreakArtWidgetProvider::class.java, R.xml.widget_next_break_art_info,
-                Triple(R.layout.widget_preview_break_art, R.drawable.widget_break_art_preview, 3 to 2)
+                R.layout.widget_preview_break_art, R.drawable.widget_break_art_preview, 3 to 2, 110,
+                "NextBreakArtWidgetConfigureActivity"
             ),
-            Triple(
+            ProviderSpec(
                 SchoolAlarmArtWidgetProvider::class.java, R.xml.widget_school_alarm_art_info,
-                Triple(R.layout.widget_preview_alarm_art, R.drawable.widget_alarm_art_preview, 2 to 2)
+                R.layout.widget_preview_alarm_art, R.drawable.widget_alarm_art_preview, 2 to 2, 40,
+                "SchoolAlarmArtWidgetConfigureActivity"
             ),
-            Triple(
+            ProviderSpec(
                 WeeklyTimetableArtWidgetProvider::class.java, R.xml.widget_weekly_art_info,
-                Triple(R.layout.widget_preview_week_art, R.drawable.widget_week_art_preview, 4 to 3)
+                R.layout.widget_preview_week_art, R.drawable.widget_week_art_preview, 4 to 3, 110,
+                "WeeklyTimetableArtWidgetConfigureActivity"
             )
         )
         val receivers = context.packageManager.queryBroadcastReceivers(
@@ -632,8 +670,12 @@ class ArtVariantRobolectricTest {
         val expectedPreviewSizes = listOf(480 to 320, 480 to 320, 320 to 320, 640 to 480)
         val ns = "http://schemas.android.com/apk/res/android"
 
-        providers.forEachIndexed { index, (receiverClass, xmlRes, previewTriple) ->
-            val (previewLayout, previewDrawable, cells) = previewTriple
+        providers.forEachIndexed { index, spec ->
+            val receiverClass = spec.receiverClass
+            val xmlRes = spec.xmlRes
+            val previewLayout = spec.previewLayout
+            val previewDrawable = spec.previewDrawable
+            val cells = spec.cells
             assertTrue("${receiverClass.simpleName} not in manifest", receivers.contains(receiverClass.name))
             val info = context.packageManager.getReceiverInfo(
                 ComponentName(context, receiverClass), PackageManager.GET_META_DATA
@@ -655,20 +697,41 @@ class ArtVariantRobolectricTest {
 
             // Provider XML resolves to the v31 variant on API 34.
             val parser = parseProvider(xmlRes)
-            assertDpAttribute(parser, "minWidth", 110)
-            assertDpAttribute(parser, "minHeight", 60)
-            assertDpAttribute(parser, "minResizeWidth", 110)
-            assertDpAttribute(parser, "minResizeHeight", 60)
+            assertDpAttribute(parser, "minWidth", spec.minDp)
+            assertDpAttribute(parser, "minHeight", if (spec.minDp == 40) 40 else 60)
+            assertDpAttribute(parser, "minResizeWidth", spec.minDp)
+            assertDpAttribute(parser, "minResizeHeight", if (spec.minDp == 40) 40 else 60)
             val resizeRaw = parser.getAttributeValue(ns, "resizeMode")
             assertTrue("resizeMode=$resizeRaw", resizeRaw == "horizontal|vertical" || resizeRaw == "0x3" || parser.getAttributeIntValue(ns, "resizeMode", 0) == 3)
             assertEquals(1_800_000, parser.getAttributeIntValue(ns, "updatePeriodMillis", 0))
-            assertNull(parser.getAttributeValue(ns, "configure"))
+            val configure = parser.getAttributeValue(ns, "configure").orEmpty()
+            assertTrue("configure=$configure", configure.endsWith(spec.configureClass))
+            val features = parser.getAttributeValue(ns, "widgetFeatures").orEmpty()
+            assertTrue("widgetFeatures=$features", features.contains("reconfigurable") || parser.getAttributeIntValue(ns, "widgetFeatures", 0) != 0)
             assertTrue(parser.getAttributeResourceValue(ns, "description", 0) != 0)
             assertTrue(parser.getAttributeResourceValue(ns, "initialLayout", 0) != 0)
             val previewAttr = parser.getAttributeResourceValue(ns, "previewLayout", 0)
             assertEquals(previewLayout, previewAttr)
             assertEquals(cells.first, parser.getAttributeIntValue(ns, "targetCellWidth", 0))
             assertEquals(cells.second, parser.getAttributeIntValue(ns, "targetCellHeight", 0))
+        }
+
+        // Each variant registers its own configure activity for APPWIDGET_CONFIGURE.
+        val configureActivities = context.packageManager.queryIntentActivities(
+            Intent("android.appwidget.action.APPWIDGET_CONFIGURE").setPackage(context.packageName),
+            PackageManager.MATCH_ALL
+        ).mapNotNull { it.activityInfo?.name }.toSet()
+        val expectedConfigure = listOf(
+            NextLessonArtWidgetConfigureActivity::class.java,
+            TodayTimetableArtWidgetConfigureActivity::class.java,
+            NextBreakArtWidgetConfigureActivity::class.java,
+            SchoolAlarmArtWidgetConfigureActivity::class.java,
+            WeeklyTimetableArtWidgetConfigureActivity::class.java
+        )
+        for (clazz in expectedConfigure) {
+            assertTrue("${clazz.simpleName} not registered for APPWIDGET_CONFIGURE", configureActivities.contains(clazz.name))
+            val info = context.packageManager.getActivityInfo(ComponentName(context, clazz), 0)
+            assertTrue("${clazz.simpleName} must be exported", info.exported)
         }
 
         // Strings exist for picker labels and descriptions.
@@ -715,6 +778,274 @@ class ArtVariantRobolectricTest {
         }
         WidgetUpdateManager.refreshAll(context)
         ids.forEach { id -> assertNotNull("hub refresh after callbacks lost widget $id", shadowManager.getViewFor(id)) }
+    }
+
+    // ── Rework checks: alarm 1x1, photos, week blocks, poster typography ──
+
+    private fun alarmInfo(
+        snapshot: WidgetSnapshot,
+        enabled: Boolean,
+        exactAllowed: Boolean,
+        armed: Boolean,
+        now: LocalDateTime = inClass,
+        holidays: List<HolidayPeriod> = snapshot.holidays
+    ): WidgetScheduleEngine.AlarmWidgetInfo = WidgetScheduleEngine.alarmInfo(
+        lessons = snapshot.lessons,
+        now = now,
+        alarmEnabled = enabled,
+        leadMinutes = 30,
+        exactAlarmAllowed = exactAllowed,
+        alarmArmedInSystem = armed,
+        fullScreenAllowed = true,
+        zoneId = zone,
+        wednesdayAbConfig = snapshot.wednesdayAbConfig,
+        holidays = holidays,
+        hasCourses = snapshot.hasCourses,
+        hasCache = snapshot.hasCache
+    )
+
+    private fun colourSaturation(color: Int): Float {
+        val max = maxOf(Color.red(color), Color.green(color), Color.blue(color))
+        val min = minOf(Color.red(color), Color.green(color), Color.blue(color))
+        return if (max == 0) 0f else (max - min).toFloat() / max.toFloat()
+    }
+
+    private fun saturatedFraction(bitmap: Bitmap): Float {
+        var total = 0
+        var coloured = 0
+        var y = 0
+        while (y < bitmap.height) {
+            var x = 0
+            while (x < bitmap.width) {
+                val c = bitmap.getPixel(x, y)
+                if (Color.alpha(c) > 0) {
+                    total++
+                    if (colourSaturation(c) > 0.20f) coloured++
+                }
+                x += 2
+            }
+            y += 2
+        }
+        return if (total == 0) 0f else coloured.toFloat() / total.toFloat()
+    }
+
+    @Test
+    fun `alarm 1x1 uses only clock colours per state and warns without colouring`() {
+        val snapshot = freshSnapshot()
+        val on = AlarmArtModelFactory.build(alarmInfo(snapshot, true, true, true), snapshot, inClassMillis)
+        val off = AlarmArtModelFactory.build(alarmInfo(snapshot, false, true, false), snapshot, inClassMillis)
+        val problem = AlarmArtModelFactory.build(alarmInfo(snapshot, true, false, false), snapshot, inClassMillis)
+        assertEquals(AlarmArtState.ON, on.state)
+        assertEquals(AlarmArtState.OFF, off.state)
+        assertEquals(AlarmArtState.PROBLEM, problem.state)
+        assertEquals("Schulwecker an", AlarmArtModelFactory.iconDescription(on))
+        assertEquals("Schulwecker aus", AlarmArtModelFactory.iconDescription(off))
+        assertEquals("Schulwecker Problem", AlarmArtModelFactory.iconDescription(problem))
+
+        val density = context.resources.displayMetrics.density
+        fun icon(model: AlarmArtModel): Bitmap = ArtBitmapSurface.render(72f, 72f, density) { c, w, h ->
+            SchoolAlarmArtPainter(context, w, h, ArtCanvasTier.MICRO).paint(c, model)
+        }
+        val onBmp = icon(on)
+        val offBmp = icon(off)
+        val probBmp = icon(problem)
+        for ((name, bmp) in listOf("on" to onBmp, "off" to offBmp, "problem" to probBmp)) {
+            assertBitmapWithinLimits("Alarm 1x1 $name", bmp)
+        }
+        val onSat = saturatedFraction(onBmp)
+        val offSat = saturatedFraction(offBmp)
+        val probSat = saturatedFraction(probBmp)
+        assertTrue("an must be coloured, sat=$onSat", onSat > 0.08f)
+        assertTrue("aus must be completely grey, sat=$offSat", offSat < 0.002f)
+        assertTrue("problem must stay mostly grey with only the small warning coloured, sat=$probSat", probSat in 0.0005f..0.06f)
+
+        // Holidays with the switch on still count as "an" and stay coloured.
+        val holidayPeriods = listOf(
+            HolidayPeriod("2026/27", HolidayKind.WEIHNACHTEN, LocalDate.of(2026, 12, 21), LocalDate.of(2027, 1, 5))
+        )
+        val holiday = AlarmArtModelFactory.build(
+            alarmInfo(snapshot, true, true, true, holidays = holidayPeriods), snapshot, inClassMillis
+        )
+        assertTrue(
+            "holiday alarm phase was ${holiday.phase}",
+            holiday.phase == WidgetScheduleEngine.AlarmPhase.NO_UPCOMING_LESSON || holiday.phase == WidgetScheduleEngine.AlarmPhase.SCHEDULED
+        )
+        assertEquals(AlarmArtState.ON, holiday.state)
+        val holidaySat = saturatedFraction(icon(holiday))
+        assertTrue("holiday alarm must stay coloured, sat=$holidaySat", holidaySat > 0.08f)
+
+        // Explicitly no upcoming lesson while enabled: still "an" and coloured.
+        val noLessonInfo = alarmInfo(snapshot, true, true, true).copy(
+            phase = WidgetScheduleEngine.AlarmPhase.NO_UPCOMING_LESSON,
+            statusLabel = "KEIN TERMIN",
+            wakeTime = "—",
+            wakeCaption = "Kein Unterricht",
+            isActuallyScheduled = false
+        )
+        val noLesson = AlarmArtModelFactory.build(noLessonInfo, snapshot, inClassMillis)
+        assertEquals(AlarmArtState.ON, noLesson.state)
+        assertTrue("no upcoming lesson must stay coloured", saturatedFraction(icon(noLesson)) > 0.08f)
+        assertEquals("FREI", AlarmArtModelFactory.microHero(noLesson))
+        assertEquals("Kein Unterricht", AlarmArtModelFactory.microLabel(noLesson))
+
+        // Widget renderer reports the state in the 1x1 contentDescription (no text, no time).
+        prefs.alarmEnabled = false
+        val offRoot = inflate(
+            SchoolAlarmArtRenderer.buildViews(context, snapshot, 102, options(72, 72), inClass, zone, inClassMillis), 72, 72
+        )
+        assertBitmapWithinLimits("Alarm 1x1 off render", imageBitmap(offRoot))
+        val offImage = offRoot.findViewById<ImageView>(R.id.art_image)
+        assertEquals("Schulwecker aus", offImage.contentDescription.toString())
+
+        // 2x1: one large statement plus one short label; off and problems stay readable.
+        assertEquals("07:25", AlarmArtModelFactory.microHero(on))
+        assertEquals("Morgen", AlarmArtModelFactory.microLabel(on))
+        assertEquals("AUS", AlarmArtModelFactory.microHero(off))
+        assertEquals("Wecker aus", AlarmArtModelFactory.microLabel(off))
+        assertEquals("07:25", AlarmArtModelFactory.microHero(problem))
+        assertEquals("Berechtigung fehlt", AlarmArtModelFactory.microLabel(problem))
+        for ((name, model) in listOf("on" to on, "off" to off, "problem" to problem)) {
+            val bmp = ArtBitmapSurface.render(160f, 70f, density) { c, w, h ->
+                SchoolAlarmArtPainter(context, w, h, ArtCanvasTier.MICRO).paint(c, model)
+            }
+            assertBitmapWithinLimits("Alarm 2x1 $name", bmp)
+        }
+    }
+
+    @Test
+    fun `all four art widgets accept an optional photo and keep their design without one`() {
+        val snapshot = freshSnapshot()
+        val photoFile = File(context.cacheDir, "art_widget_photo_test.png")
+        val source = Bitmap.createBitmap(240, 160, Bitmap.Config.ARGB_8888)
+        val sourceCanvas = Canvas(source)
+        sourceCanvas.drawColor(Color.rgb(40, 120, 220))
+        sourceCanvas.drawCircle(180f, 40f, 40f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(255, 190, 60) })
+        FileOutputStream(photoFile).use { source.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        source.recycle()
+        val cfg = ArtWidgetConfig(imagePath = photoFile.absolutePath, palette = null)
+
+        val builders: List<Triple<String, (Bundle, ArtWidgetConfig) -> android.widget.RemoteViews, Pair<Int, Int>>> = listOf(
+            Triple("today", { o, cf -> TodayTimetableArtRenderer.buildViews(context, snapshot, 111, o, inClass, zone, inClassMillis, cf) }, 250 to 140),
+            Triple("break", { o, cf -> NextBreakArtRenderer.buildViews(context, snapshot, 112, o, duringBreak, zone, breakMillis, cf) }, 250 to 140),
+            Triple("alarm", { o, cf -> SchoolAlarmArtRenderer.buildViews(context, snapshot, 113, o, inClass, zone, inClassMillis, cf) }, 180 to 120),
+            Triple("week", { o, cf -> WeeklyTimetableArtRenderer.buildViews(context, snapshot, 114, o, inClass, zone, inClassMillis, cf) }, 320 to 220)
+        )
+        for ((name, build, size) in builders) {
+            val plainRoot = inflate(build(options(size.first, size.second), ArtWidgetConfig()), size.first, size.second)
+            val photoRoot = inflate(build(options(size.first, size.second), cfg), size.first, size.second)
+            val plain = imageBitmap(plainRoot)
+            val withPhoto = imageBitmap(photoRoot)
+            assertBitmapWithinLimits("$name plain", plain)
+            assertBitmapWithinLimits("$name photo", withPhoto)
+            val photoDesc = photoRoot.findViewById<ImageView>(R.id.art_image).contentDescription.toString()
+            assertTrue("$name photo description missing marker: $photoDesc", photoDesc.contains("mit eigenem Foto"))
+            val plainDesc = plainRoot.findViewById<ImageView>(R.id.art_image).contentDescription.toString()
+            assertFalse("$name plain must not claim a photo: $plainDesc", plainDesc.contains("mit eigenem Foto"))
+            assertFalse("$name photo did not change the bitmap", plain.sameAs(withPhoto))
+        }
+
+        // Alarm 1x1 with photo: on = coloured, off = completely grey including the photo.
+        val onModel = AlarmArtModelFactory.build(alarmInfo(snapshot, true, true, true), snapshot, inClassMillis)
+        val offModel = AlarmArtModelFactory.build(alarmInfo(snapshot, false, true, false), snapshot, inClassMillis)
+        val photoBitmap = BitmapFactory.decodeFile(photoFile.absolutePath)
+        assertNotNull("test photo missing", photoBitmap)
+        val density = context.resources.displayMetrics.density
+        fun iconWithPhoto(model: AlarmArtModel): Bitmap = ArtBitmapSurface.render(72f, 72f, density) { c, w, h ->
+            SchoolAlarmArtPainter(context, w, h, ArtCanvasTier.MICRO).paint(c, model, photoBitmap)
+        }
+        val onPhoto = iconWithPhoto(onModel)
+        val offPhoto = iconWithPhoto(offModel)
+        val onSat = saturatedFraction(onPhoto)
+        val offSat = saturatedFraction(offPhoto)
+        assertTrue("an with photo must stay coloured, sat=$onSat", onSat > 0.05f)
+        assertTrue("aus with photo must be grey, sat=$offSat", offSat < 0.002f)
+        val offPhotoRoot = inflate(
+            SchoolAlarmArtRenderer.buildViews(context, snapshot, 116, options(72, 72), inClass, zone, inClassMillis, cfg), 72, 72
+        )
+        assertEquals("Schulwecker aus", offPhotoRoot.findViewById<ImageView>(R.id.art_image).contentDescription.toString())
+        photoBitmap.recycle()
+        photoFile.delete()
+    }
+
+    @Test
+    fun `week model fills lesson blocks and 2x1 shows only today`() {
+        val snapshot = freshSnapshot()
+        val monday = inClass.toLocalDate()
+        val data = WidgetScheduleEngine.weeklyTimetable(
+            snapshot.lessons, monday, snapshot.wednesdayAbConfig, snapshot.holidays, snapshot.hasCourses, snapshot.hasCache
+        )
+        val model = WeekArtModelFactory.build(data, snapshot, monday, inClassMillis)
+        val mon = model.days.first { it.isToday }
+        assertEquals("11:20", mon.endTimeText)
+        assertEquals(5, mon.lessons.size)
+        assertEquals("Deutsch", mon.lessons.last().subject)
+        assertTrue(mon.lessons.last().isCancelled)
+        assertFalse(mon.lessons.first().isCancelled)
+        assertEquals("1 Entfall", mon.changeSummary)
+        val thursday = model.days.first { it.dayShort == "DO" }
+        assertTrue(thursday.lessons.any { it.hasChange })
+        assertEquals("1 Änderung", thursday.changeSummary)
+        val micro = WeekArtModelFactory.microContent(model)
+        assertEquals("MO 7", micro.kicker)
+        assertEquals("07:55–11:20", micro.hero)
+        assertEquals("1 Entfall", micro.label)
+
+        val saturday = LocalDateTime.of(2026, 12, 12, 10, 0)
+        val satMillis = saturday.atZone(zone).toInstant().toEpochMilli()
+        val nextData = WidgetScheduleEngine.weeklyTimetable(
+            snapshot.lessons, saturday.toLocalDate(), snapshot.wednesdayAbConfig, snapshot.holidays,
+            snapshot.hasCourses, snapshot.hasCache
+        )
+        val nextModel = WeekArtModelFactory.build(nextData, snapshot, saturday.toLocalDate(), satMillis)
+        assertTrue(nextModel.days.none { it.isToday })
+        val nextMicro = WeekArtModelFactory.microContent(nextModel)
+        assertEquals("14.–18.12.", nextMicro.hero)
+        assertNull(nextMicro.label)
+
+        for ((w, h) in listOf(110 to 60, 160 to 70, 320 to 220)) {
+            val root = inflate(
+                WeeklyTimetableArtRenderer.buildViews(context, snapshot, 121, options(w, h), inClass, zone, inClassMillis), w, h
+            )
+            assertBitmapWithinLimits("Week rework ${w}x$h", imageBitmap(root))
+        }
+    }
+
+    @Test
+    fun `next lesson splits Gemeinschaftskunde as one unit and poster still renders`() {
+        assertEquals(listOf("GEMEINSCHAFTS-", "KUNDE"), ArtTypography.posterLines("Gemeinschaftskunde"))
+        assertEquals(listOf("Gemeinschafts-", "kunde"), ArtTypography.hyphenSplit("Gemeinschaftskunde"))
+        assertEquals(listOf("Gemeinschafts-", "kunde"), ArtTypography.editorialLines("Gemeinschaftskunde"))
+        val txt = ArtText(context)
+        val paint = txt.paint(20f, txt.sgBold, Color.BLACK)
+        val lines = txt.fitOrWrap(paint, "Gemeinschaftskunde", 60f, 20f, 8f, tracking = -0.1f)
+        assertEquals(listOf("Gemeinschafts-", "kunde"), lines)
+
+        val snapshot = freshSnapshot()
+        val posterNow = LocalDateTime.of(2026, 12, 7, 10, 45)
+        val posterMillis = posterNow.atZone(zone).toInstant().toEpochMilli()
+        val info = WidgetScheduleEngine.nextLesson(
+            snapshot.lessons, posterNow, zone, snapshot.wednesdayAbConfig, snapshot.holidays,
+            snapshot.hasCourses, snapshot.hasCache
+        )
+        val model = ArtModelFactory.build(info, snapshot, ArtWidgetConfig(style = ArtStyle.POSTER), ArtStyle.POSTER, posterMillis)
+        assertEquals("Gemeinschaftskunde", model.subject)
+        for ((w, h, compact) in listOf(Triple(250f, 140f, true), Triple(320f, 220f, false))) {
+            val bitmap = ArtBitmapRenderer.render(context, model, w, h, context.resources.displayMetrics.density, compact)
+            assertBitmapWithinLimits("NextLesson poster ${w}x$h", bitmap)
+        }
+    }
+
+    @Test
+    fun `deleting an art widget removes its photo config`() {
+        val provider = TodayTimetableArtWidgetProvider()
+        val file = File(ArtConfigStore.imageDir(context), "art_1001.jpg").apply { writeBytes(byteArrayOf(1, 2, 3)) }
+        ArtConfigStore.save(context, 1001, ArtWidgetConfig(style = ArtStyle.EDITORIAL, imagePath = file.absolutePath, palette = ArtImagePalette(1, 2, 3)))
+        ArtConfigStore.save(context, 1002, ArtWidgetConfig(style = ArtStyle.COVER, imagePath = file.absolutePath, palette = ArtImagePalette(1, 2, 3)))
+        provider.onDeleted(context, intArrayOf(1001, 1002))
+        assertFalse("photo file not deleted", file.exists())
+        assertEquals(ArtStyle.COVER, ArtConfigStore.load(context, 1001).style)
+        assertNull(ArtConfigStore.load(context, 1001).imagePath)
+        assertNull(ArtConfigStore.load(context, 1002).imagePath)
     }
 
     // ── Shared typography helpers ────────────────────────────────────────

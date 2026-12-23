@@ -260,17 +260,20 @@ internal class ArtText(context: Context) {
             paint.textSize = size
             return listOf(first, second)
         }
-        // Single very long word: split at a sensible point with a typographic hyphen.
+        // Single very long word: split at a compound boundary with a typographic hyphen
+        // (Gemeinschafts- / kunde), both lines at the same size as one unit.
         if (value.length > 8) {
-            val idx = (value.length * 0.58f).roundToInt().coerceIn(4, value.length - 3)
-            val first = value.take(idx) + "-"
-            val second = value.drop(idx)
-            val size = min(
-                fitSize(paint, first, maxWidth, maxSize, minSize, tracking),
-                fitSize(paint, second, maxWidth, maxSize, minSize, tracking)
-            )
-            paint.textSize = size
-            return listOf(first, second)
+            val parts = ArtTypography.hyphenSplit(value)
+            if (parts.size == 2) {
+                val first = parts[0]
+                val second = parts[1]
+                val size = min(
+                    fitSize(paint, first, maxWidth, maxSize, minSize, tracking),
+                    fitSize(paint, second, maxWidth, maxSize, minSize, tracking)
+                )
+                paint.textSize = size
+                return listOf(first, second)
+            }
         }
         return listOf(value)
     }
@@ -367,8 +370,8 @@ class ArtCanvasPainter(
 
         var aboveTop = bottomRowTop
         if (progress != null) {
-            val barH = if (compact) 2.2f else 2.6f
-            val barTop = bottomRowTop - (if (compact) 4.4f else 6.0f) - barH
+            val barH = if (compact) 3.4f else 4.2f
+            val barTop = bottomRowTop - (if (compact) 5.2f else 6.6f) - barH
             val trackPaint = fill(alpha(cream, 72))
             val fillPaint = fill(accent)
             val fullW = W - 2f * m
@@ -493,13 +496,13 @@ class ArtCanvasPainter(
         var aboveArtist = artistTop
         var timesTop = artistTop
         if (progress != null) {
-            val timeSize = if (compact) 7.6f else 8.4f
+            val timeSize = if (compact) 7.8f else 8.8f
             val timeRowPaint = txt.paint(timeSize, txt.interBold, alpha(ink, 235))
             val timeBox = txt.boxHeight(timeRowPaint)
-            timesTop = artistTop - (if (compact) 3.2f else 4.8f) - timeBox
-            val barH = if (compact) 3.2f else 5.2f
-            val barTop = timesTop - (if (compact) 1.8f else 2.8f) - barH
-            val track = txt.paint(0f, txt.inter, Color.argb(118, 244, 239, 227))
+            timesTop = artistTop - (if (compact) 3.6f else 5.2f) - timeBox
+            val barH = if (compact) 4.2f else 6.4f
+            val barTop = timesTop - (if (compact) 2.2f else 3.2f) - barH
+            val track = txt.paint(0f, txt.inter, Color.argb(128, 244, 239, 227))
             canvas.drawRoundRect(RectF(m, barTop, W - m, barTop + barH), barH / 2f, barH / 2f, track)
             val fullW = W - 2f * m
             val fillW = max(barH, fullW * progress / 100f)
@@ -508,11 +511,12 @@ class ArtCanvasPainter(
                 txt.draw(canvas, model.startTime, m, timesTop, timeRowPaint, tracking = 0.35f)
             }
             if (model.endTime.isNotBlank()) {
-                txt.draw(canvas, model.endTime, W - m, timesTop, timeRowPaint, tracking = 0.35f, align = Paint.Align.RIGHT)
+                // Keep the end time inside the left column so it never stacks right above the countdown.
+                txt.draw(canvas, model.endTime, m + leftColW, timesTop, timeRowPaint, tracking = 0.35f, align = Paint.Align.RIGHT)
             }
             aboveArtist = barTop
         }
-        val ruleBottomY = aboveArtist - (if (compact) 4.2f else 5.6f) - ruleH
+        val ruleBottomY = aboveArtist - (if (compact) 4.6f else 6.2f) - ruleH
 
         // Subject: two-line Swiss poster typography, fitted between the rules.
         val maxW = W - 2f * m
@@ -532,30 +536,31 @@ class ArtCanvasPainter(
             val y = areaTop + ((areaH - glyphH) / 2f).coerceAtLeast(0f)
             txt.drawVisualTop(canvas, lines[0], m - 0.4f, y, titlePaint, tracking = -0.2f)
         } else {
+            // Both lines share ONE size and tight leading, so the split subject reads as a
+            // single typographic unit (GEMEINSCHAFTS- / KUNDE instead of small + huge).
             val line1 = lines[0]
             val line2 = lines[1]
-            val gap = if (compact) 1.0f else 1.8f
-            val maxLine1 = if (compact) 16f else 22f
-            val maxLine2 = if (compact) 52f else 78f
-            var s1 = txt.fitSize(titlePaint, line1, maxW, maxLine1, 7f, tracking = -0.2f)
-            var s2 = txt.fitSize(titlePaint, line2, maxW, maxLine2, 7f, tracking = -0.2f)
-            titlePaint.textSize = s1
+            val cap = if (compact) 40f else 68f
+            val s1 = txt.fitSize(titlePaint, line1, maxW, cap, 7f, tracking = -0.2f)
+            val s2 = txt.fitSize(titlePaint, line2, maxW, cap, 7f, tracking = -0.2f)
+            var size = min(s1, s2)
+            var gap = size * 0.055f
+            titlePaint.textSize = size
             var h1 = txt.glyphHeight(titlePaint, line1)
-            titlePaint.textSize = s2
             var h2 = txt.glyphHeight(titlePaint, line2)
-            if (h1 + gap + h2 > areaH && h1 + h2 > 0f) {
-                val f = ((areaH - gap) / (h1 + h2)).coerceAtLeast(0.1f)
-                s1 *= f
-                s2 *= f
-                titlePaint.textSize = s1
+            val blockH = h1 + gap + h2
+            if (blockH > areaH && blockH > 0f) {
+                val f = ((areaH - gap) / (h1 + h2)).coerceAtLeast(0.35f)
+                size *= f
+                titlePaint.textSize = size
                 h1 = txt.glyphHeight(titlePaint, line1)
-                titlePaint.textSize = s2
                 h2 = txt.glyphHeight(titlePaint, line2)
+                gap = size * 0.055f
             }
-            titlePaint.textSize = s1
-            txt.drawVisualTop(canvas, line1, m - 0.4f, areaTop, titlePaint, tracking = -0.2f)
-            titlePaint.textSize = s2
-            txt.drawVisualTop(canvas, line2, m - 0.4f, areaTop + h1 + gap, titlePaint, tracking = -0.2f)
+            val startY = areaTop + ((areaH - (h1 + gap + h2)) / 2f).coerceAtLeast(0f)
+            titlePaint.textSize = size
+            txt.drawVisualTop(canvas, line1, m - 0.4f, startY, titlePaint, tracking = -0.2f)
+            txt.drawVisualTop(canvas, line2, m - 0.4f, startY + h1 + gap, titlePaint, tracking = -0.2f)
         }
 
         // Draw left footer block
@@ -694,17 +699,17 @@ class ArtCanvasPainter(
         val timesBox = txt.boxHeight(timesPaint)
         val timesTop = H - bottom - timesBox
         val progress = model.progressPercent?.coerceIn(0, 100)
-        val barH = if (compact) 1.4f else 1.8f
+        val barH = if (compact) 2.6f else 3.2f
         val hairY: Float
         if (progress != null) {
-            val barTop = timesTop - (if (compact) 4.5f else 6.0f) - barH
+            val barTop = timesTop - (if (compact) 5.2f else 6.8f) - barH
             hairY = barTop - (if (compact) 5.0f else 6.5f)
         } else {
             hairY = timesTop - (if (compact) 13f else 16f)
         }
         canvas.drawRect(m, hairY, W - m, hairY + 0.55f, fill(alpha(ink, 88)))
         if (progress != null) {
-            val barTop = timesTop - (if (compact) 4.5f else 6.0f) - barH
+            val barTop = timesTop - (if (compact) 5.2f else 6.8f) - barH
             val trackPaint = fill(0xFFCEC4B2.toInt())
             canvas.drawRoundRect(RectF(m, barTop, W - m, barTop + barH), barH / 2f, barH / 2f, trackPaint)
             val fullW = W - 2f * m

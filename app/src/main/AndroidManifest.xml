@@ -51,6 +51,50 @@
         </activity>
 
         <activity
+            android:name=".widget.art.TodayTimetableArtWidgetConfigureActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:label="@string/widget_today_art_label"
+            android:theme="@style/Theme.IServPlan">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+
+        <activity
+            android:name=".widget.art.NextBreakArtWidgetConfigureActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:label="@string/widget_next_break_art_label"
+            android:theme="@style/Theme.IServPlan">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+
+        <activity
+            android:name=".widget.art.SchoolAlarmArtWidgetConfigureActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:label="@string/widget_school_alarm_art_label"
+            android:theme="@style/Theme.IServPlan">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+
+        <activity
+            android:name=".widget.art.WeeklyTimetableArtWidgetConfigureActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:label="@string/widget_weekly_art_label"
+            android:theme="@style/Theme.IServPlan">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+
+        <activity
             android:name=".alarm.AlarmRingingActivity"
             android:exported="false"
             android:excludeFromRecents="true"
@@ -149,7 +193,7 @@
                 android:resource="@xml/widget_next_lesson_art_info" />
         </receiver>
 
-        <!-- Weitere Art-Widgets: jeweils eigener Provider und eigenes Layout, ohne Konfiguration. -->
+        <!-- Weitere Art-Widgets: jeweils eigener Provider, eigenes Layout und eigene Konfiguration (optionales Foto). -->
         <receiver
             android:name=".widget.art.TodayTimetableArtWidgetProvider"
             android:exported="false"

@@ -2,6 +2,7 @@ package com.monkee.iservplan.widget.art
 
 import android.appwidget.AppWidgetManager
 import android.content.Context
+import android.graphics.Bitmap
 import android.os.Bundle
 import android.os.SystemClock
 import android.util.TypedValue
@@ -42,7 +43,8 @@ object NextBreakArtRenderer {
         options: Bundle,
         now: LocalDateTime = LocalDateTime.now(),
         zoneId: ZoneId = ZoneId.systemDefault(),
-        nowMillis: Long = System.currentTimeMillis()
+        nowMillis: Long = System.currentTimeMillis(),
+        config: ArtWidgetConfig = ArtConfigStore.load(context, appWidgetId)
     ): RemoteViews {
         val info = WidgetScheduleEngine.nextBreak(
             lessons = snapshot.lessons,
@@ -55,14 +57,21 @@ object NextBreakArtRenderer {
         )
         val model = BreakArtModelFactory.build(info, snapshot, nowMillis)
         val viewport = artViewport(options, DEFAULT_WIDTH_DP, DEFAULT_HEIGHT_DP)
-        val bitmap = ArtBitmapSurface.render(
-            viewport.widthDp, viewport.heightDp, context.resources.displayMetrics.density
-        ) { canvas, w, h ->
-            NextBreakArtPainter(context, w, h, viewport.tier).paint(canvas, model)
+        val photo = config.loadPhotoBitmap()
+        val hasPhoto = photo != null
+        val bitmap: Bitmap = try {
+            ArtBitmapSurface.render(
+                viewport.widthDp, viewport.heightDp, context.resources.displayMetrics.density
+            ) { canvas, w, h ->
+                NextBreakArtPainter(context, w, h, viewport.tier).paint(canvas, model, photo = photo)
+            }
+        } finally {
+            if (photo != null && !photo.isRecycled) photo.recycle()
         }
         val views = RemoteViews(context.packageName, R.layout.widget_break_art)
         views.setImageViewBitmap(R.id.art_image, bitmap)
-        views.setContentDescription(R.id.art_image, BreakArtModelFactory.description(model))
+        val description = artDescription(BreakArtModelFactory.description(model), hasPhoto)
+        views.setContentDescription(R.id.art_image, description)
 
         val target = model.countdownTargetEpochMillis
         if (target == null) {

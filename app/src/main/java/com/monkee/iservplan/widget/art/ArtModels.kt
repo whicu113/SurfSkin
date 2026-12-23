@@ -137,6 +137,13 @@ object ArtColors {
     fun luminance(color: Int): Float =
         (0.299f * Color.red(color) + 0.587f * Color.green(color) + 0.114f * Color.blue(color)) / 255f
 
+    /** Removes all hue and saturation while keeping alpha, used for the alarm "off/problem" look. */
+    fun grayscale(color: Int): Int {
+        val l = (0.299f * Color.red(color) + 0.587f * Color.green(color) + 0.114f * Color.blue(color))
+            .roundToInt().coerceIn(0, 255)
+        return Color.argb(Color.alpha(color), l, l, l)
+    }
+
     fun contrastingAccent(base: Int): Int {
         val hsv = FloatArray(3)
         Color.colorToHSV(base, hsv)
@@ -157,6 +164,9 @@ object ArtColors {
 }
 
 object ArtModelFactory {
+    const val CANCELLED_SOFT = 0xFFFFB4A3.toInt()
+    const val CANCELLED_INK = 0xFF8F1D0C.toInt()
+
     private val SUBJECT_ARGB = intArrayOf(
         0xFF1FBF75.toInt(),
         0xFFFF7A1A.toInt(),
@@ -286,6 +296,40 @@ object ArtTypography {
 
     private fun clean(raw: String): String =
         raw.replace(Regex("\\s+"), " ").trim()
+
+    /** Splits one long compound word with a hyphen, e.g. Gemeinschafts- / kunde. */
+    fun hyphenSplit(value: String): List<String> {
+        val raw = clean(value)
+        if (raw.isBlank()) return listOf("")
+        val words = raw.split(" ").filter { it.isNotBlank() }
+        if (words.size >= 2) return listOf(raw)
+        if (raw.length <= 9) return listOf(raw)
+        val upper = raw.uppercase()
+        for (suffix in COMPOUND_SUFFIXES) {
+            if (upper.length > suffix.length + 3 && upper.endsWith(suffix)) {
+                val cut = raw.length - suffix.length
+                return listOf(raw.take(cut) + "-", raw.drop(cut))
+            }
+        }
+        // Prefer a split before the last consonant onset so the second line starts cleanly.
+        for (cut in raw.length - 3 downTo 4) {
+            val next = raw[cut].lowercaseChar()
+            val before = raw[cut - 1].lowercaseChar()
+            val pair = "$before$next"
+            if (pair in setOf("sc", "ch", "ck", "ph", "th", "pf", "qu", "sh", "st", "sp")) continue
+            val suffix = raw.substring(cut).lowercase()
+            val startsWell = when {
+                suffix.length == 1 -> true
+                suffix.startsWith("sch") -> true
+                suffix[0] in "aeiouäöü" -> false
+                suffix.length >= 2 && suffix[1] in "aeiouäöü" -> true
+                else -> false
+            }
+            if (startsWell) return listOf(raw.take(cut) + "-", raw.drop(cut))
+        }
+        val idx = (raw.length * 0.58f).roundToInt().coerceIn(4, raw.length - 3)
+        return listOf(raw.take(idx) + "-", raw.drop(idx))
+    }
 
     /** Two-line poster split, e.g. GEMEINSCHAFTS- / KUNDE. */
     fun posterLines(subject: String): List<String> {

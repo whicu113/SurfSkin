@@ -10,7 +10,8 @@ import com.monkee.iservplan.widget.WidgetUpdateScheduler
 /**
  * Shared lifecycle for the four additional Art widgets. Each subclass has its own receiver
  * and provider metadata, so it appears as an independent entry in the launcher picker.
- * They have no per-instance configuration or photos; removing an instance needs no cleanup.
+ * Each instance can store an optional photo via its configure activity; removing an
+ * instance deletes that per-widget configuration and photo file.
  */
 abstract class BaseArtVariantWidgetProvider : AppWidgetProvider() {
     protected abstract fun updateAll(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray)
@@ -41,6 +42,14 @@ abstract class BaseArtVariantWidgetProvider : AppWidgetProvider() {
     override fun onDisabled(context: Context) {
         super.onDisabled(context)
         WidgetUpdateManager.refreshAll(context.applicationContext)
+    }
+
+    override fun onDeleted(context: Context, appWidgetIds: IntArray) {
+        super.onDeleted(context, appWidgetIds)
+        val appContext = context.applicationContext
+        for (id in appWidgetIds) {
+            ArtConfigStore.remove(appContext, id)
+        }
     }
 }
 

@@ -129,4 +129,12 @@
     <string name="widget_school_alarm_art_description">Nachtblaues Wecker-Widget mit analogem Zifferblatt und großer Weckzeit – auch als 2×1</string>
     <string name="widget_weekly_art_label">SurfSkin – Wochenplan Art</string>
     <string name="widget_weekly_art_description">Ultramariner Wochenfries mit fünf Tagestickets, Fachfarben und Änderungsmarkern – auch als 2×1</string>
+    <string name="widget_today_art_config_title">Heutiger Stundenplan Art</string>
+    <string name="widget_today_art_config_subtitle">Optional ein eigenes Foto hinzufügen. Ohne Foto bleibt das Bauhaus-Design. Tippen auf das Widget öffnet den Plan.</string>
+    <string name="widget_next_break_art_config_title">Nächste Pause Art</string>
+    <string name="widget_next_break_art_config_subtitle">Optional ein eigenes Foto hinzufügen. Ohne Foto bleibt das Pausenplakat. Tippen auf das Widget öffnet den Plan.</string>
+    <string name="widget_school_alarm_art_config_title">Schulwecker Art</string>
+    <string name="widget_school_alarm_art_config_subtitle">Optional ein eigenes Foto hinzufügen. Ohne Foto bleibt die Nachtuhr. Bei ausgeschaltetem Wecker bleibt alles grau.</string>
+    <string name="widget_weekly_art_config_title">Wochenplan Art</string>
+    <string name="widget_weekly_art_config_subtitle">Optional ein eigenes Foto hinzufügen. Ohne Foto bleibt der Wochenfries. Tippen auf das Widget öffnet den Plan.</string>
 </resources>
