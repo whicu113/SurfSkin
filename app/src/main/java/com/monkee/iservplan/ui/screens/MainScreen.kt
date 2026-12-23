@@ -101,7 +101,9 @@ import com.monkee.iservplan.ui.components.AppStateCard
 import com.monkee.iservplan.ui.components.AppStatusPill
 import com.monkee.iservplan.ui.components.DebugQrTestSection
 import com.monkee.iservplan.ui.theme.*
+import com.monkee.iservplan.widget.WidgetDemoMode
 import com.monkee.iservplan.widget.WidgetDestinations
+import com.monkee.iservplan.widget.WidgetUpdateManager
 import kotlinx.coroutines.launch
 import java.util.Locale
 
@@ -176,6 +178,7 @@ fun MainScreen(
     var memeSubreddits by remember { mutableStateOf(prefsManager.memeSubreddits) }
     var wednesdayAbConfig by remember { mutableStateOf(prefsManager.wednesdayAbConfig) }
     var holidays by remember { mutableStateOf(prefsManager.holidays) }
+    var widgetDemoMode by remember { mutableStateOf(WidgetDemoMode.isEnabled(context)) }
 
     // View mode: VIEW_MODE_NATIVE (default) = Mein Plan, VIEW_MODE_WEB = IServ, VIEW_MODE_FEED = Feed
     var viewMode by rememberSaveable { mutableIntStateOf(VIEW_MODE_NATIVE) }
@@ -1761,6 +1764,7 @@ fun MainScreen(
             wednesdayAbConfig = wednesdayAbConfig,
             holidays = holidays,
             communicationDemoMode = commDemoMode,
+            widgetDemoMode = widgetDemoMode,
             communicationFaultMode = commFaultMode,
             debugPlanTimeOverrideMinutes = if (isDebuggable) debugPlanTimeOverrideMinutes else null,
             onDebugPlanTimeOverrideChange = { debugPlanTimeOverrideMinutes = it },
@@ -1817,6 +1821,11 @@ fun MainScreen(
                 commDemoMode = enabled
                 prefsManager.communicationDemoMode = enabled
                 communicationRuntime.refreshFromStore()
+            },
+            onWidgetDemoModeChange = { enabled ->
+                widgetDemoMode = enabled
+                WidgetDemoMode.setEnabled(context, enabled)
+                WidgetUpdateManager.refreshAll(context)
             },
             onCommunicationFaultModeChange = { mode ->
                 commFaultMode = mode
@@ -3125,6 +3134,7 @@ private fun SettingsSheet(
     wednesdayAbConfig: WednesdayAbConfig,
     holidays: List<HolidayPeriod>,
     communicationDemoMode: Boolean,
+    widgetDemoMode: Boolean,
     communicationFaultMode: CommunicationFaultMode,
     debugPlanTimeOverrideMinutes: Int? = null,
     onDebugPlanTimeOverrideChange: (Int?) -> Unit = {},
@@ -3152,6 +3162,7 @@ private fun SettingsSheet(
     onProfilesEnabledChange: (Boolean) -> Unit,
     onOriginalIservModeChange: (Boolean) -> Unit,
     onCommunicationDemoModeChange: (Boolean) -> Unit,
+    onWidgetDemoModeChange: (Boolean) -> Unit,
     onCommunicationFaultModeChange: (CommunicationFaultMode) -> Unit,
     onClassroomModeChange: (Boolean) -> Unit,
     onAddClassroomAllow: (String) -> Boolean,
@@ -4186,6 +4197,23 @@ private fun SettingsSheet(
                         subtitle = "Blendet das Redesign aus und zeigt normales IServ (alle Daten bleiben erhalten)",
                         checked = originalIservMode,
                         onCheckedChange = onOriginalIservModeChange
+                    )
+
+                    Spacer(modifier = Modifier.height(AppSpacing.md))
+
+                    Text(
+                        text = "WIDGET-DEMO",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(AppSpacing.xs))
+
+                    AppSettingsToggleRow(
+                        icon = Icons.Rounded.Widgets,
+                        title = "Widget-Demo-Modus",
+                        subtitle = "Füllt nur die Homescreen-Widgets mit Beispieldaten eines vollen Schultags: laufende Stunde, Pause, Entfall, langer Fachname und aktiver Wecker. Echte Kurse, Wecker und Uhrzeit bleiben unberührt. Ausschalten setzt alles zurück.",
+                        checked = widgetDemoMode,
+                        onCheckedChange = onWidgetDemoModeChange
                     )
 
                     Spacer(modifier = Modifier.height(AppSpacing.md))

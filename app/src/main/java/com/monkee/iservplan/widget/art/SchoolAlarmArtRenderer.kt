@@ -5,8 +5,8 @@ import android.content.Context
 import android.os.Bundle
 import android.widget.RemoteViews
 import com.monkee.iservplan.R
-import com.monkee.iservplan.alarm.SchoolAlarmScheduler
 import com.monkee.iservplan.data.PrefsManager
+import com.monkee.iservplan.widget.WidgetDemoMode
 import com.monkee.iservplan.widget.WidgetNavigation
 import com.monkee.iservplan.widget.WidgetScheduleEngine
 import com.monkee.iservplan.widget.WidgetSnapshot
@@ -40,15 +40,15 @@ object SchoolAlarmArtRenderer {
         zoneId: ZoneId = ZoneId.systemDefault(),
         nowMillis: Long = System.currentTimeMillis()
     ): RemoteViews {
-        val prefs = PrefsManager(context)
+        val alarm = WidgetDemoMode.alarmInputs(context) { PrefsManager(context) }
         val info = WidgetScheduleEngine.alarmInfo(
             lessons = snapshot.lessons,
             now = now,
-            alarmEnabled = prefs.alarmEnabled,
-            leadMinutes = prefs.alarmLeadMinutes,
-            exactAlarmAllowed = SchoolAlarmScheduler.canScheduleExactAlarms(context),
-            alarmArmedInSystem = SchoolAlarmScheduler.isAlarmArmedInSystem(context),
-            fullScreenAllowed = SchoolAlarmScheduler.canUseFullScreenIntent(context),
+            alarmEnabled = alarm.alarmEnabled,
+            leadMinutes = alarm.leadMinutes,
+            exactAlarmAllowed = alarm.exactAlarmAllowed,
+            alarmArmedInSystem = alarm.alarmArmedInSystem,
+            fullScreenAllowed = alarm.fullScreenAllowed,
             zoneId = zoneId,
             wednesdayAbConfig = snapshot.wednesdayAbConfig,
             holidays = snapshot.holidays,

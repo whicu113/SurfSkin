@@ -99,6 +99,10 @@ object WidgetUpdateScheduler {
 
     fun scheduleNext(context: Context) {
         val appContext = context.applicationContext
+        if (WidgetDemoMode.isEnabled(appContext)) {
+            cancel(appContext)
+            return
+        }
         val now = LocalDateTime.now()
         val snapshot = WidgetDataRepository.load(appContext)
         val nextEpoch = WidgetScheduleEngine.nextTransitionEpochMillis(

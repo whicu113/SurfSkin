@@ -31,6 +31,7 @@ object WidgetDataRepository {
         nowMillis: Long = System.currentTimeMillis(),
         prefs: PrefsManager = PrefsManager(context)
     ): WidgetSnapshot {
+        if (WidgetDemoMode.isEnabled(context)) return WidgetDemoMode.snapshot()
         val courses = prefs.courses
         val hasCourses = courses.isNotEmpty()
         val rawJson = prefs.cachedWeeklyLessonsJson

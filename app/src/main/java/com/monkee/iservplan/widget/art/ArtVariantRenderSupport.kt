@@ -6,6 +6,7 @@ import android.os.Bundle
 import android.util.Log
 import android.widget.RemoteViews
 import com.monkee.iservplan.widget.WidgetDataRepository
+import com.monkee.iservplan.widget.WidgetDemoMode
 import com.monkee.iservplan.widget.WidgetSnapshot
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -25,9 +26,10 @@ internal object ArtVariantRenderCore {
     ) {
         val appContext = context.applicationContext
         if (appWidgetIds.isEmpty()) return
-        val now = LocalDateTime.now()
-        val zone = ZoneId.systemDefault()
-        val nowMillis = System.currentTimeMillis()
+        val clock = WidgetDemoMode.clock(appContext)
+        val now = clock.now
+        val zone = clock.zoneId
+        val nowMillis = clock.nowMillis
         val snapshot = WidgetDataRepository.load(appContext, nowMillis = nowMillis)
         for (id in appWidgetIds) {
             runCatching {
@@ -46,9 +48,10 @@ internal object ArtVariantRenderCore {
         build: ArtVariantBuilder
     ) {
         val appContext = context.applicationContext
-        val now = LocalDateTime.now()
-        val zone = ZoneId.systemDefault()
-        val nowMillis = System.currentTimeMillis()
+        val clock = WidgetDemoMode.clock(appContext)
+        val now = clock.now
+        val zone = clock.zoneId
+        val nowMillis = clock.nowMillis
         runCatching {
             val snapshot = WidgetDataRepository.load(appContext, nowMillis = nowMillis)
             val options = appWidgetManager.getAppWidgetOptions(appWidgetId)

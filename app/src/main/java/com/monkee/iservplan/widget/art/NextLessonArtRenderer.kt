@@ -11,6 +11,7 @@ import android.view.View
 import android.widget.RemoteViews
 import com.monkee.iservplan.R
 import com.monkee.iservplan.widget.WidgetDataRepository
+import com.monkee.iservplan.widget.WidgetDemoMode
 import com.monkee.iservplan.widget.WidgetNavigation
 import com.monkee.iservplan.widget.WidgetScheduleEngine
 import com.monkee.iservplan.widget.WidgetSnapshot
@@ -29,9 +30,10 @@ object NextLessonArtRenderer {
     fun updateAll(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
         val appContext = context.applicationContext
         if (appWidgetIds.isEmpty()) return
-        val now = LocalDateTime.now()
-        val zone = ZoneId.systemDefault()
-        val nowMillis = System.currentTimeMillis()
+        val clock = WidgetDemoMode.clock(appContext)
+        val now = clock.now
+        val zone = clock.zoneId
+        val nowMillis = clock.nowMillis
         val snapshot = WidgetDataRepository.load(appContext, nowMillis = nowMillis)
         for (id in appWidgetIds) {
             runCatching {
@@ -45,13 +47,14 @@ object NextLessonArtRenderer {
 
     fun update(context: Context, appWidgetManager: AppWidgetManager, appWidgetId: Int) {
         val appContext = context.applicationContext
-        val now = LocalDateTime.now()
-        val nowMillis = System.currentTimeMillis()
+        val clock = WidgetDemoMode.clock(appContext)
+        val now = clock.now
+        val nowMillis = clock.nowMillis
         runCatching {
             val snapshot = WidgetDataRepository.load(appContext, nowMillis = nowMillis)
             val options = appWidgetManager.getAppWidgetOptions(appWidgetId)
             val config = ArtConfigStore.load(appContext, appWidgetId)
-            val views = buildViews(appContext, snapshot, appWidgetId, options, now, ZoneId.systemDefault(), nowMillis, config)
+            val views = buildViews(appContext, snapshot, appWidgetId, options, now, clock.zoneId, nowMillis, config)
             appWidgetManager.updateAppWidget(appWidgetId, views)
         }.onFailure { Log.w("NextLessonArtRenderer", "update failed id=$appWidgetId", it) }
     }
@@ -130,7 +133,7 @@ object NextLessonArtRenderer {
             views.setViewVisibility(R.id.art_countdown, View.VISIBLE)
             views.setTextViewTextSize(R.id.art_countdown, TypedValue.COMPLEX_UNIT_DIP, cdSize)
             views.setTextColor(R.id.art_countdown, cdColor)
-            val remaining = (countdownTarget - System.currentTimeMillis()).coerceAtLeast(0L)
+            val remaining = (countdownTarget - nowMillis).coerceAtLeast(0L)
             val base = SystemClock.elapsedRealtime() + remaining
             val format = if (style == ArtStyle.POSTER && !compact) "%s" else "${model.countdownLabel} %s"
             views.setChronometer(R.id.art_countdown, base, format, true)

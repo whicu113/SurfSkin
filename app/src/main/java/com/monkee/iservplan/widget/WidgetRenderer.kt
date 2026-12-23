@@ -10,7 +10,6 @@ import android.view.View
 import android.widget.RemoteViews
 import androidx.core.content.ContextCompat
 import com.monkee.iservplan.R
-import com.monkee.iservplan.alarm.SchoolAlarmScheduler
 import com.monkee.iservplan.data.AbWeekCalendar
 import com.monkee.iservplan.data.PrefsManager
 import com.monkee.iservplan.data.SubjectColorManager
@@ -103,12 +102,12 @@ object WidgetRenderer {
         appWidgetIds: IntArray,
         kind: WidgetKind
     ) {
-        val snapshot = WidgetDataRepository.load(context)
-        val prefs = PrefsManager(context)
+        val clock = WidgetDemoMode.clock(context)
+        val snapshot = WidgetDataRepository.load(context, nowMillis = clock.nowMillis)
         for (appWidgetId in appWidgetIds) {
             runCatching {
                 val options = appWidgetManager.getAppWidgetOptions(appWidgetId)
-                val views = buildViews(context, snapshot, prefs, kind, appWidgetId, options)
+                val views = buildViews(context, snapshot, prefs = null, kind, appWidgetId, options, clock.now, clock.zoneId)
                 appWidgetManager.updateAppWidget(appWidgetId, views)
             }.onFailure {
                 android.util.Log.w("WidgetRenderer", "updateAll failed kind=$kind id=$appWidgetId", it)
@@ -122,11 +121,11 @@ object WidgetRenderer {
         appWidgetId: Int,
         kind: WidgetKind
     ) {
-        val snapshot = WidgetDataRepository.load(context)
-        val prefs = PrefsManager(context)
+        val clock = WidgetDemoMode.clock(context)
+        val snapshot = WidgetDataRepository.load(context, nowMillis = clock.nowMillis)
         runCatching {
             val options = appWidgetManager.getAppWidgetOptions(appWidgetId)
-            val views = buildViews(context, snapshot, prefs, kind, appWidgetId, options)
+            val views = buildViews(context, snapshot, prefs = null, kind, appWidgetId, options, clock.now, clock.zoneId)
             appWidgetManager.updateAppWidget(appWidgetId, views)
         }.onFailure {
             android.util.Log.w("WidgetRenderer", "update failed kind=$kind id=$appWidgetId", it)
@@ -136,7 +135,7 @@ object WidgetRenderer {
     internal fun buildViews(
         context: Context,
         snapshot: WidgetSnapshot,
-        prefs: PrefsManager,
+        prefs: PrefsManager?,
         kind: WidgetKind,
         appWidgetId: Int,
         options: Bundle,
@@ -169,6 +168,7 @@ object WidgetRenderer {
             hasCourses = snapshot.hasCourses,
             hasCache = snapshot.hasCache
         )
+        val nowMillis = now.atZone(zoneId).toInstant().toEpochMilli()
         val expanded = isExpanded(options)
         val layout = if (expanded) R.layout.widget_next_lesson_expanded else R.layout.widget_next_lesson_compact
         val views = RemoteViews(context.packageName, layout)
@@ -216,7 +216,8 @@ object WidgetRenderer {
             views = views,
             viewId = R.id.nl_countdown,
             targetEpochMillis = info.countdownTargetEpochMillis,
-            prefix = info.countdownLabel ?: "noch"
+            prefix = info.countdownLabel ?: "noch",
+            nowMillis = nowMillis
         )
 
         val percent = info.progressPercent
@@ -420,6 +421,7 @@ object WidgetRenderer {
             hasCourses = snapshot.hasCourses,
             hasCache = snapshot.hasCache
         )
+        val nowMillis = now.atZone(zoneId).toInstant().toEpochMilli()
         val expanded = isExpanded(options)
         val layout = if (expanded) R.layout.widget_next_break_expanded else R.layout.widget_next_break_compact
         val views = RemoteViews(context.packageName, layout)
@@ -455,7 +457,8 @@ object WidgetRenderer {
             views = views,
             viewId = R.id.nb_countdown,
             targetEpochMillis = info.countdownTargetEpochMillis,
-            prefix = info.countdownLabel ?: "in"
+            prefix = info.countdownLabel ?: "in",
+            nowMillis = nowMillis
         )
 
         if (expanded && info.detailText.isNotBlank()) {
@@ -478,19 +481,20 @@ object WidgetRenderer {
     private fun buildSchoolAlarm(
         context: Context,
         snapshot: WidgetSnapshot,
-        prefs: PrefsManager,
+        prefs: PrefsManager?,
         options: Bundle,
         now: LocalDateTime,
         zoneId: ZoneId
     ): RemoteViews {
+        val alarm = WidgetDemoMode.alarmInputs(context) { prefs ?: PrefsManager(context) }
         val info = WidgetScheduleEngine.alarmInfo(
             lessons = snapshot.lessons,
             now = now,
-            alarmEnabled = prefs.alarmEnabled,
-            leadMinutes = prefs.alarmLeadMinutes,
-            exactAlarmAllowed = SchoolAlarmScheduler.canScheduleExactAlarms(context),
-            alarmArmedInSystem = SchoolAlarmScheduler.isAlarmArmedInSystem(context),
-            fullScreenAllowed = SchoolAlarmScheduler.canUseFullScreenIntent(context),
+            alarmEnabled = alarm.alarmEnabled,
+            leadMinutes = alarm.leadMinutes,
+            exactAlarmAllowed = alarm.exactAlarmAllowed,
+            alarmArmedInSystem = alarm.alarmArmedInSystem,
+            fullScreenAllowed = alarm.fullScreenAllowed,
             zoneId = zoneId,
             wednesdayAbConfig = snapshot.wednesdayAbConfig,
             holidays = snapshot.holidays,
@@ -672,13 +676,14 @@ object WidgetRenderer {
         views: RemoteViews,
         viewId: Int,
         targetEpochMillis: Long?,
-        prefix: String
+        prefix: String,
+        nowMillis: Long
     ) {
         if (targetEpochMillis == null) {
             views.setViewVisibility(viewId, View.GONE)
             return
         }
-        val remaining = (targetEpochMillis - System.currentTimeMillis()).coerceAtLeast(0L)
+        val remaining = (targetEpochMillis - nowMillis).coerceAtLeast(0L)
         val base = SystemClock.elapsedRealtime() + remaining
         views.setViewVisibility(viewId, View.VISIBLE)
         views.setChronometer(viewId, base, "$prefix %s", true)
