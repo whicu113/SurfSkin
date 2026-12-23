@@ -3274,8 +3274,10 @@ private fun SettingsSheet(
             onAlarmFocusHandled(requestId)
         }
     }
-    var inDebugMenu by remember { mutableStateOf(false) }
-    var inHolidayMenu by remember { mutableStateOf(false) }
+    // A widget tap must always land on the alarm row, even when the sheet was left open on a
+    // subpage (Developer Options / holidays); keying on the focus request resets both subpages.
+    var inDebugMenu by remember(alarmFocusRequest > 0) { mutableStateOf(false) }
+    var inHolidayMenu by remember(alarmFocusRequest > 0) { mutableStateOf(false) }
     var allowListInput by remember { mutableStateOf("") }
     val todayStatus = remember(holidays) {
         AbWeekCalendar.getDayStatus(java.time.LocalDate.now(), holidays)
