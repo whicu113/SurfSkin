@@ -56,8 +56,9 @@ function createFormPageController(ctx) {
         }
     }
 
-    var header = document.createElement('header');
+    var header = document.createElement('div');
     header.id = 'surfskin-cal-form-header';
+    header.setAttribute('role', 'banner');
     header.innerHTML = '<div class="cal-form-head-row">' +
         '<button type="button" class="cal-form-back" aria-label="Zurück">&#8592;</button>' +
         '<div><div class="cal-form-kicker">IServ Kalender</div>' +

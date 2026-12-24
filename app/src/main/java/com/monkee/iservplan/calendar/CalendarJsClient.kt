@@ -20,6 +20,10 @@ function createCalendarController() {
         sheet: null,
         observer: null,
         observerTimer: null,
+        bootObserver: null,
+        bootTimer: null,
+        bootDeadline: null,
+        bootStartedAt: 0,
         config: null,
         events: [],
         cache: null,
@@ -204,25 +208,39 @@ function createCalendarController() {
 
     function readActiveSources() {
         var boxes = Array.prototype.slice.call(document.querySelectorAll('#calendar-groups input[type="checkbox"][data-id]'));
+        var esType = {};
+        if (Array.isArray(state.eventsources)) {
+            for (var e = 0; e < state.eventsources.length; e++) {
+                var es = state.eventsources[e];
+                if (es && es.id != null) esType[String(es.id)] = String(es.type || '').toLowerCase();
+            }
+        }
         var calIds = [];
         var pluginIds = [];
         var keyParts = [];
         for (var i = 0; i < boxes.length; i++) {
             var b = boxes[i];
-            var type = String(b.getAttribute('data-type') || 'cal').toLowerCase();
+            var type = String(b.getAttribute('data-type') || '').toLowerCase();
             var id = b.getAttribute('data-id') || '';
-            keyParts.push((b.checked ? '1' : '0') + ':' + type + ':' + id);
+            var resolved = esType[id] || '';
+            keyParts.push((b.checked ? '1' : '0') + ':' + (resolved || type) + ':' + id);
             if (!b.checked) continue;
-            if (type === 'cal' || type === 'calendar') calIds.push(id);
-            else if (type === 'plugin') pluginIds.push(id);
+            // IServ renders all #calendar-groups boxes with data-type="CalendarInfo", including
+            // plugin sources. Plugin status comes from the eventsources id, never from data-type.
+            if (resolved === 'plugin' || (!resolved && (type === 'plugin' || type.indexOf('plugin') !== -1))) {
+                pluginIds.push(id);
+            } else {
+                calIds.push(id);
+            }
         }
         if (!boxes.length && state.config && Array.isArray(state.config.sources)) {
             for (var s = 0; s < state.config.sources.length; s++) {
                 var src = state.config.sources[s];
-                keyParts.push((src.active ? '1' : '0') + ':' + src.type + ':' + src.id);
+                var stype = esType[src.id] || String(src.type || '').toLowerCase();
+                keyParts.push((src.active ? '1' : '0') + ':' + stype + ':' + src.id);
                 if (!src.active) continue;
-                if (src.type === 'cal' || src.type === 'calendar') calIds.push(src.id);
-                else if (src.type === 'plugin') pluginIds.push(src.id);
+                if (stype === 'plugin' || stype.indexOf('plugin') !== -1) pluginIds.push(src.id);
+                else calIds.push(src.id);
             }
         }
         return {
@@ -235,21 +253,10 @@ function createCalendarController() {
     }
 
     function pluginSourceActive(source, active) {
-        if (!active || !active.boxes || !active.boxes.length) return true;
-        var matched = false;
-        var checked = false;
-        var id = String(source.id || '');
-        for (var i = 0; i < active.boxes.length; i++) {
-            var b = active.boxes[i];
-            var type = String(b.getAttribute('data-type') || 'cal').toLowerCase();
-            if (type === 'cal' || type === 'calendar') continue;
-            var did = String(b.getAttribute('data-id') || '');
-            if (did === id || (id && did.indexOf(id) !== -1)) {
-                matched = true;
-                if (b.checked) checked = true;
-            }
-        }
-        return matched ? checked : true;
+        // readActiveSources is the only owner of source classification. If the page exposes no
+        // source groups at all, keep the plugin fetch enabled as before.
+        if (!active || !active.hasGroups) return true;
+        return active.pluginIds.indexOf(String(source.id)) !== -1;
     }
 
     function rangeForView() {
@@ -382,10 +389,19 @@ function createCalendarController() {
             if (state.view === 'week' && state.scrollWeek) {
                 var weekScroll = scroller.querySelector('[data-cal-week-scroll]');
                 if (weekScroll) {
-                    var startHour = parseInt(weekScroll.getAttribute('data-cal-start-hour') || '7', 10);
-                    scroller.scrollTop = Math.max(0, (8 - startHour) * 54 - 6);
+                    // Keep the week header (range, seven-day strip, all-day row) visible; only scroll
+                    // the timeline horizontally so the selected day column is readable on phones.
+                    var targetCol = weekScroll.querySelector('.cal-week-col.is-selected') || weekScroll.querySelector('.cal-week-col.is-today');
+                    if (targetCol && weekScroll.clientWidth) {
+                        var colW = targetCol.offsetWidth || 112;
+                        var gutterEl = weekScroll.querySelector('.cal-week-gutter');
+                        var gutterW = gutterEl ? gutterEl.offsetWidth : 0;
+                        var maxScroll = Math.max(0, weekScroll.scrollWidth - weekScroll.clientWidth);
+                        var wanted = targetCol.offsetLeft + colW / 2 - (weekScroll.clientWidth - gutterW) / 2;
+                        weekScroll.scrollLeft = Math.max(0, Math.min(maxScroll, wanted));
+                    }
+                    state.scrollWeek = false;
                 }
-                state.scrollWeek = false;
             } else if (state.view === 'week') {
                 state.scrollWeek = false;
             }
@@ -420,6 +436,15 @@ function createCalendarController() {
             try { state.abort.abort(); } catch (e) {}
             state.abort = null;
         }
+        state.loading = true;
+        state.error = '';
+        updateClock();
+        if (!state.loaded) render(false);
+        else render(true);
+        await ensureEventSources();
+        if (token !== state.requestId || state.mode !== 'index' || state.destroyed) return;
+        // Classify sources only after eventsources is loaded so the cache key and plugin filter
+        // use the same resolved types on the first request and on later navigation.
         var active = readActiveSources();
         var range = rangeForView();
         if (!force && cacheCovers(range, active.key)) {
@@ -431,13 +456,6 @@ function createCalendarController() {
             render(false);
             return;
         }
-        state.loading = true;
-        state.error = '';
-        updateClock();
-        if (!state.loaded) render(false);
-        else render(true);
-        await ensureEventSources();
-        if (token !== state.requestId || state.mode !== 'index' || state.destroyed) return;
         var controllerAbort = (typeof AbortController === 'function') ? new AbortController() : null;
         state.abort = controllerAbort;
         try {
@@ -492,7 +510,6 @@ function createCalendarController() {
             state.events = state.cache.events;
         }
         updateClock();
-        render(false);
         loadData(false);
     }
 
@@ -516,7 +533,6 @@ function createCalendarController() {
         state.loaded = covered;
         if (covered) state.events = state.cache.events;
         updateClock();
-        render(false);
         loadData(false);
     }
 
@@ -533,7 +549,6 @@ function createCalendarController() {
         state.loading = !covered;
         state.loaded = covered;
         if (covered) state.events = state.cache.events;
-        render(false);
         loadData(false);
     }
 
@@ -551,7 +566,6 @@ function createCalendarController() {
         state.loading = !covered;
         state.loaded = covered;
         if (covered) state.events = state.cache.events;
-        render(false);
         loadData(false);
     }
 
@@ -998,7 +1012,7 @@ function createCalendarController() {
             return;
         }
         var t = e.target;
-        if (t && t.closest && t.closest('[data-cal-sheet], .cal-sheet-layer')) {
+        if (t && t.closest && t.closest('[data-cal-sheet], .cal-sheet-layer, [data-cal-week-scroll], [data-cal-strip]')) {
             state.touchStart = null;
             return;
         }
@@ -1040,6 +1054,80 @@ function createCalendarController() {
         state.docHandlers = [];
     }
 
+    function disconnectBootObserver() {
+        if (state.bootObserver) {
+            try { state.bootObserver.disconnect(); } catch (e) {}
+            state.bootObserver = null;
+        }
+        if (state.bootTimer) {
+            clearTimeout(state.bootTimer);
+            state.bootTimer = null;
+        }
+        if (state.bootDeadline) {
+            clearTimeout(state.bootDeadline);
+            state.bootDeadline = null;
+        }
+        state.bootStartedAt = 0;
+    }
+
+    // IServ mounts the native calendar DOM asynchronously after onPageFinished. Wait for it with a
+    // mutation observer (no polling) and activate as soon as the expected structure exists.
+    function ensureBootObserver() {
+        if (state.destroyed || state.bypassed) return;
+        if (state.bootObserver) return;
+        if (typeof MutationObserver !== 'function') return;
+        if (!state.bootStartedAt) state.bootStartedAt = Date.now();
+        function runBootAttempt() {
+            state.bootTimer = null;
+            if (state.destroyed || state.bypassed) {
+                disconnectBootObserver();
+                return;
+            }
+            var mode = routeMode();
+            var activated = false;
+            if (mode === 'index') {
+                if (state.mode === 'index' && state.root) {
+                    disconnectBootObserver();
+                    return;
+                }
+                if (state.mode !== 'none' && state.mode !== 'index') teardownMode();
+                activated = activateIndex();
+            } else if (mode === 'form') {
+                if (state.mode === 'form' && document.getElementById('surfskin-cal-form-bar')) {
+                    disconnectBootObserver();
+                    return;
+                }
+                activated = activateForm();
+            } else {
+                disconnectBootObserver();
+                return;
+            }
+            if (activated) {
+                disconnectBootObserver();
+                return;
+            }
+            // Try the ready DOM once even at the end of the window before giving up.
+            if (Date.now() - state.bootStartedAt > 12000) disconnectBootObserver();
+        }
+        try {
+            state.bootObserver = new MutationObserver(function () {
+                if (state.bootTimer) return;
+                state.bootTimer = setTimeout(runBootAttempt, 90);
+            });
+            state.bootObserver.observe(document.documentElement || document.body, { childList: true, subtree: true });
+            state.bootDeadline = setTimeout(function () {
+                state.bootDeadline = null;
+                if (state.bootTimer) {
+                    clearTimeout(state.bootTimer);
+                    state.bootTimer = null;
+                }
+                runBootAttempt();
+            }, 12100);
+        } catch (e) {
+            disconnectBootObserver();
+        }
+    }
+
     function scheduleSync() {
         if (state.destroyed) return;
         if (state.observerTimer) clearTimeout(state.observerTimer);
@@ -1071,10 +1159,16 @@ function createCalendarController() {
     }
 
     function activateIndex() {
-        if (state.bypassed) return;
+        if (state.bypassed) return false;
         var config = readCalendarConfig();
-        if (!config) return;
-        if (!ensureStyleSheet()) return;
+        if (!config) {
+            ensureBootObserver();
+            return false;
+        }
+        if (!ensureStyleSheet()) {
+            ensureBootObserver();
+            return false;
+        }
         state.mode = 'index';
         state.config = config;
         state.calendars = config.calendars;
@@ -1119,27 +1213,38 @@ function createCalendarController() {
         }
         state.scrollStrip = state.view === 'day';
         state.scrollWeek = state.view === 'week';
+        disconnectBootObserver();
         render(false);
         loadData(true);
+        return true;
     }
 
     function activateForm() {
-        if (state.bypassed) return;
-        if (!ensureStyleSheet()) return;
-        if (typeof createFormPageController !== 'function') return;
+        if (state.bypassed) return false;
+        if (!ensureStyleSheet()) {
+            ensureBootObserver();
+            return false;
+        }
+        if (typeof createFormPageController !== 'function') return false;
         var formCleanup = createFormPageController({
             state: state,
             ensureStyleSheet: ensureStyleSheet,
             removeStyleSheet: removeStyleSheet,
             saveSession: saveSession
         });
-        if (!formCleanup) return;
+        if (!formCleanup) {
+            ensureBootObserver();
+            return false;
+        }
         state.mode = 'form';
         state.formCleanup = formCleanup;
         document.documentElement.classList.add('surfskin-cal-form-page');
+        disconnectBootObserver();
+        return true;
     }
 
     function teardownMode() {
+        disconnectBootObserver();
         removeDocListeners();
         if (state.observer) {
             try { state.observer.disconnect(); } catch (e) {}
@@ -1212,8 +1317,7 @@ function createCalendarController() {
             }
             if (mode === 'form') {
                 if (state.mode === 'form' && document.getElementById('surfskin-cal-form-bar')) return;
-                if (state.mode === 'index') teardownMode();
-                else if (state.mode === 'form') teardownMode();
+                if (state.mode !== 'none') teardownMode();
                 activateForm();
             }
         },
