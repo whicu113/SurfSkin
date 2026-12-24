@@ -217,8 +217,22 @@ class ArtVariantModelTest {
         assertTrue(noPlanDesc.contains("Kurse in SurfSkin wählen"))
     }
 
+    private fun alarmInfo(
+        snap: WidgetSnapshot,
+        whenNow: LocalDateTime = now,
+        enabled: Boolean = true,
+        exactAllowed: Boolean = true,
+        armed: Boolean = true,
+        holidays: List<HolidayPeriod> = snap.holidays
+    ): WidgetScheduleEngine.AlarmWidgetInfo = WidgetScheduleEngine.alarmInfo(
+        snap.lessons, whenNow, alarmEnabled = enabled, leadMinutes = 30,
+        exactAlarmAllowed = exactAllowed, alarmArmedInSystem = armed, fullScreenAllowed = true,
+        zoneId = zone, wednesdayAbConfig = snap.wednesdayAbConfig, holidays = holidays,
+        hasCourses = snap.hasCourses, hasCache = snap.hasCache
+    )
+
     @Test
-    fun `alarm model parses times and tells the truth about tomorrow on weekends`() {
+    fun `alarm model builds wake time, truthful footers and never carries cache alt`() {
         assertEquals(7 to 25, AlarmArtStyle.parseTime("07:25"))
         assertEquals(0 to 5, AlarmArtStyle.parseTime(" 00:05 "))
         assertEquals(23 to 59, AlarmArtStyle.parseTime("23:59"))
@@ -229,83 +243,191 @@ class ArtVariantModelTest {
         assertNull(AlarmArtStyle.parseTime(""))
 
         val snap = snapshot()
-        val info = WidgetScheduleEngine.alarmInfo(
-            snap.lessons, now, alarmEnabled = true, leadMinutes = 30,
-            exactAlarmAllowed = true, alarmArmedInSystem = true, fullScreenAllowed = true,
-            zoneId = zone, wednesdayAbConfig = snap.wednesdayAbConfig, holidays = snap.holidays,
-            hasCourses = snap.hasCourses, hasCache = snap.hasCache
-        )
+        val info = alarmInfo(snap)
         assertEquals(WidgetScheduleEngine.AlarmPhase.SCHEDULED, info.phase)
-        val model = AlarmArtModelFactory.build(info, snap, nowMillis)
+        val model = AlarmArtModelFactory.build(info, snap, nowMillis, now = now, zoneId = zone, leadMinutes = 30)
+        assertEquals(AlarmArtState.ON, model.state)
+        assertEquals(ArtStyle.COVER, model.style)
         assertEquals("07:25", model.wakeTime)
         assertEquals(7, model.wakeHour)
         assertEquals(25, model.wakeMinute)
         assertEquals("AKTIV", model.status)
         assertEquals("Morgen", model.wakeCaption)
+        assertNull(model.warningLabel)
         assertEquals("1. STUNDE MORGEN", model.tomorrowLabel)
         assertTrue(model.tomorrowText.contains("07:55"))
         assertTrue(model.tomorrowText.contains("Mathematik"))
-        assertTrue(model.detailText.contains("30 Min."))
-        assertNull(model.staleLabel)
+        assertEquals("30 Min. vor Schulbeginn", model.leadText)
+        assertEquals("1. Stunde · 07:55 · Mathematik · 2.10", model.footerMain)
+        assertEquals("1. STUNDE · 07:55", model.footerPrimary)
+        assertEquals("Mathematik · Raum 2.10", model.footerSecondary)
+        assertEquals("07:55 · Mathematik · Raum 2.10", model.footerEditorial)
+        assertTrue(model.isActuallyScheduled)
         val desc = AlarmArtModelFactory.description(model)
         assertTrue(desc.startsWith("Schulwecker Art"))
+        assertTrue(desc.contains("Stil Cover"))
         assertTrue(desc.contains("Aktiv"))
         assertTrue(desc.contains("Weckzeit 07:25 Morgen"))
         assertTrue(desc.contains("1. Stunde morgen: 07:55"))
         assertTrue(desc.contains(model.detailText))
         assertFalse(desc.contains("Cache alt"))
 
-        val staleModel = AlarmArtModelFactory.build(info, snapshot(stale = true), nowMillis)
-        assertNotNull(staleModel.staleLabel)
-        assertTrue(AlarmArtModelFactory.description(staleModel).contains("Cache alt"))
+        // Stale cache must never leak into the new Schulwecker Art.
+        val staleModel = AlarmArtModelFactory.build(info, snapshot(stale = true), nowMillis, now = now, zoneId = zone, leadMinutes = 30)
+        assertFalse(AlarmArtModelFactory.description(staleModel).contains("Cache alt"))
 
-        val fridayAfternoon = LocalDateTime.of(2026, 12, 11, 16, 0)
-        val fridayInfo = WidgetScheduleEngine.alarmInfo(
-            snap.lessons, fridayAfternoon, alarmEnabled = true, leadMinutes = 30,
-            exactAlarmAllowed = true, alarmArmedInSystem = true, fullScreenAllowed = true,
-            zoneId = zone, wednesdayAbConfig = snap.wednesdayAbConfig, holidays = snap.holidays,
-            hasCourses = snap.hasCourses, hasCache = snap.hasCache
+        // Another style is carried in the model and description.
+        val posterModel = AlarmArtModelFactory.build(
+            info, snap, nowMillis, style = ArtStyle.POSTER, now = now, zoneId = zone, leadMinutes = 30
         )
-        val fridayModel = AlarmArtModelFactory.build(fridayInfo, snap, fridayAfternoon.atZone(zone).toInstant().toEpochMilli())
+        assertEquals(ArtStyle.POSTER, posterModel.style)
+        assertTrue(AlarmArtModelFactory.description(posterModel).contains("Stil Poster"))
+        assertFalse(AlarmArtModelFactory.description(posterModel).contains("mit eigenem Foto"))
+
+        // Friday afternoon: next wake-up is Monday; label must not promise "tomorrow's first lesson".
+        val fridayAfternoon = LocalDateTime.of(2026, 12, 11, 16, 0)
+        val fridayInfo = alarmInfo(snap, whenNow = fridayAfternoon)
+        val fridayModel = AlarmArtModelFactory.build(
+            fridayInfo, snap, fridayAfternoon.atZone(zone).toInstant().toEpochMilli(),
+            now = fridayAfternoon, zoneId = zone, leadMinutes = 30
+        )
+        assertEquals(AlarmArtState.ON, fridayModel.state)
         assertEquals("Mo", fridayModel.wakeCaption)
         assertEquals("Wochenende", fridayModel.tomorrowText)
         assertEquals("NÄCHSTER SCHULTAG", fridayModel.tomorrowLabel)
+        assertEquals("Nächster Schultag · Wochenende", fridayModel.footerMain)
         assertTrue(AlarmArtModelFactory.description(fridayModel).contains("Nächster Schultag: Wochenende"))
 
-        val disabledInfo = WidgetScheduleEngine.alarmInfo(
-            snap.lessons, now, alarmEnabled = false, leadMinutes = 30,
-            exactAlarmAllowed = true, alarmArmedInSystem = false, fullScreenAllowed = true,
-            zoneId = zone, wednesdayAbConfig = snap.wednesdayAbConfig, holidays = snap.holidays,
-            hasCourses = snap.hasCourses, hasCache = snap.hasCache
+        // Disabled: completely grey, but the possible wake time is shown if calculable.
+        val disabledInfo = alarmInfo(snap, enabled = false, armed = false)
+        val disabled = AlarmArtModelFactory.build(
+            disabledInfo, snap, nowMillis, now = now, zoneId = zone, leadMinutes = 30,
+            alarmEnabled = false, exactAlarmAllowed = true, alarmArmedInSystem = false
         )
-        val disabled = AlarmArtModelFactory.build(disabledInfo, snap, nowMillis)
+        assertEquals(AlarmArtState.OFF, disabled.state)
         assertEquals("AUS", disabled.status)
-        assertNull(disabled.wakeHour)
-        assertNull(disabled.wakeMinute)
-        assertEquals("—", disabled.wakeTime)
-        assertEquals("Wecker aus", disabled.wakeCaption)
+        assertEquals("07:25", disabled.wakeTime)
+        assertEquals(7, disabled.wakeHour)
+        assertEquals(25, disabled.wakeMinute)
+        assertEquals("Morgen", disabled.wakeCaption)
+        assertNull(disabled.warningLabel)
         assertEquals("1. STUNDE MORGEN", disabled.tomorrowLabel)
         val disabledDesc = AlarmArtModelFactory.description(disabled)
+        assertTrue(disabledDesc.contains("Stil Cover"))
         assertTrue(disabledDesc.contains("Aus"))
-        assertTrue(disabledDesc.contains("Wecker aus"))
+        assertTrue(disabledDesc.contains("Weckzeit 07:25 Morgen"))
         assertTrue(disabledDesc.contains("In SurfSkin aktivieren"))
+        assertFalse(disabledDesc.contains("Cache alt"))
 
+        // No plan at all: grey and "--:--" with a truthful footer.
         val emptySnap = snapshot(lessonList = emptyList(), hasCourses = false, hasCache = false)
-        val noPlanInfo = WidgetScheduleEngine.alarmInfo(
-            emptySnap.lessons, now, alarmEnabled = true, leadMinutes = 30,
-            exactAlarmAllowed = true, alarmArmedInSystem = true, fullScreenAllowed = true,
-            zoneId = zone, wednesdayAbConfig = emptySnap.wednesdayAbConfig, holidays = emptySnap.holidays,
-            hasCourses = false, hasCache = false
-        )
-        val noPlan = AlarmArtModelFactory.build(noPlanInfo, emptySnap, nowMillis)
+        val noPlanInfo = alarmInfo(emptySnap)
+        val noPlan = AlarmArtModelFactory.build(noPlanInfo, emptySnap, nowMillis, now = now, zoneId = zone, leadMinutes = 30)
         assertEquals(WidgetScheduleEngine.AlarmPhase.NO_UPCOMING_LESSON, noPlan.phase)
+        assertEquals(AlarmArtState.OFF, noPlan.state)
+        assertEquals("KEIN UNTERRICHT", noPlan.status)
         assertNull(noPlan.wakeHour)
+        assertNull(noPlan.wakeMinute)
+        assertEquals(AlarmArtStyle.NO_TIME, noPlan.wakeTime)
+        assertEquals("", noPlan.wakeCaption)
         assertEquals("MORGEN", noPlan.tomorrowLabel)
         assertEquals("Kein Plan geladen", noPlan.tomorrowText)
+        assertEquals("Kein Termin berechenbar", noPlan.footerMain)
+        assertEquals("KEIN TERMIN", noPlan.footerPrimary)
+        assertEquals("", noPlan.footerSecondary)
+        assertEquals("Kein Termin berechenbar", noPlan.footerEditorial)
         val noPlanDesc = AlarmArtModelFactory.description(noPlan)
-        assertTrue(noPlanDesc.contains("Kein Termin"))
         assertTrue(noPlanDesc.contains("Kein Unterricht"))
+        assertTrue(noPlanDesc.contains("Keine Weckzeit"))
+        assertTrue(noPlanDesc.contains("Kein Plan geladen"))
         assertTrue(noPlanDesc.contains("Kurse in SurfSkin wählen"))
+    }
+
+    @Test
+    fun `alarm model greys holidays weekends and schoolless days and marks real problems`() {
+        val snap = snapshot()
+        val emptySnap = snapshot(lessonList = emptyList(), hasCourses = false, hasCache = false)
+
+        // Holidays with switch on and armed system alarm: grey, shows the possible wake time.
+        val holidayPeriods = listOf(
+            HolidayPeriod("2026/27", HolidayKind.WEIHNACHTEN, LocalDate.of(2026, 12, 21), LocalDate.of(2027, 1, 5))
+        )
+        val holidayNow = LocalDateTime.of(2026, 12, 22, 9, 50)
+        val holidayMillis = holidayNow.atZone(zone).toInstant().toEpochMilli()
+        val holidaySnap = snapshot(holidays = holidayPeriods)
+        val holidayInfo = alarmInfo(holidaySnap, whenNow = holidayNow)
+        val holiday = AlarmArtModelFactory.build(
+            holidayInfo, holidaySnap, holidayMillis, now = holidayNow, zoneId = zone, leadMinutes = 30
+        )
+        assertEquals(AlarmArtState.OFF, holiday.state)
+        assertEquals("FERIEN", holiday.status)
+        assertEquals("07:25", holiday.wakeTime)
+        assertNotNull(holiday.wakeHour)
+        assertNull(holiday.warningLabel)
+        assertTrue(holiday.wakeCaption.isNotBlank())
+        assertTrue(AlarmArtModelFactory.description(holiday).contains("Ferien"))
+
+        // Weekend: grey with the next real wake time.
+        val saturday = LocalDateTime.of(2026, 12, 12, 10, 0)
+        val saturdayMillis = saturday.atZone(zone).toInstant().toEpochMilli()
+        val saturdayInfo = alarmInfo(snap, whenNow = saturday)
+        val saturdayModel = AlarmArtModelFactory.build(
+            saturdayInfo, snap, saturdayMillis, now = saturday, zoneId = zone, leadMinutes = 30
+        )
+        assertEquals(AlarmArtState.OFF, saturdayModel.state)
+        assertEquals("WOCHENENDE", saturdayModel.status)
+        assertEquals("07:25", saturdayModel.wakeTime)
+        assertEquals("Mo", saturdayModel.wakeCaption)
+        assertNull(saturdayModel.warningLabel)
+        assertEquals("NÄCHSTER SCHULTAG", saturdayModel.tomorrowLabel)
+        assertEquals("Nächster Schultag · Wochenende", saturdayModel.footerMain)
+        assertFalse(AlarmArtModelFactory.description(saturdayModel).contains("Cache alt"))
+
+        // A school day without any lesson today: grey, next real wake time on Friday.
+        val wednesday = LocalDateTime.of(2026, 12, 9, 9, 50)
+        val wednesdayMillis = wednesday.atZone(zone).toInstant().toEpochMilli()
+        val wednesdayInfo = alarmInfo(snap, whenNow = wednesday)
+        val noLessonToday = AlarmArtModelFactory.build(
+            wednesdayInfo, snap, wednesdayMillis, now = wednesday, zoneId = zone, leadMinutes = 30
+        )
+        assertEquals(AlarmArtState.OFF, noLessonToday.state)
+        assertEquals("KEIN UNTERRICHT", noLessonToday.status)
+        assertEquals("07:25", noLessonToday.wakeTime)
+        assertEquals("Fr", noLessonToday.wakeCaption)
+        assertNull(noLessonToday.warningLabel)
+
+        // Enabled but exact-alarm permission missing: grey + warning, never ON.
+        val permissionInfo = alarmInfo(snap, exactAllowed = false, armed = false)
+        val permission = AlarmArtModelFactory.build(
+            permissionInfo, snap, nowMillis, now = now, zoneId = zone, leadMinutes = 30,
+            alarmEnabled = true, exactAlarmAllowed = false, alarmArmedInSystem = false
+        )
+        assertEquals(AlarmArtState.PROBLEM, permission.state)
+        assertEquals("INAKTIV", permission.status)
+        assertEquals("Berechtigung fehlt", permission.warningLabel)
+        assertEquals("07:25", permission.wakeTime)
+        assertTrue(AlarmArtModelFactory.description(permission).contains("Berechtigung fehlt"))
+
+        // Enabled, permission granted, but the system alarm is not armed: grey + warning.
+        val unarmedInfo = alarmInfo(snap, exactAllowed = true, armed = false)
+        val unarmed = AlarmArtModelFactory.build(
+            unarmedInfo, snap, nowMillis, now = now, zoneId = zone, leadMinutes = 30,
+            alarmEnabled = true, exactAlarmAllowed = true, alarmArmedInSystem = false
+        )
+        assertEquals(AlarmArtState.PROBLEM, unarmed.state)
+        assertEquals("Nicht gestellt", unarmed.warningLabel)
+        assertTrue(AlarmArtModelFactory.description(unarmed).contains("Nicht gestellt"))
+
+        // Permission missing and no calculable plan: still a problem with "--:--".
+        val emptyPermInfo = alarmInfo(emptySnap, exactAllowed = false, armed = false)
+        val emptyProblem = AlarmArtModelFactory.build(
+            emptyPermInfo, emptySnap, nowMillis, now = now, zoneId = zone, leadMinutes = 30,
+            alarmEnabled = true, exactAlarmAllowed = false, alarmArmedInSystem = false
+        )
+        assertEquals(AlarmArtState.PROBLEM, emptyProblem.state)
+        assertEquals("Berechtigung fehlt", emptyProblem.warningLabel)
+        assertEquals(AlarmArtStyle.NO_TIME, emptyProblem.wakeTime)
+        assertEquals("Kein Termin berechenbar", emptyProblem.footerMain)
     }
 
     @Test

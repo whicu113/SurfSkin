@@ -126,7 +126,7 @@
     <string name="widget_next_break_art_label">SurfSkin – Nächste Pause Art</string>
     <string name="widget_next_break_art_description">Retro-Pausenplakat mit Sonne, großer Uhrzeit und Countdown – auch als 2×1</string>
     <string name="widget_school_alarm_art_label">SurfSkin – Schulwecker Art</string>
-    <string name="widget_school_alarm_art_description">Nachtblaues Wecker-Widget mit analogem Zifferblatt und großer Weckzeit – auch als 2×1</string>
+    <string name="widget_school_alarm_art_description">Weckzeit-Widget in Cover, Poster oder Editorial, optional mit eigenem Foto – auch als 1×1 und 2×1</string>
     <string name="widget_weekly_art_label">SurfSkin – Wochenplan Art</string>
     <string name="widget_weekly_art_description">Ultramariner Wochenfries mit fünf Tagestickets, Fachfarben und Änderungsmarkern – auch als 2×1</string>
     <string name="widget_today_art_config_title">Heutiger Stundenplan Art</string>
@@ -134,7 +134,10 @@
     <string name="widget_next_break_art_config_title">Nächste Pause Art</string>
     <string name="widget_next_break_art_config_subtitle">Optional ein eigenes Foto hinzufügen. Ohne Foto bleibt das Pausenplakat. Tippen auf das Widget öffnet den Plan.</string>
     <string name="widget_school_alarm_art_config_title">Schulwecker Art</string>
-    <string name="widget_school_alarm_art_config_subtitle">Optional ein eigenes Foto hinzufügen. Ohne Foto bleibt die Nachtuhr. Bei ausgeschaltetem Wecker bleibt alles grau.</string>
+    <string name="widget_school_alarm_art_config_subtitle">Stil wählen, optional ein eigenes Foto hinzufügen. Ohne Foto bleibt das Design. Bei ausgeschaltetem Wecker bleibt alles grau.</string>
+    <string name="widget_alarm_style_cover_desc">Nachtblauer Himmel mit Dämmerungsscheibe und großer Unbounded-Zeit. Eigenes Foto möglich.</string>
+    <string name="widget_alarm_style_poster_desc">Signalgelb mit großer Anton-Zeit und schwarzem Fußbalken. Bleibt ohne Foto.</string>
+    <string name="widget_alarm_style_editorial_desc">Warmes Papier, Ultramarin-Zeit in Fraunces und gerahmtes Bild. Eigenes Foto möglich.</string>
     <string name="widget_weekly_art_config_title">Wochenplan Art</string>
     <string name="widget_weekly_art_config_subtitle">Optional ein eigenes Foto hinzufügen. Ohne Foto bleibt der Wochenfries. Tippen auf das Widget öffnet den Plan.</string>
 </resources>

@@ -81,6 +81,12 @@ val NEXT_LESSON_STYLE_OPTIONS = listOf(
     ArtStyleOption(ArtStyle.EDITORIAL, R.string.widget_art_style_editorial, R.string.widget_art_style_editorial_desc, R.drawable.widget_art_style_editorial)
 )
 
+val SCHOOL_ALARM_STYLE_OPTIONS = listOf(
+    ArtStyleOption(ArtStyle.COVER, R.string.widget_art_style_cover, R.string.widget_alarm_style_cover_desc, R.drawable.widget_alarm_style_cover),
+    ArtStyleOption(ArtStyle.POSTER, R.string.widget_art_style_poster, R.string.widget_alarm_style_poster_desc, R.drawable.widget_alarm_style_poster),
+    ArtStyleOption(ArtStyle.EDITORIAL, R.string.widget_art_style_editorial, R.string.widget_alarm_style_editorial_desc, R.drawable.widget_alarm_style_editorial)
+)
+
 /**
  * Shared configuration flow for all Art widgets: optional photo (Android Photo Picker),
  * optional style choice for "Nächste Stunde Art". The photo is resized and copied into
@@ -164,6 +170,8 @@ class NextBreakArtWidgetConfigureActivity : BaseArtWidgetConfigureActivity() {
 class SchoolAlarmArtWidgetConfigureActivity : BaseArtWidgetConfigureActivity() {
     override val configTitleRes: Int = R.string.widget_school_alarm_art_config_title
     override val configSubtitleRes: Int = R.string.widget_school_alarm_art_config_subtitle
+    override val styleOptions: List<ArtStyleOption> = SCHOOL_ALARM_STYLE_OPTIONS
+    override val showPosterNote: Boolean = true
 
     override fun updateWidget(context: Context, appWidgetManager: AppWidgetManager, widgetId: Int) {
         SchoolAlarmArtRenderer.update(context, appWidgetManager, widgetId)

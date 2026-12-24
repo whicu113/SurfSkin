@@ -1,11 +1,16 @@
 package com.monkee.iservplan.widget.art
 
 import com.monkee.iservplan.data.AbWeekCalendar
+import com.monkee.iservplan.data.PlanParser
 import com.monkee.iservplan.widget.WidgetScheduleEngine
 import com.monkee.iservplan.widget.WidgetSnapshot
 import java.time.DayOfWeek
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
 
 internal fun weekdayShortArt(date: LocalDate): String = when (date.dayOfWeek) {
     DayOfWeek.MONDAY -> "Mo"
@@ -21,6 +26,7 @@ internal fun artHumanizeLabel(raw: String): String = when (raw.trim().uppercase(
     "LÄUFT" -> "Läuft"
     "FEIERABEND" -> "Feierabend"
     "KEIN PLAN", "KEIN TERMIN" -> if (raw.trim().uppercase() == "KEIN PLAN") "Kein Plan" else "Kein Termin"
+    "KEIN UNTERRICHT" -> "Kein Unterricht"
     "1. STUNDE MORGEN" -> "1. Stunde morgen"
     "NÄCHSTER SCHULTAG" -> "Nächster Schultag"
     "NÄCHSTE WOCHE" -> "Nächste Woche"
@@ -258,19 +264,27 @@ object BreakArtModelFactory {
 
 data class AlarmArtModel(
     val phase: WidgetScheduleEngine.AlarmPhase,
+    val state: AlarmArtState,
+    val style: ArtStyle,
     val status: String,
     val wakeTime: String,
     val wakeHour: Int?,
     val wakeMinute: Int?,
     val wakeCaption: String,
+    val warningLabel: String?,
     val tomorrowLabel: String,
     val tomorrowText: String,
     val detailText: String,
-    val isActuallyScheduled: Boolean,
-    val staleLabel: String?
+    val leadText: String,
+    val footerMain: String,
+    val footerPrimary: String,
+    val footerSecondary: String,
+    val footerEditorial: String,
+    val isActuallyScheduled: Boolean
 )
 
 object AlarmArtStyle {
+    const val NO_TIME = "--:--"
     private val TIME_REGEX = Regex("^([01]?\\d|2[0-3]):([0-5]\\d)$")
 
     fun parseTime(raw: String): Pair<Int, Int>? {
@@ -281,93 +295,217 @@ object AlarmArtStyle {
     }
 }
 
-enum class AlarmArtState {
-    ON, OFF, PROBLEM;
-
-    companion object {
-        fun of(phase: WidgetScheduleEngine.AlarmPhase): AlarmArtState = when (phase) {
-            WidgetScheduleEngine.AlarmPhase.DISABLED -> OFF
-            WidgetScheduleEngine.AlarmPhase.PERMISSION_MISSING,
-            WidgetScheduleEngine.AlarmPhase.NOT_ARMED -> PROBLEM
-            WidgetScheduleEngine.AlarmPhase.SCHEDULED,
-            WidgetScheduleEngine.AlarmPhase.NO_UPCOMING_LESSON -> ON
-        }
-    }
-}
-
-val AlarmArtModel.state: AlarmArtState
-    get() = AlarmArtState.of(phase)
+enum class AlarmArtState { ON, OFF, PROBLEM }
 
 object AlarmArtModelFactory {
+    private val SHORT_DATE = DateTimeFormatter.ofPattern("dd.MM.")
 
-    /** Short state voice for the 1x1 icon. */
+    /** Short state voice for the 1x1 card. */
     fun iconDescription(model: AlarmArtModel): String = when (model.state) {
         AlarmArtState.ON -> "Schulwecker an"
         AlarmArtState.OFF -> "Schulwecker aus"
         AlarmArtState.PROBLEM -> "Schulwecker Problem"
     }
 
-    /** The one large statement of the 2x1 strip. */
-    fun microHero(model: AlarmArtModel): String = when (model.state) {
-        AlarmArtState.OFF -> "AUS"
-        AlarmArtState.ON, AlarmArtState.PROBLEM -> if (model.wakeHour != null) model.wakeTime else when (model.phase) {
-            WidgetScheduleEngine.AlarmPhase.NO_UPCOMING_LESSON -> "FREI"
-            else -> "INAKTIV"
-        }
-    }
-
-    /** The single short label under the 2x1 hero. */
-    fun microLabel(model: AlarmArtModel): String = when (model.state) {
-        AlarmArtState.OFF -> "Wecker aus"
-        AlarmArtState.PROBLEM -> when (model.phase) {
-            WidgetScheduleEngine.AlarmPhase.PERMISSION_MISSING -> "Berechtigung fehlt"
-            else -> "Nicht gestellt"
-        }
-        AlarmArtState.ON -> model.wakeCaption.ifBlank { if (model.wakeHour != null) "Morgen" else "Kein Unterricht" }
-    }
+    /**
+     * Builds the redesigned alarm model.
+     *
+     * The visual state follows whether the alarm really rings: ON = coloured next wake time,
+     * OFF = grey (switch off, holidays, weekend or no school today) with the time it would ring
+     * if calculable, PROBLEM = grey with a small warning triangle (missing permission or not armed).
+     * "Cache alt" is never carried into this model.
+     */
     fun build(
         info: WidgetScheduleEngine.AlarmWidgetInfo,
         snapshot: WidgetSnapshot,
-        nowMillis: Long
+        nowMillis: Long,
+        style: ArtStyle = ArtStyle.COVER,
+        now: LocalDateTime? = null,
+        zoneId: ZoneId = ZoneId.systemDefault(),
+        leadMinutes: Int = 30,
+        alarmEnabled: Boolean = info.phase != WidgetScheduleEngine.AlarmPhase.DISABLED,
+        exactAlarmAllowed: Boolean = info.phase != WidgetScheduleEngine.AlarmPhase.PERMISSION_MISSING,
+        alarmArmedInSystem: Boolean = info.phase == WidgetScheduleEngine.AlarmPhase.SCHEDULED
     ): AlarmArtModel {
-        val parsed = AlarmArtStyle.parseTime(info.wakeTime)
+        val effectiveNow = now ?: Instant.ofEpochMilli(nowMillis).atZone(zoneId).toLocalDateTime()
+        val today = effectiveNow.toLocalDate()
+        val plan = if (snapshot.hasCourses && snapshot.hasCache) {
+            PlanParser.calculateNextWakeAlarm(
+                lessons = snapshot.lessons,
+                leadMinutes = leadMinutes,
+                now = effectiveNow,
+                zoneId = zoneId,
+                wednesdayAbConfig = snapshot.wednesdayAbConfig,
+                holidays = snapshot.holidays
+            )
+        } else {
+            null
+        }
+        val engineTime = AlarmArtStyle.parseTime(info.wakeTime)?.let { info.wakeTime.trim() }
+        val rawTime = engineTime ?: plan?.wakeTimeText
+        val displayTime = rawTime ?: AlarmArtStyle.NO_TIME
+        val parsed = AlarmArtStyle.parseTime(displayTime)
+
+        val holidayToday = AbWeekCalendar.findHoliday(today, snapshot.holidays)
+        val weekendToday = today.dayOfWeek == DayOfWeek.SATURDAY || today.dayOfWeek == DayOfWeek.SUNDAY
+        val todaySummary = if (snapshot.hasCourses && snapshot.hasCache) {
+            PlanParser.summarizeDayStart(
+                PlanParser.lessonsForDate(snapshot.lessons, today, snapshot.wednesdayAbConfig, snapshot.holidays)
+            )
+        } else {
+            null
+        }
+        val hasSchoolToday = snapshot.hasCourses && snapshot.hasCache && holidayToday == null && !weekendToday &&
+            todaySummary != null && !todaySummary.allCancelled && todaySummary.startTime.isNotBlank()
+
+        val state = when {
+            !alarmEnabled -> AlarmArtState.OFF
+            !exactAlarmAllowed -> AlarmArtState.PROBLEM
+            info.phase == WidgetScheduleEngine.AlarmPhase.NOT_ARMED -> AlarmArtState.PROBLEM
+            !alarmArmedInSystem && rawTime != null -> AlarmArtState.PROBLEM
+            info.phase == WidgetScheduleEngine.AlarmPhase.NO_UPCOMING_LESSON -> AlarmArtState.OFF
+            rawTime == null -> AlarmArtState.OFF
+            !hasSchoolToday -> AlarmArtState.OFF
+            else -> AlarmArtState.ON
+        }
+
+        val warningLabel = when {
+            state != AlarmArtState.PROBLEM -> null
+            !exactAlarmAllowed -> "Berechtigung fehlt"
+            else -> "Nicht gestellt"
+        }
+
+        val status = when (state) {
+            AlarmArtState.ON -> "AKTIV"
+            AlarmArtState.PROBLEM -> "INAKTIV"
+            AlarmArtState.OFF -> when {
+                !alarmEnabled -> "AUS"
+                rawTime == null || info.phase == WidgetScheduleEngine.AlarmPhase.NO_UPCOMING_LESSON -> "KEIN UNTERRICHT"
+                holidayToday != null -> "FERIEN"
+                weekendToday -> "WOCHENENDE"
+                else -> "KEIN UNTERRICHT"
+            }
+        }
+
+        val rawCaption = info.wakeCaption.trim()
+        val wakeCaption = if (rawCaption.isNotBlank() && info.phase != WidgetScheduleEngine.AlarmPhase.DISABLED &&
+            info.phase != WidgetScheduleEngine.AlarmPhase.NO_UPCOMING_LESSON
+        ) {
+            rawCaption
+        } else {
+            plan?.let { captionFor(it.wakeDateTime.toLocalDate(), today) }.orEmpty()
+        }
+
         val rawLabel = info.tomorrowLabel.trim()
         val tomorrow = info.tomorrowText.trim()
-        // The shared engine reports the scheduled phase as "1. STUNDE MORGEN" even when
-        // tomorrow is a weekend, a holiday or has no lesson. Keep the label truthful
-        // without changing the engine used by the classic widgets.
         val hasScheduledTomorrow = tomorrow.isNotEmpty() && tomorrow.first().isDigit() && tomorrow.contains(" · ")
-        val label = if (rawLabel.equals("1. STUNDE MORGEN", ignoreCase = true) && !hasScheduledTomorrow) {
-            if (tomorrow.isBlank() || tomorrow.equals("Kein Plan geladen", ignoreCase = true)) "MORGEN" else "NÄCHSTER SCHULTAG"
-        } else {
-            rawLabel
+        val truthfulLabel = when {
+            hasScheduledTomorrow -> rawLabel.ifBlank { "1. STUNDE MORGEN" }
+            rawTime == null -> rawLabel.ifBlank { "MORGEN" }
+            rawLabel.equals("1. STUNDE MORGEN", ignoreCase = true) || rawLabel.equals("MORGEN", ignoreCase = true) -> "NÄCHSTER SCHULTAG"
+            else -> rawLabel.ifBlank { "NÄCHSTER SCHULTAG" }
         }
+
+        val footer = buildFooter(displayTime, truthfulLabel, tomorrow)
         return AlarmArtModel(
             phase = info.phase,
-            status = info.statusLabel.trim().ifBlank { "—" },
-            wakeTime = info.wakeTime.trim().ifBlank { "—" },
+            state = state,
+            style = style,
+            status = status,
+            wakeTime = displayTime,
             wakeHour = parsed?.first,
             wakeMinute = parsed?.second,
-            wakeCaption = info.wakeCaption.trim(),
-            tomorrowLabel = label,
+            wakeCaption = wakeCaption,
+            warningLabel = warningLabel,
+            tomorrowLabel = truthfulLabel,
             tomorrowText = tomorrow,
             detailText = info.detailText.trim(),
-            isActuallyScheduled = info.isActuallyScheduled,
-            staleLabel = ArtModelFactory.staleLabel(snapshot.isStale, snapshot.cachedAtMillis, nowMillis)
+            leadText = leadMinutesText(leadMinutes),
+            footerMain = footer.first,
+            footerPrimary = footer.second,
+            footerSecondary = footer.third,
+            footerEditorial = footer.fourth,
+            isActuallyScheduled = state == AlarmArtState.ON && info.isActuallyScheduled
         )
+    }
+
+    private data class FooterTexts(val first: String, val second: String, val third: String, val fourth: String)
+
+    private fun buildFooter(displayTime: String, label: String, tomorrow: String): FooterTexts {
+        if (displayTime == AlarmArtStyle.NO_TIME) {
+            return FooterTexts("Kein Termin berechenbar", "KEIN TERMIN", "", "Kein Termin berechenbar")
+        }
+        val parts = tomorrow.split(" · ").map { it.trim() }.filter { it.isNotEmpty() }
+        val hasTime = parts.size >= 2 && AlarmArtStyle.parseTime(parts[0]) != null
+        if (hasTime) {
+            val time = parts[0]
+            val subject = parts.getOrElse(1) { "" }
+            val rawRoom = parts.getOrElse(2) { "" }
+            val room = when {
+                rawRoom.isBlank() -> ""
+                rawRoom.first().isDigit() -> "Raum $rawRoom"
+                else -> rawRoom
+            }
+            // Cover footer stays short: room number without the word "Raum" (like the draft).
+            val main = listOf("1. Stunde", time, subject, rawRoom).filter { it.isNotBlank() }.joinToString(" · ")
+            val primary = "1. STUNDE · $time"
+            val secondary = listOf(subject, room).filter { it.isNotBlank() }.joinToString(" · ")
+            val editorial = listOf(time, subject, room).filter { it.isNotBlank() }.joinToString(" · ")
+            return FooterTexts(main, primary, secondary, editorial)
+        }
+        val labelHuman = artHumanizeLabel(label)
+        val main = listOf(labelHuman, tomorrow).filter { it.isNotBlank() }.joinToString(" · ")
+        return FooterTexts(main, label.uppercase(), tomorrow, tomorrow.ifBlank { labelHuman })
+    }
+
+    private fun captionFor(date: LocalDate, today: LocalDate): String {
+        val diff = ChronoUnit.DAYS.between(today, date)
+        return when {
+            diff == 0L -> "Heute"
+            diff == 1L -> "Morgen"
+            diff in 2L..6L -> when (date.dayOfWeek) {
+                DayOfWeek.MONDAY -> "Mo"
+                DayOfWeek.TUESDAY -> "Di"
+                DayOfWeek.WEDNESDAY -> "Mi"
+                DayOfWeek.THURSDAY -> "Do"
+                DayOfWeek.FRIDAY -> "Fr"
+                DayOfWeek.SATURDAY -> "Sa"
+                DayOfWeek.SUNDAY -> "So"
+            }
+            else -> date.format(SHORT_DATE)
+        }
+    }
+
+    private fun leadMinutesText(minutes: Int): String {
+        val safe = minutes.coerceIn(0, 300)
+        val h = safe / 60
+        val m = safe % 60
+        return when {
+            h > 0 && m > 0 -> "$h Std. $m Min. vor Schulbeginn"
+            h > 0 -> "$h Std. vor Schulbeginn"
+            m > 0 -> "$m Min. vor Schulbeginn"
+            else -> "Zum Schulbeginn"
+        }
+    }
+
+    private fun styleName(style: ArtStyle): String = when (style) {
+        ArtStyle.COVER -> "Cover"
+        ArtStyle.POSTER -> "Poster"
+        ArtStyle.EDITORIAL -> "Editorial"
     }
 
     fun description(model: AlarmArtModel): String {
         val parts = ArrayList<String>()
         parts.add("Schulwecker Art")
+        parts.add("Stil ${styleName(model.style)}")
         parts.add(artHumanizeLabel(model.status))
-        val wake = listOf(model.wakeTime, model.wakeCaption).filter { it.isNotBlank() }.joinToString(" ")
-        if (wake.isNotBlank()) parts.add("Weckzeit $wake")
+        val wake = listOf(model.wakeTime, model.wakeCaption).filter { it.isNotBlank() && it != AlarmArtStyle.NO_TIME }.joinToString(" ")
+        if (wake.isNotBlank()) parts.add("Weckzeit $wake") else parts.add("Keine Weckzeit")
+        model.warningLabel?.let { parts.add(it) }
         if (model.tomorrowText.isNotBlank()) {
             parts.add("${artHumanizeLabel(model.tomorrowLabel)}: ${model.tomorrowText}")
         }
         if (model.detailText.isNotBlank()) parts.add(model.detailText)
-        model.staleLabel?.let { parts.add("Cache alt") }
         return parts.joinToString(", ")
     }
 }

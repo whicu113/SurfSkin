@@ -114,6 +114,9 @@ internal class ArtText(context: Context) {
     val serif: Typeface = ResourcesCompat.getFont(context, R.font.instrument_serif) ?: Typeface.SERIF
     val serifItalic: Typeface =
         ResourcesCompat.getFont(context, R.font.instrument_serif_italic) ?: Typeface.create(Typeface.SERIF, Typeface.ITALIC)
+    val unbounded: Typeface = ResourcesCompat.getFont(context, R.font.unbounded) ?: Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+    val anton: Typeface = ResourcesCompat.getFont(context, R.font.anton) ?: Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+    val fraunces: Typeface = ResourcesCompat.getFont(context, R.font.fraunces) ?: Typeface.create(Typeface.SERIF, Typeface.BOLD)
 
     fun paint(size: Float, typeface: Typeface, color: Int): Paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         this.typeface = typeface

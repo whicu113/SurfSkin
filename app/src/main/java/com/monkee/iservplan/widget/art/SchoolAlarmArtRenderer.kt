@@ -58,10 +58,23 @@ object SchoolAlarmArtRenderer {
             hasCourses = snapshot.hasCourses,
             hasCache = snapshot.hasCache
         )
-        val model = AlarmArtModelFactory.build(info, snapshot, nowMillis)
+        val style = config.style
+        val model = AlarmArtModelFactory.build(
+            info = info,
+            snapshot = snapshot,
+            nowMillis = nowMillis,
+            style = style,
+            now = now,
+            zoneId = zoneId,
+            leadMinutes = alarm.leadMinutes,
+            alarmEnabled = alarm.alarmEnabled,
+            exactAlarmAllowed = alarm.exactAlarmAllowed,
+            alarmArmedInSystem = alarm.alarmArmedInSystem
+        )
         val viewport = artViewport(options, DEFAULT_WIDTH_DP, DEFAULT_HEIGHT_DP)
         val iconOnly = viewport.widthDp < ONE_BY_ONE_MAX_WIDTH_DP
-        val photo = config.loadPhotoBitmap()
+        // Poster deliberately stays a flat signal field without a photo, in every size.
+        val photo = if (style == ArtStyle.POSTER) null else config.loadPhotoBitmap()
         val hasPhoto = photo != null
         val bitmap: Bitmap = try {
             ArtBitmapSurface.render(

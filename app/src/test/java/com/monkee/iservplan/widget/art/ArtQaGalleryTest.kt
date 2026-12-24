@@ -50,8 +50,21 @@ class ArtQaGalleryTest {
         return bitmap
     }
 
-    private fun demoAlarmModel(enabled: Boolean, exactAllowed: Boolean, armed: Boolean): AlarmArtModel {
-        val snapshot = WidgetDemoMode.snapshot(zone)
+    private fun demoAlarmModel(
+        enabled: Boolean,
+        exactAllowed: Boolean,
+        armed: Boolean,
+        style: ArtStyle = ArtStyle.COVER,
+        noPlan: Boolean = false,
+        longNames: Boolean = false
+    ): AlarmArtModel {
+        val base = WidgetDemoMode.snapshot(zone)
+        val baseWithNames = if (longNames) {
+            base.copy(lessons = base.lessons.map { it.copy(course = "Gemeinschaftskunde", subject = "Gemeinschaftskunde", room = "Raum 2.11 (Neubau)") })
+        } else {
+            base
+        }
+        val snapshot = if (noPlan) baseWithNames.copy(lessons = emptyList(), hasCourses = false, hasCache = false, isStale = false) else baseWithNames
         val now = WidgetDemoMode.now()
         val millis = now.atZone(zone).toInstant().toEpochMilli()
         val info = WidgetScheduleEngine.alarmInfo(
@@ -68,7 +81,10 @@ class ArtQaGalleryTest {
             hasCourses = snapshot.hasCourses,
             hasCache = snapshot.hasCache
         )
-        return AlarmArtModelFactory.build(info, snapshot, millis)
+        return AlarmArtModelFactory.build(
+            info, snapshot, millis, style = style, now = now, zoneId = zone, leadMinutes = 30,
+            alarmEnabled = enabled, exactAlarmAllowed = exactAllowed, alarmArmedInSystem = armed
+        )
     }
 
     private fun demoTodayModel(): TodayArtModel {
@@ -193,6 +209,82 @@ class ArtQaGalleryTest {
             }
             save(dir, "alarm_2x1_an_foto", 160f, 70f) { canvas, w, h ->
                 SchoolAlarmArtPainter(context, w, h, ArtCanvasTier.MICRO).paint(canvas, states[0].second, photo)
+            }
+
+            // ── Alarm redesign: all styles and states across real footprints ──
+            for (style in ArtStyle.entries) {
+                val styleName = style.key
+                val styleStates = listOf(
+                    "an" to demoAlarmModel(true, true, true, style),
+                    "aus" to demoAlarmModel(false, true, false, style),
+                    "problem" to demoAlarmModel(true, false, false, style),
+                    "kein_termin" to demoAlarmModel(true, true, true, style, noPlan = true)
+                )
+                for ((stateName, model) in styleStates) {
+                    save(dir, "alarm_${styleName}_1x1_$stateName", 72f, 72f) { canvas, w, h ->
+                        SchoolAlarmArtPainter(context, w, h, ArtCanvasTier.MICRO).paint(canvas, model)
+                    }
+                    save(dir, "alarm_${styleName}_2x1_$stateName", 160f, 70f) { canvas, w, h ->
+                        SchoolAlarmArtPainter(context, w, h, ArtCanvasTier.MICRO).paint(canvas, model)
+                    }
+                    save(dir, "alarm_${styleName}_2x2_$stateName", 130f, 120f) { canvas, w, h ->
+                        SchoolAlarmArtPainter(context, w, h, ArtCanvasTier.COMPACT).paint(canvas, model)
+                    }
+                    save(dir, "alarm_${styleName}_100x100_$stateName", 100f, 100f) { canvas, w, h ->
+                        SchoolAlarmArtPainter(context, w, h, ArtCanvasTier.COMPACT).paint(canvas, model)
+                    }
+                    save(dir, "alarm_${styleName}_4x2_$stateName", 320f, 180f) { canvas, w, h ->
+                        SchoolAlarmArtPainter(context, w, h, ArtCanvasTier.LARGE).paint(canvas, model)
+                    }
+                    if (stateName == "an" || stateName == "problem") {
+                        save(dir, "alarm_${styleName}_40_$stateName", 40f, 40f) { canvas, w, h ->
+                            SchoolAlarmArtPainter(context, w, h, ArtCanvasTier.MICRO).paint(canvas, model)
+                        }
+                    }
+                }
+                // Long lesson/room names at the narrowest compact footprints.
+                val longModel = demoAlarmModel(true, true, true, style, longNames = true)
+                save(dir, "alarm_${styleName}_100x100_lang", 100f, 100f) { canvas, w, h ->
+                    SchoolAlarmArtPainter(context, w, h, ArtCanvasTier.COMPACT).paint(canvas, longModel)
+                }
+                save(dir, "alarm_${styleName}_130x120_lang", 130f, 120f) { canvas, w, h ->
+                    SchoolAlarmArtPainter(context, w, h, ArtCanvasTier.COMPACT).paint(canvas, longModel)
+                }
+                save(dir, "alarm_${styleName}_2x1_lang", 160f, 70f) { canvas, w, h ->
+                    SchoolAlarmArtPainter(context, w, h, ArtCanvasTier.MICRO).paint(canvas, longModel)
+                }
+                if (style != ArtStyle.POSTER) {
+                    val onModel = styleStates[0].second
+                    val offModel = styleStates[1].second
+                    for ((stateName, model) in listOf("an" to onModel, "aus" to offModel)) {
+                        save(dir, "alarm_${styleName}_1x1_foto_$stateName", 72f, 72f) { canvas, w, h ->
+                            SchoolAlarmArtPainter(context, w, h, ArtCanvasTier.MICRO).paint(canvas, model, photo)
+                        }
+                        save(dir, "alarm_${styleName}_2x1_foto_$stateName", 160f, 70f) { canvas, w, h ->
+                            SchoolAlarmArtPainter(context, w, h, ArtCanvasTier.MICRO).paint(canvas, model, photo)
+                        }
+                        save(dir, "alarm_${styleName}_2x2_foto_$stateName", 130f, 120f) { canvas, w, h ->
+                            SchoolAlarmArtPainter(context, w, h, ArtCanvasTier.COMPACT).paint(canvas, model, photo)
+                        }
+                        save(dir, "alarm_${styleName}_4x2_foto_$stateName", 320f, 180f) { canvas, w, h ->
+                            SchoolAlarmArtPainter(context, w, h, ArtCanvasTier.LARGE).paint(canvas, model, photo)
+                        }
+                    }
+                }
+            }
+
+            // ── Alarm picker previews (rendered by the real painter) ──
+            save(dir, "preview_alarm_style_cover", 180f, 120f) { canvas, w, h ->
+                SchoolAlarmArtPainter(context, w, h, ArtCanvasTier.COMPACT).paint(canvas, demoAlarmModel(true, true, true, ArtStyle.COVER))
+            }
+            save(dir, "preview_alarm_style_poster", 180f, 120f) { canvas, w, h ->
+                SchoolAlarmArtPainter(context, w, h, ArtCanvasTier.COMPACT).paint(canvas, demoAlarmModel(true, true, true, ArtStyle.POSTER))
+            }
+            save(dir, "preview_alarm_style_editorial", 180f, 120f) { canvas, w, h ->
+                SchoolAlarmArtPainter(context, w, h, ArtCanvasTier.COMPACT).paint(canvas, demoAlarmModel(true, true, true, ArtStyle.EDITORIAL))
+            }
+            save(dir, "preview_alarm_2x2", 130f, 130f) { canvas, w, h ->
+                SchoolAlarmArtPainter(context, w, h, ArtCanvasTier.COMPACT).paint(canvas, demoAlarmModel(true, true, true, ArtStyle.COVER))
             }
 
             // ── Today ──

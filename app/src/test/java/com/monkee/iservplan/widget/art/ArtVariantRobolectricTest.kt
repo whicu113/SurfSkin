@@ -22,7 +22,6 @@ import androidx.test.core.app.ApplicationProvider
 import com.monkee.iservplan.R
 import com.monkee.iservplan.alarm.SchoolAlarmScheduler
 import com.monkee.iservplan.data.AbWeekCalendar
-import com.monkee.iservplan.data.HolidayKind
 import com.monkee.iservplan.data.HolidayPeriod
 import com.monkee.iservplan.data.PrefsManager
 import com.monkee.iservplan.model.Lesson
@@ -47,7 +46,6 @@ import org.robolectric.shadows.ShadowAppWidgetManager
 import org.xmlpull.v1.XmlPullParser
 import java.io.File
 import java.io.FileOutputStream
-import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.util.TimeZone
@@ -397,6 +395,7 @@ class ArtVariantRobolectricTest {
     @Test
     fun `alarm renderer follows prefs and system state and opens alarm settings`() {
         val snapshot = freshSnapshot()
+        prefs.alarmLeadMinutes = 30
         // Default prefs: alarm is off.
         val offViews = SchoolAlarmArtRenderer.buildViews(
             context, snapshot, 61, options(180, 120), inClass, zone, inClassMillis
@@ -406,9 +405,9 @@ class ArtVariantRobolectricTest {
         assertClickable(offRoot)
         assertDescription(
             offRoot.findViewById(R.id.art_image),
-            "Schulwecker Art", "Aus", "Wecker aus", "In SurfSkin aktivieren", "Mathematik"
+            "Schulwecker Art", "Stil Cover", "Aus", "Weckzeit 07:25 Morgen", "In SurfSkin aktivieren", "Mathematik"
         )
-        assertFalse(offRoot.findViewById<ImageView>(R.id.art_image).contentDescription.toString().contains("Weckzeit 07:25"))
+        assertFalse(offRoot.findViewById<ImageView>(R.id.art_image).contentDescription.toString().contains("Cache alt"))
 
         // Enable the alarm; the renderer must pass prefs and the real system state into the engine.
         prefs.alarmEnabled = true
@@ -427,7 +426,12 @@ class ArtVariantRobolectricTest {
             hasCourses = snapshot.hasCourses,
             hasCache = snapshot.hasCache
         )
-        val expectedModel = AlarmArtModelFactory.build(expectedInfo, snapshot, inClassMillis)
+        val expectedModel = AlarmArtModelFactory.build(
+            expectedInfo, snapshot, inClassMillis, style = ArtStyle.COVER, now = inClass, zoneId = zone,
+            leadMinutes = prefs.alarmLeadMinutes, alarmEnabled = prefs.alarmEnabled,
+            exactAlarmAllowed = SchoolAlarmScheduler.canScheduleExactAlarms(context),
+            alarmArmedInSystem = SchoolAlarmScheduler.isAlarmArmedInSystem(context)
+        )
         val expectedDesc = AlarmArtModelFactory.description(expectedModel)
         for ((w, h) in listOf(110 to 60, 110 to 120, 180 to 120, 250 to 180)) {
             val views = SchoolAlarmArtRenderer.buildViews(
@@ -438,17 +442,26 @@ class ArtVariantRobolectricTest {
             assertClickable(root)
             val image = root.findViewById<ImageView>(R.id.art_image)
             assertEquals(expectedDesc, image.contentDescription.toString())
-            assertDescription(image, "Schulwecker Art", "Weckzeit 07:25 Morgen", "Mathematik")
+            assertDescription(image, "Schulwecker Art", "Stil Cover", "Weckzeit 07:25 Morgen", "Mathematik")
             assertFalse(image.contentDescription.toString().startsWith("Schulwecker Art, Aus"))
         }
 
-        // Stale cache stays visible in the description and is rendered on the card.
+        // Stale cache never gets a "Cache alt" label in Schulwecker Art, in any size.
         val staleViews = SchoolAlarmArtRenderer.buildViews(
             context, staleSnapshot(), 63, options(250, 180), inClass, zone, inClassMillis
         )
         val staleRoot = inflate(staleViews, 250, 180)
         assertBitmapWithinLimits("Alarm stale", imageBitmap(staleRoot))
-        assertDescription(staleRoot.findViewById(R.id.art_image), "Schulwecker Art", "Cache alt", "Weckzeit 07:25")
+        assertDescription(staleRoot.findViewById(R.id.art_image), "Schulwecker Art", "Weckzeit 07:25")
+        assertFalse(staleRoot.findViewById<ImageView>(R.id.art_image).contentDescription.toString().contains("Cache alt"))
+        for ((w, h) in listOf(72 to 72, 110 to 60, 110 to 120)) {
+            val views = SchoolAlarmArtRenderer.buildViews(
+                context, staleSnapshot(), 63, options(w, h), inClass, zone, inClassMillis
+            )
+            val root = inflate(views, w, h)
+            val desc = root.findViewById<ImageView>(R.id.art_image).contentDescription.toString()
+            assertFalse("Alarm stale ${w}x$h claims Cache alt: $desc", desc.contains("Cache alt"))
+        }
 
         // Friday afternoon: the next wake-up is Monday. The label must not promise "tomorrow's first lesson".
         val friday = LocalDateTime.of(2026, 12, 11, 16, 0)
@@ -459,7 +472,7 @@ class ArtVariantRobolectricTest {
         val fridayRoot = inflate(fridayViews, 250, 180)
         assertBitmapWithinLimits("Alarm Friday", imageBitmap(fridayRoot))
         assertDescription(
-            fridayRoot.findViewById(R.id.art_image), "Schulwecker Art", "Mo", "Weckzeit 07:25 Mo", "Wochenende"
+            fridayRoot.findViewById(R.id.art_image), "Schulwecker Art", "Mo", "Weckzeit 07:25 Mo", "Wochenende", "Nächster Schultag"
         )
         assertFalse(fridayRoot.findViewById<ImageView>(R.id.art_image).contentDescription.toString().contains("1. Stunde morgen: Wochenende"))
 
@@ -830,63 +843,125 @@ class ArtVariantRobolectricTest {
     }
 
     @Test
-    fun `alarm 1x1 uses only clock colours per state and warns without colouring`() {
+    fun `alarm 1x1 and 2x1 use the style font, grey off and problem, and warn without colouring`() {
         val snapshot = freshSnapshot()
-        val on = AlarmArtModelFactory.build(alarmInfo(snapshot, true, true, true), snapshot, inClassMillis)
-        val off = AlarmArtModelFactory.build(alarmInfo(snapshot, false, true, false), snapshot, inClassMillis)
-        val problem = AlarmArtModelFactory.build(alarmInfo(snapshot, true, false, false), snapshot, inClassMillis)
+        fun model(
+            enabled: Boolean = true,
+            exactAllowed: Boolean = true,
+            armed: Boolean = true,
+            style: ArtStyle = ArtStyle.COVER
+        ) = AlarmArtModelFactory.build(
+            alarmInfo(snapshot, enabled, exactAllowed, armed), snapshot, inClassMillis,
+            style = style, now = inClass, zoneId = zone, leadMinutes = 30,
+            alarmEnabled = enabled, exactAlarmAllowed = exactAllowed, alarmArmedInSystem = armed
+        )
+        val on = model()
+        val off = model(enabled = false, armed = false)
+        val problem = model(exactAllowed = false, armed = false)
         assertEquals(AlarmArtState.ON, on.state)
         assertEquals(AlarmArtState.OFF, off.state)
         assertEquals(AlarmArtState.PROBLEM, problem.state)
         assertEquals("Schulwecker an", AlarmArtModelFactory.iconDescription(on))
         assertEquals("Schulwecker aus", AlarmArtModelFactory.iconDescription(off))
         assertEquals("Schulwecker Problem", AlarmArtModelFactory.iconDescription(problem))
+        // Disabled shows the possible wake time, not a dash.
+        assertEquals("07:25", off.wakeTime)
+        assertEquals("Morgen", off.wakeCaption)
+        assertEquals("07:25", problem.wakeTime)
+        assertEquals("Berechtigung fehlt", problem.warningLabel)
+        assertEquals("07:25", on.wakeTime)
+        assertEquals("Morgen", on.wakeCaption)
+
+        // Explicitly no plan while enabled: grey with "--:--".
+        val emptySnap = snapshot.copy(lessons = emptyList(), hasCourses = false, hasCache = false, isStale = false)
+        val noLessonInfo = WidgetScheduleEngine.alarmInfo(
+            emptySnap.lessons, inClass, alarmEnabled = true, leadMinutes = 30,
+            exactAlarmAllowed = true, alarmArmedInSystem = true, fullScreenAllowed = true,
+            zoneId = zone, wednesdayAbConfig = emptySnap.wednesdayAbConfig, holidays = emptySnap.holidays,
+            hasCourses = false, hasCache = false
+        )
+        val noLesson = AlarmArtModelFactory.build(
+            noLessonInfo, emptySnap, inClassMillis, style = ArtStyle.COVER, now = inClass, zoneId = zone, leadMinutes = 30,
+            alarmEnabled = true, exactAlarmAllowed = true, alarmArmedInSystem = true
+        )
+        assertEquals(AlarmArtState.OFF, noLesson.state)
+        assertEquals("KEIN UNTERRICHT", noLesson.status)
+        assertEquals(AlarmArtStyle.NO_TIME, noLesson.wakeTime)
+        assertEquals("Kein Termin berechenbar", noLesson.footerMain)
 
         val density = context.resources.displayMetrics.density
-        fun icon(model: AlarmArtModel): Bitmap = ArtBitmapSurface.render(72f, 72f, density) { c, w, h ->
-            SchoolAlarmArtPainter(context, w, h, ArtCanvasTier.MICRO).paint(c, model)
+        fun renderIcon(m: AlarmArtModel): Bitmap = ArtBitmapSurface.render(72f, 72f, density) { c, w, h ->
+            SchoolAlarmArtPainter(context, w, h, ArtCanvasTier.MICRO).paint(c, m)
         }
-        val onBmp = icon(on)
-        val offBmp = icon(off)
-        val probBmp = icon(problem)
-        for ((name, bmp) in listOf("on" to onBmp, "off" to offBmp, "problem" to probBmp)) {
-            assertBitmapWithinLimits("Alarm 1x1 $name", bmp)
+        fun renderStrip(m: AlarmArtModel): Bitmap = ArtBitmapSurface.render(160f, 70f, density) { c, w, h ->
+            SchoolAlarmArtPainter(context, w, h, ArtCanvasTier.MICRO).paint(c, m)
         }
-        val onSat = saturatedFraction(onBmp)
-        val offSat = saturatedFraction(offBmp)
-        val probSat = saturatedFraction(probBmp)
-        assertTrue("an must be coloured, sat=$onSat", onSat > 0.08f)
-        assertTrue("aus must be completely grey, sat=$offSat", offSat < 0.002f)
-        assertTrue("problem must stay mostly grey with only the small warning coloured, sat=$probSat", probSat in 0.0005f..0.06f)
 
-        // Holidays with the switch on still count as "an" and stay coloured.
-        val holidayPeriods = listOf(
-            HolidayPeriod("2026/27", HolidayKind.WEIHNACHTEN, LocalDate.of(2026, 12, 21), LocalDate.of(2027, 1, 5))
-        )
-        val holiday = AlarmArtModelFactory.build(
-            alarmInfo(snapshot, true, true, true, holidays = holidayPeriods), snapshot, inClassMillis
-        )
-        assertTrue(
-            "holiday alarm phase was ${holiday.phase}",
-            holiday.phase == WidgetScheduleEngine.AlarmPhase.NO_UPCOMING_LESSON || holiday.phase == WidgetScheduleEngine.AlarmPhase.SCHEDULED
-        )
-        assertEquals(AlarmArtState.ON, holiday.state)
-        val holidaySat = saturatedFraction(icon(holiday))
-        assertTrue("holiday alarm must stay coloured, sat=$holidaySat", holidaySat > 0.08f)
+        // Every style follows the colour logic in 1x1 and 2x1; Poster has the strongest colour field.
+        for (style in ArtStyle.entries) {
+            val onM = model(style = style)
+            val offM = model(enabled = false, armed = false, style = style)
+            val probM = model(exactAllowed = false, armed = false, style = style)
+            val noneM = noLesson.copy(style = style)
+            for ((name, m) in listOf("on" to onM, "off" to offM, "problem" to probM, "none" to noneM)) {
+                val icon = renderIcon(m)
+                val strip = renderStrip(m)
+                assertBitmapWithinLimits("Alarm $style 1x1 $name", icon)
+                assertBitmapWithinLimits("Alarm $style 2x1 $name", strip)
+                val iconSat = saturatedFraction(icon)
+                val stripSat = saturatedFraction(strip)
+                when (name) {
+                    "on" -> {
+                        val floor = if (style == ArtStyle.EDITORIAL) 0.02f else 0.05f
+                        assertTrue("$style 1x1 on must be coloured, sat=$iconSat", iconSat > floor)
+                        assertTrue("$style 2x1 on must be coloured, sat=$stripSat", stripSat > floor)
+                    }
+                    "off", "none" -> {
+                        assertTrue("$style 1x1 $name must be grey, sat=$iconSat", iconSat < 0.002f)
+                        assertTrue("$style 2x1 $name must be grey, sat=$stripSat", stripSat < 0.002f)
+                    }
+                    "problem" -> {
+                        assertTrue("$style 1x1 problem sat=$iconSat", iconSat in 0.0004f..0.06f)
+                        assertTrue("$style 2x1 problem sat=$stripSat", stripSat in 0.0004f..0.06f)
+                    }
+                }
+            }
+        }
 
-        // Explicitly no upcoming lesson while enabled: still "an" and coloured.
-        val noLessonInfo = alarmInfo(snapshot, true, true, true).copy(
-            phase = WidgetScheduleEngine.AlarmPhase.NO_UPCOMING_LESSON,
-            statusLabel = "KEIN TERMIN",
-            wakeTime = "—",
-            wakeCaption = "Kein Unterricht",
-            isActuallyScheduled = false
-        )
-        val noLesson = AlarmArtModelFactory.build(noLessonInfo, snapshot, inClassMillis)
-        assertEquals(AlarmArtState.ON, noLesson.state)
-        assertTrue("no upcoming lesson must stay coloured", saturatedFraction(icon(noLesson)) > 0.08f)
-        assertEquals("FREI", AlarmArtModelFactory.microHero(noLesson))
-        assertEquals("Kein Unterricht", AlarmArtModelFactory.microLabel(noLesson))
+        // Minimum 1x1 footprint (40x40 dp): readable warning triangle and clean grey states everywhere.
+        fun renderMinIcon(m: AlarmArtModel): Bitmap = ArtBitmapSurface.render(40f, 40f, density) { c, w, h ->
+            SchoolAlarmArtPainter(context, w, h, ArtCanvasTier.MICRO).paint(c, m)
+        }
+        for (style in ArtStyle.entries) {
+            val onM = model(style = style)
+            val offM = model(enabled = false, armed = false, style = style)
+            val probM = model(exactAllowed = false, armed = false, style = style)
+            val noneM = noLesson.copy(style = style)
+            for ((name, m) in listOf("on" to onM, "off" to offM, "problem" to probM, "none" to noneM)) {
+                val icon = renderMinIcon(m)
+                assertBitmapWithinLimits("Alarm $style 40x40 $name", icon)
+                val sat = saturatedFraction(icon)
+                when (name) {
+                    "on" -> assertTrue("$style 40x40 on must be coloured, sat=$sat", sat > 0.02f)
+                    "off", "none" -> assertTrue("$style 40x40 $name must be grey, sat=$sat", sat < 0.002f)
+                    "problem" -> assertTrue("$style 40x40 problem sat=$sat", sat in 0.0004f..0.06f)
+                }
+            }
+        }
+
+        // The new style fonts also run in 1x1: every style renders visibly differently there.
+        val icons = ArtStyle.entries.associateWith { renderIcon(model(style = it)) }
+        for (a in ArtStyle.entries) {
+            for (b in ArtStyle.entries) {
+                if (a != b) assertFalse("$a and $b 1x1 look identical", icons.getValue(a).sameAs(icons.getValue(b)))
+            }
+        }
+        val strips = ArtStyle.entries.associateWith { renderStrip(model(style = it)) }
+        for (a in ArtStyle.entries) {
+            for (b in ArtStyle.entries) {
+                if (a != b) assertFalse("$a and $b 2x1 look identical", strips.getValue(a).sameAs(strips.getValue(b)))
+            }
+        }
 
         // Widget renderer reports the state in the 1x1 contentDescription (no text, no time).
         prefs.alarmEnabled = false
@@ -896,20 +971,145 @@ class ArtVariantRobolectricTest {
         assertBitmapWithinLimits("Alarm 1x1 off render", imageBitmap(offRoot))
         val offImage = offRoot.findViewById<ImageView>(R.id.art_image)
         assertEquals("Schulwecker aus", offImage.contentDescription.toString())
+    }
 
-        // 2x1: one large statement plus one short label; off and problems stay readable.
-        assertEquals("07:25", AlarmArtModelFactory.microHero(on))
-        assertEquals("Morgen", AlarmArtModelFactory.microLabel(on))
-        assertEquals("AUS", AlarmArtModelFactory.microHero(off))
-        assertEquals("Wecker aus", AlarmArtModelFactory.microLabel(off))
-        assertEquals("07:25", AlarmArtModelFactory.microHero(problem))
-        assertEquals("Berechtigung fehlt", AlarmArtModelFactory.microLabel(problem))
-        for ((name, model) in listOf("on" to on, "off" to off, "problem" to problem)) {
-            val bmp = ArtBitmapSurface.render(160f, 70f, density) { c, w, h ->
-                SchoolAlarmArtPainter(context, w, h, ArtCanvasTier.MICRO).paint(c, model)
+    @Test
+    fun `alarm styles differ by layout, poster ignores photos and off photos turn grey`() {
+        val snapshot = freshSnapshot()
+        prefs.alarmEnabled = true
+        prefs.alarmLeadMinutes = 30
+        val photoFile = File(context.cacheDir, "alarm_style_photo_test.png")
+        val source = Bitmap.createBitmap(240, 160, Bitmap.Config.ARGB_8888)
+        val sc = Canvas(source)
+        sc.drawColor(Color.rgb(40, 120, 220))
+        sc.drawCircle(180f, 40f, 40f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(255, 190, 60) })
+        FileOutputStream(photoFile).use { source.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        source.recycle()
+        val path = photoFile.absolutePath
+        try {
+            val plain = mapOf(
+                ArtStyle.COVER to ArtWidgetConfig(style = ArtStyle.COVER),
+                ArtStyle.POSTER to ArtWidgetConfig(style = ArtStyle.POSTER),
+                ArtStyle.EDITORIAL to ArtWidgetConfig(style = ArtStyle.EDITORIAL)
+            )
+            val withPhoto = plain.mapValues { (style, cfg) -> cfg.copy(imagePath = path) }
+            // 1x1, 2x1, compact and both large shapes: photo truthfulness must hold in every footprint.
+            val footprints = listOf(72 to 72, 160 to 70, 130 to 120, 250 to 180, 320 to 180)
+            for (style in ArtStyle.entries) {
+                for ((w, h) in footprints) {
+                    val plainRoot = inflate(
+                        SchoolAlarmArtRenderer.buildViews(context, snapshot, 121, options(w, h), inClass, zone, inClassMillis, plain.getValue(style)),
+                        w, h
+                    )
+                    val photoRoot = inflate(
+                        SchoolAlarmArtRenderer.buildViews(context, snapshot, 121, options(w, h), inClass, zone, inClassMillis, withPhoto.getValue(style)),
+                        w, h
+                    )
+                    val plainBitmap = imageBitmap(plainRoot)
+                    val photoBitmap = imageBitmap(photoRoot)
+                    assertBitmapWithinLimits("Alarm $style ${w}x$h plain", plainBitmap)
+                    assertBitmapWithinLimits("Alarm $style ${w}x$h photo", photoBitmap)
+                    val plainDesc = plainRoot.findViewById<ImageView>(R.id.art_image).contentDescription.toString()
+                    val photoDesc = photoRoot.findViewById<ImageView>(R.id.art_image).contentDescription.toString()
+                    if (w < 100) {
+                        // 1x1 description is state-only, never a photo claim.
+                        assertFalse("$style 1x1 plain desc should not claim a photo: $plainDesc", plainDesc.contains("mit eigenem Foto"))
+                        assertFalse("$style 1x1 photo desc should not claim a photo: $photoDesc", photoDesc.contains("mit eigenem Foto"))
+                    } else {
+                        assertTrue("$style ${w}x$h description misses style: $plainDesc", plainDesc.contains("Stil "))
+                        assertFalse("$style ${w}x$h plain claims a photo", plainDesc.contains("mit eigenem Foto"))
+                        if (style == ArtStyle.POSTER) {
+                            assertFalse("Poster ${w}x$h must not claim a photo: $photoDesc", photoDesc.contains("mit eigenem Foto"))
+                        } else {
+                            assertTrue("$style ${w}x$h photo description missing marker: $photoDesc", photoDesc.contains("mit eigenem Foto"))
+                        }
+                    }
+                    if (style == ArtStyle.POSTER) {
+                        assertTrue("Poster ${w}x$h must ignore the photo", plainBitmap.sameAs(photoBitmap))
+                    } else {
+                        assertFalse("$style ${w}x$h photo did not change the bitmap", plainBitmap.sameAs(photoBitmap))
+                    }
+                }
             }
-            assertBitmapWithinLimits("Alarm 2x1 $name", bmp)
+
+            // Large plain styles are clearly distinct designs, not only colour swaps.
+            val big = ArtStyle.entries.associateWith { style ->
+                imageBitmap(
+                    inflate(
+                        SchoolAlarmArtRenderer.buildViews(context, snapshot, 122, options(320, 200), inClass, zone, inClassMillis, plain.getValue(style)),
+                        320, 200
+                    )
+                )
+            }
+            for (a in ArtStyle.entries) {
+                for (b in ArtStyle.entries) {
+                    if (a != b) assertFalse("$a and $b large look identical", big.getValue(a).sameAs(big.getValue(b)))
+                }
+            }
+
+            // Off / problem photos are grayscale for Cover and Editorial, even in 1x1.
+            prefs.alarmEnabled = false
+            val photoBitmap = BitmapFactory.decodeFile(path)
+            assertNotNull(photoBitmap)
+            val density = context.resources.displayMetrics.density
+            for (style in listOf(ArtStyle.COVER, ArtStyle.EDITORIAL)) {
+                val offM = AlarmArtModelFactory.build(
+                    alarmInfo(snapshot, enabled = false, exactAllowed = true, armed = false), snapshot, inClassMillis,
+                    style = style, now = inClass, zoneId = zone, leadMinutes = 30,
+                    alarmEnabled = false, exactAlarmAllowed = true, alarmArmedInSystem = false
+                )
+                val offBmp = ArtBitmapSurface.render(72f, 72f, density) { c, w, h ->
+                    SchoolAlarmArtPainter(context, w, h, ArtCanvasTier.MICRO).paint(c, offM, photoBitmap)
+                }
+                assertTrue("$style off photo must be grey", saturatedFraction(offBmp) < 0.002f)
+            }
+            photoBitmap.recycle()
+
+            // Poster painter itself ignores a passed photo as well, at every size.
+            val posterOn = AlarmArtModelFactory.build(
+                alarmInfo(snapshot, true, true, true), snapshot, inClassMillis,
+                style = ArtStyle.POSTER, now = inClass, zoneId = zone, leadMinutes = 30,
+                alarmEnabled = true, exactAlarmAllowed = true, alarmArmedInSystem = true
+            )
+            val decoded = BitmapFactory.decodeFile(path)
+            assertNotNull(decoded)
+            for ((w, h, tier) in listOf(Triple(72f, 72f, ArtCanvasTier.MICRO), Triple(160f, 70f, ArtCanvasTier.MICRO), Triple(250f, 180f, ArtCanvasTier.LARGE))) {
+                val a = ArtBitmapSurface.render(w, h, density) { c, cw, ch -> SchoolAlarmArtPainter(context, cw, ch, tier).paint(c, posterOn, null) }
+                val b = ArtBitmapSurface.render(w, h, density) { c, cw, ch -> SchoolAlarmArtPainter(context, cw, ch, tier).paint(c, posterOn, decoded) }
+                assertTrue("Poster ${w}x$h changed with a photo", a.sameAs(b))
+            }
+            decoded.recycle()
+
+            // Store keeps the photo when the style changes per instance.
+            val palette = ArtImagePalette(0xFF203060.toInt(), 0xFF101020.toInt(), 0xFF404080.toInt())
+            ArtConfigStore.save(context, 12345, plain.getValue(ArtStyle.COVER).copy(imagePath = path, palette = palette))
+            val stored = ArtConfigStore.load(context, 12345)
+            ArtConfigStore.save(context, 12345, stored.copy(style = ArtStyle.POSTER))
+            val switched = ArtConfigStore.load(context, 12345)
+            assertEquals(ArtStyle.POSTER, switched.style)
+            assertEquals(path, switched.imagePath)
+            ArtConfigStore.remove(context, 12345)
+        } finally {
+            photoFile.delete()
         }
+    }
+
+    @Test
+    fun `alarm configure offers three styles and no longer mentions Nachtuhr`() {
+        assertEquals(3, SCHOOL_ALARM_STYLE_OPTIONS.size)
+        assertEquals(listOf(ArtStyle.COVER, ArtStyle.POSTER, ArtStyle.EDITORIAL), SCHOOL_ALARM_STYLE_OPTIONS.map { it.style })
+        for (option in SCHOOL_ALARM_STYLE_OPTIONS) {
+            assertTrue(context.getString(option.labelRes).isNotBlank())
+            assertTrue(context.getString(option.descriptionRes).isNotBlank())
+            assertNotNull(context.getDrawable(option.previewRes))
+        }
+        val subtitle = context.getString(R.string.widget_school_alarm_art_config_subtitle)
+        assertFalse(subtitle.contains("Nachtuhr"))
+        val description = context.getString(R.string.widget_school_alarm_art_description)
+        assertFalse(description.contains("Nachtuhr"))
+        assertTrue(description.contains("Cover"))
+        assertTrue(description.contains("Poster"))
+        assertTrue(description.contains("Editorial"))
     }
 
     @Test
