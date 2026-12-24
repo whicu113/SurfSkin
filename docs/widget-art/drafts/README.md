@@ -48,3 +48,8 @@ Vergleichsstand „Klassisch“ bleibt `e3b9818`.
 ## Offen
 
 Stil-Auswahl durch den Nutzer: **Cover**, **Poster**, **Editorial** oder alle drei als wählbare Stile.
+
+## Weitere Entwurfsrunden
+
+- [`schulwecker/`](schulwecker/README.md) – Schulwecker Art: Cover/Editorial und die Poster-Kandidaten in `poster_v2/` (gewählt: **A – Signal / Anton**, im App-Code umgesetzt); `archiv_doto/` ist verworfen.
+- [`teil_b/`](teil_b/README.md) – Teil B: Heute, Pause und Woche in Cover / Poster / Editorial (noch nicht gebaut, wartet auf Freigabe).
