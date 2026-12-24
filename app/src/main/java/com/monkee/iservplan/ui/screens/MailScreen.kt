@@ -47,9 +47,12 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.Inbox
+import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MarkEmailRead
 import androidx.compose.material.icons.rounded.MarkEmailUnread
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Send
@@ -101,9 +104,12 @@ import com.monkee.iservplan.data.communication.CommunicationCapabilities
 import com.monkee.iservplan.data.communication.CommunicationRuntime
 import com.monkee.iservplan.data.communication.DateDetector
 import com.monkee.iservplan.data.communication.FakeMailRepository
+import com.monkee.iservplan.data.communication.IservApiMailRepository
+import com.monkee.iservplan.data.communication.IservMailboxInfo
 import com.monkee.iservplan.data.communication.MailDraft
 import com.monkee.iservplan.data.communication.MailFilter
 import com.monkee.iservplan.data.communication.MailFolder
+import com.monkee.iservplan.data.communication.MailLoadState
 import com.monkee.iservplan.data.communication.MailMessage
 import com.monkee.iservplan.data.communication.MailRepository
 import com.monkee.iservplan.data.communication.OutboxKind
@@ -119,12 +125,22 @@ import com.monkee.iservplan.ui.components.AppSectionHeader
 import com.monkee.iservplan.ui.components.AppStateCard
 import com.monkee.iservplan.ui.components.AppStatusPill
 import com.monkee.iservplan.ui.components.AppUnreadBadge
+import com.monkee.iservplan.ui.components.TagesbandCardPill
+import com.monkee.iservplan.ui.components.TagesbandFilterTile
+import com.monkee.iservplan.ui.components.TagesbandScreenHeader
+import com.monkee.iservplan.ui.components.tagesbandAccentForKey
+import com.monkee.iservplan.ui.components.tagesbandAccentsForKeys
+import com.monkee.iservplan.ui.components.tagesbandInkOn
 import com.monkee.iservplan.ui.theme.AppAnim
 import com.monkee.iservplan.ui.theme.AppRadius
 import com.monkee.iservplan.ui.theme.AppSizes
 import com.monkee.iservplan.ui.theme.AppSpacing
+import com.monkee.iservplan.ui.theme.SpaceGroteskFontFamily
 import com.monkee.iservplan.ui.theme.StatusNormal
 import com.monkee.iservplan.ui.theme.StatusSubstitution
+import com.monkee.iservplan.ui.theme.SubjectPalette
+import com.monkee.iservplan.ui.theme.TagesbandDimens
+import com.monkee.iservplan.ui.theme.TagesbandTheme
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -160,21 +176,51 @@ fun MailScreen(
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     val fakeRepo = repository as? FakeMailRepository
+    val apiRepo = repository as? IservApiMailRepository
+    val isReadOnlyMail = !capabilities.isNative(capabilities.mailSend)
 
     var messages by remember { mutableStateOf<List<MailMessage>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
+    var mailLoadState by remember { mutableStateOf<MailLoadState>(MailLoadState.Idle) }
+    var mailboxes by remember { mutableStateOf<List<IservMailboxInfo>>(emptyList()) }
+    var activeFolder by remember { mutableStateOf(MailFolder.INBOX) }
+    var totalInFolder by remember { mutableStateOf(0) }
+    var unreadConfirmTarget by remember { mutableStateOf<MailMessage?>(null) }
 
     LaunchedEffect(repository) {
         loading = true
-        messages = runCatching { repository.loadMessages(MailFolder.INBOX) }
-            .getOrDefault(emptyList())
-            .filter { it.folder == MailFolder.INBOX }
+        if (apiRepo != null) {
+            apiRepo.loadMailboxes()
+            apiRepo.loadMessagesPage(activeFolder, offset = 0, limit = 30, append = false)
+        } else {
+            messages = runCatching { repository.loadMessages(MailFolder.INBOX) }
+                .getOrDefault(emptyList())
+                .filter { it.folder == MailFolder.INBOX }
+        }
         loading = false
     }
     LaunchedEffect(fakeRepo) {
         fakeRepo?.messages?.collect { list ->
             messages = list.filter { it.folder == MailFolder.INBOX }
             loading = false
+        }
+    }
+    LaunchedEffect(apiRepo) {
+        apiRepo?.messages?.collect { list -> messages = list }
+    }
+    LaunchedEffect(apiRepo) {
+        apiRepo?.mailboxes?.collect { list -> mailboxes = list }
+    }
+    LaunchedEffect(apiRepo) {
+        apiRepo?.totalInFolder?.collect { total -> totalInFolder = total }
+    }
+    LaunchedEffect(apiRepo) {
+        apiRepo?.activeFolder?.collect { f -> activeFolder = f }
+    }
+    LaunchedEffect(apiRepo) {
+        apiRepo?.loadState?.collect { st ->
+            mailLoadState = st
+            loading = st is MailLoadState.Loading
         }
     }
 
@@ -218,7 +264,7 @@ fun MailScreen(
                 when (filter) {
                     MailFilter.ALL -> true
                     MailFilter.UNREAD -> !message.isRead
-                    MailFilter.ATTACHMENTS -> message.attachments.isNotEmpty()
+                    MailFilter.ATTACHMENTS -> message.attachments.isNotEmpty() || message.attachmentCountHint > 0
                     MailFilter.TEACHERS -> message.isFromTeacher
                     MailFilter.STARRED -> message.isStarred
                 }
@@ -321,7 +367,7 @@ fun MailScreen(
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = TagesbandTheme.colors.background,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         snackbarHost = { SnackbarHost(snackbarHostState) }
     ) { padding ->
@@ -359,20 +405,47 @@ fun MailScreen(
                     runtime = runtime,
                     zone = COMMUNICATION_ZONE,
                     onBack = { selectedId = null },
-                    onReply = { message, all, forward -> draftToReply(message, all, forward) },
+                    onReply = { message, all, forward ->
+                        if (isReadOnlyMail) onOpenWeb() else draftToReply(message, all, forward)
+                    },
                     onSnooze = { snoozeTarget = it }
                 )
             }
             else -> {
+                val hasMorePages = apiRepo != null && messages.size < totalInFolder
+                val apiUnread = mailboxes.firstOrNull { it.folder == activeFolder }?.unreadCount ?: unreadCount
                 MailListContent(
                     messages = visibleMessages,
-                    totalCount = messages.size,
-                    unreadCount = unreadCount,
+                    totalCount = if (apiRepo != null) totalInFolder else messages.size,
+                    unreadCount = if (apiRepo != null) apiUnread else unreadCount,
                     loading = loading,
+                    isReadOnly = isReadOnlyMail,
+                    mailLoadState = mailLoadState,
+                    mailboxes = mailboxes,
+                    activeFolder = activeFolder,
+                    hasMorePages = hasMorePages,
                     filter = filter,
                     searchActive = searchActive,
                     query = query,
-                    scheduledCount = scheduledCount,
+                    scheduledCount = if (isReadOnlyMail) 0 else scheduledCount,
+                    onFolderChange = { folder ->
+                        activeFolder = folder
+                        scope.launch {
+                            apiRepo?.loadMessagesPage(folder, offset = 0, limit = 30, append = false)
+                        }
+                    },
+                    onRefresh = {
+                        scope.launch {
+                            apiRepo?.loadMailboxes()
+                            apiRepo?.loadMessagesPage(activeFolder, offset = 0, limit = 30, append = false)
+                        }
+                    },
+                    onLoadMore = {
+                        scope.launch {
+                            apiRepo?.loadMessagesPage(activeFolder, offset = messages.size, limit = 30, append = true)
+                        }
+                    },
+                    onOpenWeb = onOpenWeb,
                     onFilterChange = { filter = it },
                     onSearchToggle = {
                         searchActive = !searchActive
@@ -380,12 +453,25 @@ fun MailScreen(
                     },
                     onQueryChange = { query = it },
                     onOpenScheduled = { showScheduled = true },
-                    onOpenMessage = { selectedId = it.id },
+                    onOpenMessage = { msg ->
+                        if (apiRepo != null && !msg.isRead && !msg.bodyLoaded) {
+                            unreadConfirmTarget = msg
+                        } else {
+                            selectedId = msg.id
+                            if (apiRepo != null && !msg.bodyLoaded) {
+                                scope.launch { apiRepo.loadMessage(msg.id) }
+                            }
+                        }
+                    },
                     onCompose = {
-                        composerDraft = MailDraft(
-                            id = "draft_${UUID.randomUUID()}",
-                            updatedAtMillis = System.currentTimeMillis()
-                        )
+                        if (isReadOnlyMail) {
+                            onOpenWeb()
+                        } else {
+                            composerDraft = MailDraft(
+                                id = "draft_${UUID.randomUUID()}",
+                                updatedAtMillis = System.currentTimeMillis()
+                            )
+                        }
                     },
                     onToggleRead = { message ->
                         scope.launch { runCatching { repository.setRead(message.id, !message.isRead) } }
@@ -405,6 +491,43 @@ fun MailScreen(
             }
         }
         }
+    }
+
+    unreadConfirmTarget?.let { target ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { unreadConfirmTarget = null },
+            containerColor = TagesbandTheme.colors.tabBar,
+            titleContentColor = TagesbandTheme.colors.ink,
+            textContentColor = TagesbandTheme.colors.textSubtitle,
+            title = {
+                Text(
+                    text = "Ungelesene Mail öffnen?",
+                    fontFamily = SpaceGroteskFontFamily,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Text("Beim Öffnen wird die Mail in IServ als gelesen markiert.")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        unreadConfirmTarget = null
+                        selectedId = target.id
+                        if (apiRepo != null && !target.bodyLoaded) {
+                            scope.launch { apiRepo.loadMessage(target.id) }
+                        }
+                    }
+                ) {
+                    Text("Öffnen")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { unreadConfirmTarget = null }) {
+                    Text("Abbrechen")
+                }
+            }
+        )
     }
 
     snoozeTarget?.let { target ->
@@ -444,10 +567,19 @@ private fun MailListContent(
     totalCount: Int,
     unreadCount: Int,
     loading: Boolean,
+    isReadOnly: Boolean = false,
+    mailLoadState: MailLoadState = MailLoadState.Idle,
+    mailboxes: List<IservMailboxInfo> = emptyList(),
+    activeFolder: MailFolder = MailFolder.INBOX,
+    hasMorePages: Boolean = false,
     filter: MailFilter,
     searchActive: Boolean,
     query: String,
     scheduledCount: Int,
+    onFolderChange: (MailFolder) -> Unit = {},
+    onRefresh: () -> Unit = {},
+    onLoadMore: () -> Unit = {},
+    onOpenWeb: () -> Unit = {},
     onFilterChange: (MailFilter) -> Unit,
     onSearchToggle: () -> Unit,
     onQueryChange: (String) -> Unit,
@@ -460,45 +592,55 @@ private fun MailListContent(
     onSnoozeRequest: (MailMessage) -> Unit
 ) {
     val nowMillis = remember { System.currentTimeMillis() }
-    Box(modifier = Modifier.fillMaxSize()) {
+    val tb = TagesbandTheme.colors
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(tb.background)
+    ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            TopAppBar(
-                windowInsets = WindowInsets(0, 0, 0, 0),
-                title = {
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text("Mail", style = MaterialTheme.typography.titleLarge)
-                        Text(
-                            text = if (unreadCount > 0) "$unreadCount ungelesen" else "Alles gelesen",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+            TagesbandScreenHeader(
+                title = "Mail",
+                subtitle = when {
+                    isReadOnly && mailLoadState is MailLoadState.Loading -> "Lade aus IServ …"
+                    isReadOnly && unreadCount > 0 -> "Nur Lesen · $unreadCount ungelesen"
+                    isReadOnly -> "Nur Lesen · $totalCount Mails"
+                    unreadCount > 0 -> "$unreadCount ungelesen"
+                    else -> "Alles gelesen"
                 },
                 actions = {
+                    if (isReadOnly) {
+                        IconButton(onClick = onRefresh) {
+                            Icon(Icons.Rounded.Refresh, contentDescription = "Mails aktualisieren", tint = tb.ink)
+                        }
+                    }
                     IconButton(onClick = onSearchToggle) {
                         Icon(
                             imageVector = if (searchActive) Icons.Rounded.Close else Icons.Rounded.Search,
-                            contentDescription = if (searchActive) "Suche schließen" else "Mail durchsuchen"
+                            contentDescription = if (searchActive) "Suche schließen" else "Mail durchsuchen",
+                            tint = tb.ink
                         )
                     }
-                    IconButton(onClick = onOpenScheduled) {
-                        Box {
-                            Icon(
-                                imageVector = Icons.Rounded.Schedule,
-                                contentDescription = "Geplante Nachrichten"
-                            )
-                            if (scheduledCount > 0) {
-                                AppUnreadBadge(
-                                    count = scheduledCount,
-                                    modifier = Modifier
-                                        .align(Alignment.TopEnd)
-                                        .padding(top = 6.dp, end = 4.dp)
+                    if (!isReadOnly) {
+                        IconButton(onClick = onOpenScheduled) {
+                            Box {
+                                Icon(
+                                    imageVector = Icons.Rounded.Schedule,
+                                    contentDescription = "Geplante Nachrichten",
+                                    tint = tb.ink
                                 )
+                                if (scheduledCount > 0) {
+                                    AppUnreadBadge(
+                                        count = scheduledCount,
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .padding(top = 6.dp, end = 4.dp)
+                                    )
+                                }
                             }
                         }
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface)
+                }
             )
 
             AnimatedVisibility(
@@ -512,26 +654,47 @@ private fun MailListContent(
                     placeholder = { Text("Absender, Betreff oder Inhalt") },
                     leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
                     singleLine = true,
-                    shape = RoundedCornerShape(AppRadius.md),
+                    shape = RoundedCornerShape(TagesbandDimens.dayButtonRadius),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = AppSpacing.lg, vertical = AppSpacing.xs)
+                        .padding(horizontal = TagesbandDimens.sidePadding, vertical = AppSpacing.xs)
                 )
+            }
+
+            if (mailboxes.isNotEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = TagesbandDimens.sidePadding, vertical = AppSpacing.xxs),
+                    horizontalArrangement = Arrangement.spacedBy(TagesbandDimens.dayBarGap)
+                ) {
+                    mailboxes.forEachIndexed { idx, mb ->
+                        TagesbandFilterTile(
+                            label = mb.name,
+                            selected = activeFolder == mb.folder,
+                            accentColor = SubjectPalette[(idx + 2) % SubjectPalette.size],
+                            count = if (mb.unreadCount > 0) mb.unreadCount else null,
+                            onClick = { onFolderChange(mb.folder) }
+                        )
+                    }
+                }
             }
 
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = AppSpacing.lg, vertical = AppSpacing.xs),
-                horizontalArrangement = Arrangement.spacedBy(AppSpacing.xs)
+                    .padding(horizontal = TagesbandDimens.sidePadding, vertical = AppSpacing.sm),
+                horizontalArrangement = Arrangement.spacedBy(TagesbandDimens.dayBarGap)
             ) {
-                MailFilter.entries.forEach { option ->
-                    FilterChip(
+                MailFilter.entries.forEachIndexed { idx, option ->
+                    TagesbandFilterTile(
+                        label = option.label,
                         selected = filter == option,
-                        onClick = { onFilterChange(option) },
-                        shape = RoundedCornerShape(AppRadius.sm),
-                        label = { Text(option.label, style = MaterialTheme.typography.labelMedium) }
+                        accentColor = SubjectPalette[idx % SubjectPalette.size],
+                        count = if (option == MailFilter.UNREAD) unreadCount else null,
+                        onClick = { onFilterChange(option) }
                     )
                 }
             }
@@ -539,8 +702,40 @@ private fun MailListContent(
             when {
                 loading && messages.isEmpty() -> {
                     com.monkee.iservplan.ui.components.AppSkeletonSchedule(
-                        modifier = Modifier.padding(horizontal = AppSpacing.lg)
+                        modifier = Modifier.padding(horizontal = TagesbandDimens.sidePadding)
                     )
+                }
+                mailLoadState is MailLoadState.SessionExpired && messages.isEmpty() -> {
+                    Box(
+                        modifier = Modifier.fillMaxSize().padding(AppSpacing.xl),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        AppStateCard(
+                            icon = Icons.Rounded.Lock,
+                            title = "IServ-Sitzung abgelaufen",
+                            subtitle = "Bitte melde dich kurz in IServ an, damit deine Mails geladen werden können.",
+                            actionLabel = "In IServ anmelden",
+                            onAction = onOpenWeb,
+                            modifier = Modifier.widthIn(max = AppSizes.maxContentWidth)
+                        )
+                    }
+                }
+                mailLoadState is MailLoadState.Error && messages.isEmpty() -> {
+                    Box(
+                        modifier = Modifier.fillMaxSize().padding(AppSpacing.xl),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        AppStateCard(
+                            icon = Icons.Rounded.Inbox,
+                            title = if (mailLoadState.isOffline) "Offline" else "Mails nicht ladbar",
+                            subtitle = mailLoadState.message,
+                            actionLabel = "Erneut versuchen",
+                            onAction = onRefresh,
+                            secondaryActionLabel = "In IServ öffnen",
+                            onSecondaryAction = onOpenWeb,
+                            modifier = Modifier.widthIn(max = AppSizes.maxContentWidth)
+                        )
+                    }
                 }
                 messages.isEmpty() -> {
                     Box(
@@ -564,19 +759,24 @@ private fun MailListContent(
                     }
                 }
                 else -> {
+                    val mailAccents = remember(messages) {
+                        tagesbandAccentsForKeys(messages.map { it.senderName })
+                    }
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(
-                            start = AppSpacing.lg,
-                            end = AppSpacing.lg,
+                            start = TagesbandDimens.sidePadding,
+                            end = TagesbandDimens.sidePadding,
                             top = AppSpacing.xs,
                             bottom = 96.dp
                         ),
-                        verticalArrangement = Arrangement.spacedBy(AppSpacing.sm)
+                        verticalArrangement = Arrangement.spacedBy(AppSpacing.md)
                     ) {
-                        items(messages, key = { it.id }) { message ->
+                        items(messages.indices.toList(), key = { messages[it].id }) { idx ->
+                            val message = messages[idx]
                             MailRow(
                                 message = message,
+                                accentColor = mailAccents[idx],
                                 nowMillis = nowMillis,
                                 onClick = { onOpenMessage(message) },
                                 onToggleRead = { onToggleRead(message) },
@@ -585,6 +785,20 @@ private fun MailListContent(
                                 onSnooze = { onSnoozeRequest(message) }
                             )
                         }
+                        if (hasMorePages) {
+                            item(key = "load_more") {
+                                OutlinedButton(
+                                    onClick = onLoadMore,
+                                    enabled = !loading,
+                                    shape = RoundedCornerShape(TagesbandDimens.dayButtonRadius),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = AppSpacing.xs)
+                                ) {
+                                    Text(if (loading) "Lade …" else "Ältere Mails laden")
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -592,13 +806,25 @@ private fun MailListContent(
 
         ExtendedFloatingActionButton(
             onClick = onCompose,
-            icon = { Icon(Icons.Rounded.Edit, contentDescription = null) },
-            text = { Text("Schreiben") },
-            containerColor = MaterialTheme.colorScheme.primary,
-            contentColor = MaterialTheme.colorScheme.onPrimary,
+            icon = {
+                Icon(
+                    imageVector = if (isReadOnly) Icons.Rounded.Language else Icons.Rounded.Edit,
+                    contentDescription = null
+                )
+            },
+            text = {
+                Text(
+                    if (isReadOnly) "In IServ öffnen" else "Schreiben",
+                    fontFamily = SpaceGroteskFontFamily,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            shape = RoundedCornerShape(TagesbandDimens.blockRadius),
+            containerColor = tb.activeTabAccent,
+            contentColor = tagesbandInkOn(tb.activeTabAccent),
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(AppSpacing.lg)
+                .padding(TagesbandDimens.sidePadding)
         )
     }
 }
@@ -606,6 +832,7 @@ private fun MailListContent(
 @Composable
 private fun MailRow(
     message: MailMessage,
+    accentColor: androidx.compose.ui.graphics.Color = tagesbandAccentForKey(message.senderName),
     nowMillis: Long,
     onClick: () -> Unit,
     onToggleRead: () -> Unit,
@@ -614,6 +841,11 @@ private fun MailRow(
     onSnooze: () -> Unit
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
+    val tb = TagesbandTheme.colors
+    val cardBg = if (!message.isRead) accentColor else tb.tabBar
+    val cardInk = if (!message.isRead) tagesbandInkOn(cardBg) else tb.ink
+    val cardMutedInk = if (!message.isRead) cardInk.copy(alpha = 0.78f) else tb.textSecondary
+    val cardShape = RoundedCornerShape(TagesbandDimens.blockRadius)
     SwipeActionRow(
         onSwipeLeft = onSnooze,
         onSwipeRight = onToggleRead,
@@ -623,46 +855,41 @@ private fun MailRow(
         rightIcon = if (message.isRead) Icons.Rounded.MarkEmailUnread else Icons.Rounded.MarkEmailRead
     ) {
         Card(
-            shape = RoundedCornerShape(AppRadius.lg),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            border = BorderStroke(
-                AppSizes.borderThin,
-                if (!message.isRead) MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
-                else MaterialTheme.colorScheme.outline
-            ),
+            shape = cardShape,
+            colors = CardDefaults.cardColors(containerColor = cardBg),
+            border = if (message.isRead) BorderStroke(AppSizes.borderThin, tb.tabBarBorder) else null,
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(AppRadius.lg))
+                .clip(cardShape)
                 .clickable(onClick = onClick)
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(AppSpacing.md),
+                    .padding(
+                        horizontal = TagesbandDimens.blockPaddingHorizontal,
+                        vertical = TagesbandDimens.blockPaddingVertical + 2.dp
+                    ),
                 verticalAlignment = Alignment.Top
             ) {
-                AppInitialAvatar(
-                    initials = initialsOf(message.senderName),
-                    modifier = Modifier.size(44.dp),
-                    highlighted = !message.isRead
-                )
-                Spacer(modifier = Modifier.width(AppSpacing.md))
+                if (message.isRead) {
+                    Box(
+                        modifier = Modifier
+                            .padding(top = 4.dp)
+                            .size(6.dp)
+                            .clip(RoundedCornerShape(AppRadius.full))
+                            .background(accentColor)
+                    )
+                    Spacer(modifier = Modifier.width(AppSpacing.sm))
+                }
                 Column(modifier = Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (!message.isRead) {
-                            Box(
-                                modifier = Modifier
-                                    .size(8.dp)
-                                    .clip(RoundedCornerShape(AppRadius.full))
-                                    .background(MaterialTheme.colorScheme.primary)
-                            )
-                            Spacer(modifier = Modifier.width(AppSpacing.xs))
-                        }
                         Text(
                             text = message.senderName,
+                            fontFamily = SpaceGroteskFontFamily,
+                            fontWeight = if (!message.isRead) FontWeight.Bold else FontWeight.SemiBold,
                             style = MaterialTheme.typography.titleSmall,
-                            fontWeight = if (!message.isRead) FontWeight.SemiBold else FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.onSurface,
+                            color = cardInk,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)
@@ -670,18 +897,18 @@ private fun MailRow(
                         Spacer(modifier = Modifier.width(AppSpacing.xs))
                         Text(
                             text = formatRelativeTime(message.timestampMillis, nowMillis),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = cardMutedInk,
                             maxLines = 1
                         )
                     }
-                    Spacer(modifier = Modifier.height(2.dp))
+                    Spacer(modifier = Modifier.height(4.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             text = message.subject.ifBlank { "(Kein Betreff)" },
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = if (!message.isRead) FontWeight.SemiBold else FontWeight.Normal,
-                            color = MaterialTheme.colorScheme.onSurface,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = if (!message.isRead) FontWeight.Bold else FontWeight.Medium,
+                            color = cardInk,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)
@@ -691,43 +918,36 @@ private fun MailRow(
                             Icon(
                                 imageVector = Icons.Rounded.Star,
                                 contentDescription = "Markiert",
-                                tint = StatusSubstitution,
+                                tint = cardInk,
                                 modifier = Modifier.size(AppSizes.iconSmall)
                             )
                         }
                     }
-                    Spacer(modifier = Modifier.height(2.dp))
+                    Spacer(modifier = Modifier.height(3.dp))
                     Text(
                         text = message.body.replace('\n', ' ').trim(),
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = cardMutedInk,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
                     if (message.attachments.isNotEmpty() || message.isFromTeacher) {
-                        Spacer(modifier = Modifier.height(AppSpacing.xs))
+                        Spacer(modifier = Modifier.height(AppSpacing.sm))
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(AppSpacing.xs)
                         ) {
                             if (message.attachments.isNotEmpty()) {
-                                Icon(
-                                    imageVector = Icons.Rounded.AttachFile,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(AppSizes.iconSmall)
-                                )
-                                Text(
-                                    text = if (message.attachments.size == 1) "1 Anhang"
+                                TagesbandCardPill(
+                                    label = if (message.attachments.size == 1) "1 Anhang"
                                     else "${message.attachments.size} Anhänge",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    onColor = cardInk
                                 )
                             }
                             if (message.isFromTeacher) {
-                                AppStatusPill(
+                                TagesbandCardPill(
                                     label = "Lehrkraft",
-                                    color = MaterialTheme.colorScheme.primary
+                                    onColor = cardInk
                                 )
                             }
                         }
@@ -737,7 +957,8 @@ private fun MailRow(
                     IconButton(onClick = { menuExpanded = true }) {
                         Icon(
                             imageVector = Icons.Rounded.MoreVert,
-                            contentDescription = "Aktionen für ${message.subject.ifBlank { message.senderName }}"
+                            contentDescription = "Aktionen für ${message.subject.ifBlank { message.senderName }}",
+                            tint = cardInk
                         )
                     }
                     DropdownMenu(

@@ -24,6 +24,36 @@ internal object IservWebPagePolicy {
         return path.lowercase().trimEnd('/')
     }
 
+    /**
+     * Resolves the URL to load when creating or recreating the WebView.
+     * Preserves the previously open same-origin IServ URL across rotation / font-scale changes
+     * instead of jumping back to `/iserv/login` -> `/iserv/timetable`.
+     */
+    fun resolveInitialUrl(savedUrl: String?, baseUrl: String): String {
+        val cleanBase = baseUrl.trim().trimEnd('/')
+        val fallback = "$cleanBase/iserv/login"
+        val candidate = savedUrl?.trim().orEmpty()
+        if (candidate.isEmpty() || candidate.equals("about:blank", ignoreCase = true)) return fallback
+        if (!candidate.startsWith("http://", ignoreCase = true) &&
+            !candidate.startsWith("https://", ignoreCase = true)
+        ) {
+            return fallback
+        }
+        val baseOrigin = originOf(cleanBase)
+        val candOrigin = originOf(candidate)
+        if (baseOrigin.isEmpty() || !baseOrigin.equals(candOrigin, ignoreCase = true)) return fallback
+        val path = pathOf(candidate)
+        if (path.contains("/login") || path.contains("/auth/auth")) return fallback
+        return candidate
+    }
+
+    private fun originOf(url: String): String {
+        val schemeEnd = url.indexOf("://")
+        if (schemeEnd < 0) return ""
+        val pathStart = url.indexOf('/', schemeEnd + 3)
+        return if (pathStart >= 0) url.substring(0, pathStart) else url
+    }
+
     fun isTimetableUrl(url: String): Boolean {
         val path = pathOf(url)
         return path in TIMETABLE_PATHS

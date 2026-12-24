@@ -41,11 +41,13 @@ import androidx.compose.material.icons.rounded.Chat
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.PriorityHigh
 import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Send
@@ -101,6 +103,8 @@ import com.monkee.iservplan.data.communication.ChatRepository
 import com.monkee.iservplan.data.communication.CommunicationCapabilities
 import com.monkee.iservplan.data.communication.CommunicationRuntime
 import com.monkee.iservplan.data.communication.FakeChatRepository
+import com.monkee.iservplan.data.communication.IservMatrixChatRepository
+import com.monkee.iservplan.data.communication.MatrixLoadState
 import com.monkee.iservplan.data.communication.OutboxKind
 import com.monkee.iservplan.data.communication.OutboxStatus
 import com.monkee.iservplan.data.communication.SendRequest
@@ -114,11 +118,21 @@ import com.monkee.iservplan.ui.components.AppSettingsToggleRow
 import com.monkee.iservplan.ui.components.AppSkeletonSchedule
 import com.monkee.iservplan.ui.components.AppStateCard
 import com.monkee.iservplan.ui.components.AppUnreadBadge
+import com.monkee.iservplan.ui.components.TagesbandCardPill
+import com.monkee.iservplan.ui.components.TagesbandFilterTile
+import com.monkee.iservplan.ui.components.TagesbandScreenHeader
+import com.monkee.iservplan.ui.components.tagesbandAccentForKey
+import com.monkee.iservplan.ui.components.tagesbandAccentsForKeys
+import com.monkee.iservplan.ui.components.tagesbandInkOn
 import com.monkee.iservplan.ui.theme.AppAnim
 import com.monkee.iservplan.ui.theme.AppRadius
 import com.monkee.iservplan.ui.theme.AppSizes
 import com.monkee.iservplan.ui.theme.AppSpacing
+import com.monkee.iservplan.ui.theme.SpaceGroteskFontFamily
 import com.monkee.iservplan.ui.theme.StatusSubstitution
+import com.monkee.iservplan.ui.theme.SubjectPalette
+import com.monkee.iservplan.ui.theme.TagesbandDimens
+import com.monkee.iservplan.ui.theme.TagesbandTheme
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -157,10 +171,12 @@ fun ChannelsScreen(
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     val fakeRepo = repository as? FakeChatRepository
+    val matrixRepo = repository as? IservMatrixChatRepository
 
     var channels by remember { mutableStateOf<List<Channel>>(emptyList()) }
     var messagesByChannel by remember { mutableStateOf<Map<String, List<ChatMessage>>>(emptyMap()) }
     var loading by remember { mutableStateOf(true) }
+    var matrixLoadState by remember { mutableStateOf<MatrixLoadState>(MatrixLoadState.Idle) }
 
     LaunchedEffect(repository) {
         loading = true
@@ -177,6 +193,18 @@ fun ChannelsScreen(
     }
     LaunchedEffect(fakeRepo) {
         fakeRepo?.messages?.collect { map -> messagesByChannel = map }
+    }
+    LaunchedEffect(matrixRepo) {
+        matrixRepo?.channels?.collect { list -> channels = list }
+    }
+    LaunchedEffect(matrixRepo) {
+        matrixRepo?.messagesByChannel?.collect { map -> messagesByChannel = map }
+    }
+    LaunchedEffect(matrixRepo) {
+        matrixRepo?.loadState?.collect { st ->
+            matrixLoadState = st
+            loading = st is MatrixLoadState.Loading
+        }
     }
 
     val outbox by runtime.outbox.collectAsState()
@@ -212,7 +240,7 @@ fun ChannelsScreen(
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = TagesbandTheme.colors.background,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         snackbarHost = { SnackbarHost(snackbarHostState) }
     ) { padding ->
@@ -243,7 +271,8 @@ fun ChannelsScreen(
                 selectedChannelId = null
             },
             onShowScheduled = { showScheduled = true },
-            onSnoozeRequest = { snoozeTarget = selectedChannel }
+            onSnoozeRequest = { snoozeTarget = selectedChannel },
+            onOpenWeb = onOpenWeb
         )
     } else {
         val nowMillis = remember { System.currentTimeMillis() }
@@ -262,45 +291,50 @@ fun ChannelsScreen(
                 .sortedWith(compareByDescending<Channel> { it.isPinned }.thenByDescending { it.lastActivityMillis })
         }
 
-        Box(modifier = Modifier.fillMaxSize()) {
+        val tb = TagesbandTheme.colors
+        val isReadOnly = !capabilities.isNative(capabilities.channelSend)
+        Box(modifier = Modifier.fillMaxSize().background(tb.background)) {
             Column(modifier = Modifier.fillMaxSize()) {
-                TopAppBar(
-                    windowInsets = WindowInsets(0, 0, 0, 0),
-                    title = {
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text("Kanäle", style = MaterialTheme.typography.titleLarge)
-                            Text(
-                                text = if (unreadTotal > 0) "$unreadTotal ungelesen" else "Alles gelesen",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+                TagesbandScreenHeader(
+                    title = "Kanäle",
+                    subtitle = when {
+                        isReadOnly && matrixLoadState is MatrixLoadState.Loading -> "Lade aus IServ …"
+                        isReadOnly -> "Nur Lesen · ${channels.size} Räume"
+                        unreadTotal > 0 -> "$unreadTotal ungelesen"
+                        else -> "Alles gelesen"
                     },
                     actions = {
+                        if (matrixRepo != null) {
+                            IconButton(onClick = { scope.launch { matrixRepo.loadChannels() } }) {
+                                Icon(Icons.Rounded.Refresh, contentDescription = "Kanäle aktualisieren", tint = tb.ink)
+                            }
+                        }
                         IconButton(onClick = {
                             searchActive = !searchActive
                             if (!searchActive) query = ""
                         }) {
                             Icon(
                                 imageVector = if (searchActive) Icons.Rounded.Close else Icons.Rounded.Search,
-                                contentDescription = if (searchActive) "Suche schließen" else "Kanäle durchsuchen"
+                                contentDescription = if (searchActive) "Suche schließen" else "Kanäle durchsuchen",
+                                tint = tb.ink
                             )
                         }
-                        IconButton(onClick = { showScheduled = true }) {
-                            Box {
-                                Icon(Icons.Rounded.Schedule, contentDescription = "Geplante Nachrichten")
-                                if (scheduledCount > 0) {
-                                    AppUnreadBadge(
-                                        count = scheduledCount,
-                                        modifier = Modifier
-                                            .align(Alignment.TopEnd)
-                                            .padding(top = 6.dp, end = 4.dp)
-                                    )
+                        if (capabilities.isNative(capabilities.channelScheduledSend)) {
+                            IconButton(onClick = { showScheduled = true }) {
+                                Box {
+                                    Icon(Icons.Rounded.Schedule, contentDescription = "Geplante Nachrichten", tint = tb.ink)
+                                    if (scheduledCount > 0) {
+                                        AppUnreadBadge(
+                                            count = scheduledCount,
+                                            modifier = Modifier
+                                                .align(Alignment.TopEnd)
+                                                .padding(top = 6.dp, end = 4.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface)
+                    }
                 )
 
                 AnimatedVisibility(
@@ -314,10 +348,10 @@ fun ChannelsScreen(
                         placeholder = { Text("Kanal oder Nachricht suchen") },
                         leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
                         singleLine = true,
-                        shape = RoundedCornerShape(AppRadius.md),
+                        shape = RoundedCornerShape(TagesbandDimens.dayButtonRadius),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = AppSpacing.lg, vertical = AppSpacing.xs)
+                            .padding(horizontal = TagesbandDimens.sidePadding, vertical = AppSpacing.xs)
                     )
                 }
 
@@ -325,26 +359,61 @@ fun ChannelsScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = AppSpacing.lg, vertical = AppSpacing.xs),
-                    horizontalArrangement = Arrangement.spacedBy(AppSpacing.xs)
+                        .padding(horizontal = TagesbandDimens.sidePadding, vertical = AppSpacing.sm),
+                    horizontalArrangement = Arrangement.spacedBy(TagesbandDimens.dayBarGap)
                 ) {
-                    FilterChip(
+                    TagesbandFilterTile(
+                        label = "Alle",
                         selected = !unreadOnly,
-                        onClick = { unreadOnly = false },
-                        shape = RoundedCornerShape(AppRadius.sm),
-                        label = { Text("Alle", style = MaterialTheme.typography.labelMedium) }
+                        accentColor = SubjectPalette[0],
+                        count = channels.size,
+                        onClick = { unreadOnly = false }
                     )
-                    FilterChip(
+                    TagesbandFilterTile(
+                        label = "Ungelesen",
                         selected = unreadOnly,
-                        onClick = { unreadOnly = true },
-                        shape = RoundedCornerShape(AppRadius.sm),
-                        label = { Text("Ungelesen", style = MaterialTheme.typography.labelMedium) }
+                        accentColor = SubjectPalette[1],
+                        count = unreadTotal,
+                        onClick = { unreadOnly = true }
                     )
                 }
 
                 when {
                     loading && visibleChannels.isEmpty() -> {
-                        AppSkeletonSchedule(modifier = Modifier.padding(horizontal = AppSpacing.lg))
+                        AppSkeletonSchedule(modifier = Modifier.padding(horizontal = TagesbandDimens.sidePadding))
+                    }
+                    matrixLoadState is MatrixLoadState.SessionExpired && visibleChannels.isEmpty() -> {
+                        Box(
+                            modifier = Modifier.fillMaxSize().padding(AppSpacing.xl),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            AppStateCard(
+                                icon = Icons.Rounded.Lock,
+                                title = "IServ-Sitzung abgelaufen",
+                                subtitle = "Bitte melde dich kurz in IServ an, damit deine echten Kanäle geladen werden können.",
+                                actionLabel = "In IServ anmelden",
+                                onAction = onOpenWeb,
+                                modifier = Modifier.widthIn(max = AppSizes.maxContentWidth)
+                            )
+                        }
+                    }
+                    matrixLoadState is MatrixLoadState.Error && visibleChannels.isEmpty() -> {
+                        val err = matrixLoadState as MatrixLoadState.Error
+                        Box(
+                            modifier = Modifier.fillMaxSize().padding(AppSpacing.xl),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            AppStateCard(
+                                icon = Icons.Rounded.Info,
+                                title = if (err.isOffline) "Offline" else "Kanäle nicht ladbar",
+                                subtitle = err.message,
+                                actionLabel = "Erneut versuchen",
+                                onAction = { scope.launch { matrixRepo?.loadChannels() } },
+                                secondaryActionLabel = "In IServ öffnen",
+                                onSecondaryAction = onOpenWeb,
+                                modifier = Modifier.widthIn(max = AppSizes.maxContentWidth)
+                            )
+                        }
                     }
                     visibleChannels.isEmpty() -> {
                         Box(
@@ -366,25 +435,32 @@ fun ChannelsScreen(
                         }
                     }
                     else -> {
+                        val channelAccents = remember(visibleChannels) {
+                            tagesbandAccentsForKeys(visibleChannels.map { it.name })
+                        }
                         LazyColumn(
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(
-                                start = AppSpacing.lg,
-                                end = AppSpacing.lg,
+                                start = TagesbandDimens.sidePadding,
+                                end = TagesbandDimens.sidePadding,
                                 top = AppSpacing.xs,
-                                bottom = AppSpacing.lg
+                                bottom = AppSpacing.xl
                             ),
-                            verticalArrangement = Arrangement.spacedBy(AppSpacing.sm)
+                            verticalArrangement = Arrangement.spacedBy(AppSpacing.md)
                         ) {
-                            items(visibleChannels, key = { it.id }) { channel ->
+                            items(visibleChannels.indices.toList(), key = { visibleChannels[it].id }) { idx ->
+                                val channel = visibleChannels[idx]
                                 ChannelRow(
                                     channel = channel,
+                                    accentColor = channelAccents[idx],
                                     nowMillis = nowMillis,
                                     capabilities = capabilities,
                                     onClick = {
                                         openedUnreadCount = channel.unreadCount
                                         selectedChannelId = channel.id
-                                        if (channel.unreadCount > 0) {
+                                        if (matrixRepo != null) {
+                                            scope.launch { matrixRepo.loadMessages(channel.id) }
+                                        } else if (channel.unreadCount > 0) {
                                             scope.launch { runCatching { repository.markRead(channel.id) } }
                                         }
                                     },
@@ -437,6 +513,7 @@ fun ChannelsScreen(
 @Composable
 private fun ChannelRow(
     channel: Channel,
+    accentColor: androidx.compose.ui.graphics.Color = tagesbandAccentForKey(channel.name),
     nowMillis: Long,
     capabilities: CommunicationCapabilities,
     onClick: () -> Unit,
@@ -446,46 +523,67 @@ private fun ChannelRow(
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
     val hasUnread = channel.unreadCount > 0 || channel.mentionCount > 0
+    val tb = TagesbandTheme.colors
+    val cardBg = if (channel.isEncrypted) tb.dayInactive else accentColor
+    val cardInk = if (channel.isEncrypted) tb.ink else tagesbandInkOn(cardBg)
+    val cardMutedInk = if (channel.isEncrypted) tb.textSecondary else cardInk.copy(alpha = 0.78f)
+    val cardShape = RoundedCornerShape(TagesbandDimens.blockRadius)
     SwipeActionRow(
         onSwipeLeft = onSnoozeRequest,
-        onSwipeRight = onToggleMute,
+        onSwipeRight = if (capabilities.isNative(capabilities.channelMute)) onToggleMute else null,
         leftLabel = "Zurückstellen",
         leftIcon = Icons.Rounded.Schedule,
         rightLabel = if (channel.isMuted) "Ton an" else "Stumm",
         rightIcon = if (channel.isMuted) Icons.Rounded.NotificationsActive else Icons.Rounded.NotificationsOff
     ) {
         Card(
-            shape = RoundedCornerShape(AppRadius.lg),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            border = BorderStroke(
-                AppSizes.borderThin,
-                if (hasUnread && !channel.isMuted) MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
-                else MaterialTheme.colorScheme.outline
-            ),
+            shape = cardShape,
+            colors = CardDefaults.cardColors(containerColor = cardBg),
+            border = if (channel.isEncrypted) BorderStroke(AppSizes.borderThin, tb.tabBarBorder)
+            else if (hasUnread && !channel.isMuted) BorderStroke(1.5.dp, tb.ink)
+            else null,
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(AppRadius.lg))
+                .clip(cardShape)
                 .clickable(onClick = onClick)
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(AppSpacing.md),
+                    .padding(
+                        horizontal = TagesbandDimens.blockPaddingHorizontal,
+                        vertical = TagesbandDimens.blockPaddingVertical + 2.dp
+                    ),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                AppInitialAvatar(
-                    initials = channel.initials,
-                    modifier = Modifier.size(46.dp),
-                    highlighted = hasUnread && !channel.isMuted
-                )
+                Surface(
+                    shape = RoundedCornerShape(TagesbandDimens.dayButtonRadius),
+                    color = cardInk.copy(alpha = 0.14f),
+                    modifier = Modifier.size(44.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        if (channel.isEncrypted) {
+                            Icon(Icons.Rounded.Lock, contentDescription = "Verschlüsselt", tint = cardInk, modifier = Modifier.size(20.dp))
+                        } else {
+                            Text(
+                                text = channel.initials,
+                                fontFamily = SpaceGroteskFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                color = cardInk,
+                                style = MaterialTheme.typography.titleSmall
+                            )
+                        }
+                    }
+                }
                 Spacer(modifier = Modifier.width(AppSpacing.md))
                 Column(modifier = Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             text = channel.name,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = if (hasUnread) FontWeight.SemiBold else FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.onSurface,
+                            fontFamily = SpaceGroteskFontFamily,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = cardInk,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)
@@ -495,7 +593,7 @@ private fun ChannelRow(
                             Icon(
                                 imageVector = Icons.Rounded.PushPin,
                                 contentDescription = "Angeheftet",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                tint = cardInk,
                                 modifier = Modifier.size(AppSizes.iconSmall)
                             )
                         }
@@ -504,41 +602,39 @@ private fun ChannelRow(
                             Icon(
                                 imageVector = Icons.Rounded.NotificationsOff,
                                 contentDescription = "Stummgeschaltet",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                tint = cardMutedInk,
                                 modifier = Modifier.size(AppSizes.iconSmall)
                             )
                         }
-                        Spacer(modifier = Modifier.width(AppSpacing.xs))
-                        Text(
-                            text = formatRelativeTime(channel.lastActivityMillis, nowMillis),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1
-                        )
+                        if (channel.lastActivityMillis > 0L) {
+                            Spacer(modifier = Modifier.width(AppSpacing.xs))
+                            Text(
+                                text = formatRelativeTime(channel.lastActivityMillis, nowMillis),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = cardMutedInk,
+                                maxLines = 1
+                            )
+                        }
                     }
-                    Spacer(modifier = Modifier.height(2.dp))
+                    Spacer(modifier = Modifier.height(3.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             text = channel.lastMessagePreview,
                             style = MaterialTheme.typography.bodyMedium,
-                            color = if (hasUnread && !channel.isMuted) MaterialTheme.colorScheme.onSurface
-                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = cardMutedInk,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)
                         )
-                        if (channel.mentionCount > 0) {
+                        if (channel.isEncrypted) {
                             Spacer(modifier = Modifier.width(AppSpacing.xs))
-                            AppUnreadBadge(
-                                count = channel.mentionCount,
-                                muted = channel.isMuted
-                            )
+                            TagesbandCardPill(label = "E2EE", onColor = cardInk)
+                        } else if (channel.mentionCount > 0) {
+                            Spacer(modifier = Modifier.width(AppSpacing.xs))
+                            TagesbandCardPill(label = "@${channel.mentionCount}", onColor = cardInk)
                         } else if (channel.unreadCount > 0) {
                             Spacer(modifier = Modifier.width(AppSpacing.xs))
-                            AppUnreadBadge(
-                                count = channel.unreadCount,
-                                muted = channel.isMuted
-                            )
+                            TagesbandCardPill(label = "${channel.unreadCount}", onColor = cardInk)
                         }
                     }
                 }
@@ -546,7 +642,8 @@ private fun ChannelRow(
                     IconButton(onClick = { menuExpanded = true }) {
                         Icon(
                             imageVector = Icons.Rounded.MoreVert,
-                            contentDescription = "Kanalaktionen für ${channel.name}"
+                            contentDescription = "Kanalaktionen für ${channel.name}",
+                            tint = cardInk
                         )
                     }
                     DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
@@ -603,7 +700,8 @@ private fun ChannelConversationScreen(
     undoWindowSeconds: Int,
     onBack: () -> Unit,
     onShowScheduled: () -> Unit,
-    onSnoozeRequest: () -> Unit
+    onSnoozeRequest: () -> Unit,
+    onOpenWeb: () -> Unit = {}
 ) {
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -801,6 +899,31 @@ private fun ChannelConversationScreen(
                             modifier = Modifier.padding(horizontal = AppSpacing.md, vertical = AppSpacing.xxs)
                         )
                     }
+                    if (!capabilities.isNative(capabilities.channelSend)) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = TagesbandDimens.sidePadding, vertical = AppSpacing.md),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(AppSpacing.md)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Lock,
+                                contentDescription = null,
+                                tint = TagesbandTheme.colors.textSecondary,
+                                modifier = Modifier.size(AppSizes.iconMedium)
+                            )
+                            Text(
+                                text = "Nur-Lesen-Modus – Senden nur in IServ.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TagesbandTheme.colors.textSecondary,
+                                modifier = Modifier.weight(1f)
+                            )
+                            TextButton(onClick = onOpenWeb) {
+                                Text("In IServ öffnen")
+                            }
+                        }
+                    } else {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -852,6 +975,7 @@ private fun ChannelConversationScreen(
                         ) {
                             Icon(Icons.Rounded.Schedule, contentDescription = "Geplant senden")
                         }
+                    }
                     }
                 }
             }

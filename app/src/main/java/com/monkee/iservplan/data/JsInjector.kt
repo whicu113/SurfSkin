@@ -212,6 +212,7 @@ object JsInjector {
                 return parts.join('').replace(/\s+/g, ' ').trim();
             }
             function buildCssString(darkMode, hideNav, isPlanPage) {
+                var isTimetableUrl = window.location.pathname.indexOf('/timetable') !== -1;
                 var css = `
                     .isp-hide { display: none !important; }
 
@@ -440,26 +441,55 @@ object JsInjector {
                     `;
                 }
 
-                if (hideNav) {
+                if (isTimetableUrl) {
                     css += `
-                        #sidebar-wrapper, .sidebar, .sidebar-nav, nav.navbar-fixed-left, aside,
-                        .navbar-header, .breadcrumb, footer, .footer {
+                        #topbar, #sidebar-wrapper, .sidebar, .sidebar-nav, .breadcrumb, footer, .footer {
                             display: none !important;
                         }
-                        #page-content-wrapper, .content, main, .page-content, #content {
+                        #wrapper {
+                            padding-left: 0 !important;
                             margin-left: 0 !important;
-                            width: 100% !important;
-                            max-width: 100% !important;
-                            padding: 4px !important;
                         }
-                    `;
-                } else if (isPlanPage) {
-                    // Compact header & breadcrumbs on plan page for clean mobile fit
-                    css += `
-                        .breadcrumb { display: none !important; }
-                        #page-content-wrapper, .content, main, .page-content {
+                        #page-content-wrapper, #content, .content, main, .page-content {
+                            margin-left: 0 !important;
                             padding-left: 4px !important;
                             padding-right: 4px !important;
+                            padding-top: 4px !important;
+                            width: 100% !important;
+                            max-width: 100% !important;
+                        }
+                        #timetable-filters {
+                            display: flex !important;
+                            flex-wrap: nowrap !important;
+                            align-items: center !important;
+                            gap: 4px !important;
+                            overflow-x: auto !important;
+                            margin-bottom: 6px !important;
+                        }
+                        #timetable-filter-toggle {
+                            flex: 0 0 auto !important;
+                            padding: 4px 8px !important;
+                            font-size: 11px !important;
+                            line-height: 1.2 !important;
+                            white-space: nowrap !important;
+                        }
+                        #timetable-selector {
+                            float: none !important;
+                            display: flex !important;
+                            flex-wrap: nowrap !important;
+                            flex: 1 1 auto !important;
+                            gap: 3px !important;
+                        }
+                        #timetable-selector > .btn,
+                        #timetable-selector > label {
+                            flex: 1 1 auto !important;
+                            padding: 4px 6px !important;
+                            font-size: 11px !important;
+                            line-height: 1.2 !important;
+                            white-space: nowrap !important;
+                            overflow: hidden !important;
+                            text-overflow: ellipsis !important;
+                            float: none !important;
                         }
                     `;
                 }
@@ -1978,40 +2008,50 @@ object JsInjector {
                 });
 
                 // Update floating in-page status banner
+                var isTimetablePage = window.location.pathname.indexOf('/timetable') !== -1;
                 var banner = document.getElementById('isp-banner');
-                if (!banner) {
-                    banner = document.createElement('div');
-                    banner.id = 'isp-banner';
-                    banner.onclick = function() {
-                        if (window.AndroidBridge && window.AndroidBridge.onBannerClick) {
-                            window.AndroidBridge.onBannerClick();
-                        }
-                    };
-                }
+                var shouldShowBanner = isTimetablePage
+                    ? (total === 0 && scannedSlotsCount > 0)
+                    : true;
 
-                var dateStr = planDate ? (' [' + planDate + ']') : '';
-                if (cancelled > 0) {
-                    banner.className = 'warn';
-                    banner.textContent = (cancelled === 1 ? 'AUSFALL: 1 Stunde entfällt' : 'AUSFALL: ' + cancelled + ' Stunden entfallen') + dateStr;
-                } else if (changed > 0) {
-                    banner.className = 'info';
-                    banner.textContent = 'HINWEIS: ' + changed + ' Änderung' + (changed > 1 ? 'en' : '') + dateStr;
-                } else if (total > 0) {
-                    banner.className = 'ok';
-                    banner.textContent = 'Filter aktiv: ' + total + ' Stunde' + (total > 1 ? 'n' : '') + dateStr;
-                } else if (scannedSlotsCount > 0) {
-                    banner.className = 'info';
-                    banner.textContent = 'Keine Treffer für (' + courses.join(', ') + ')' + dateStr;
+                if (!shouldShowBanner) {
+                    if (banner) banner.remove();
+                    if (document.body) document.body.classList.remove('isp-has-banner');
                 } else {
-                    banner.className = 'info';
-                    banner.textContent = 'IServPlan: Öffne links im Menü deinen Stundenplan';
-                }
-
-                if (document.body) {
-                    if (banner.parentNode !== document.body || document.body.firstChild !== banner) {
-                        document.body.insertBefore(banner, document.body.firstChild);
+                    if (!banner) {
+                        banner = document.createElement('div');
+                        banner.id = 'isp-banner';
+                        banner.onclick = function() {
+                            if (window.AndroidBridge && window.AndroidBridge.onBannerClick) {
+                                window.AndroidBridge.onBannerClick();
+                            }
+                        };
                     }
-                    document.body.classList.add('isp-has-banner');
+
+                    var dateStr = planDate ? (' [' + planDate + ']') : '';
+                    if (cancelled > 0) {
+                        banner.className = 'warn';
+                        banner.textContent = (cancelled === 1 ? 'AUSFALL: 1 Stunde entfällt' : 'AUSFALL: ' + cancelled + ' Stunden entfallen') + dateStr;
+                    } else if (changed > 0) {
+                        banner.className = 'info';
+                        banner.textContent = 'HINWEIS: ' + changed + ' Änderung' + (changed > 1 ? 'en' : '') + dateStr;
+                    } else if (total > 0) {
+                        banner.className = 'ok';
+                        banner.textContent = 'Filter aktiv: ' + total + ' Stunde' + (total > 1 ? 'n' : '') + dateStr;
+                    } else if (scannedSlotsCount > 0) {
+                        banner.className = 'info';
+                        banner.textContent = 'Keine Treffer für (' + courses.join(', ') + ')' + dateStr;
+                    } else {
+                        banner.className = 'info';
+                        banner.textContent = 'IServPlan: Öffne links im Menü deinen Stundenplan';
+                    }
+
+                    if (document.body) {
+                        if (banner.parentNode !== document.body || document.body.firstChild !== banner) {
+                            document.body.insertBefore(banner, document.body.firstChild);
+                        }
+                        document.body.classList.add('isp-has-banner');
+                    }
                 }
 
                 // Bridge callbacks back to Kotlin

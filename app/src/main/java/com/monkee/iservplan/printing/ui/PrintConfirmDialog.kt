@@ -12,6 +12,10 @@ import androidx.compose.ui.unit.dp
 import com.monkee.iservplan.printing.core.PrintConfirmationFormatter
 import com.monkee.iservplan.printing.iserv.IservPrintProfile
 import com.monkee.iservplan.ui.theme.AppSpacing
+import com.monkee.iservplan.ui.theme.SpaceGroteskFontFamily
+import com.monkee.iservplan.ui.theme.TagesbandDimens
+import com.monkee.iservplan.ui.theme.TagesbandTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
 
 /**
  * Mandatory confirmation dialog displayed before triggering IServ's native submit button.
@@ -30,12 +34,20 @@ fun PrintConfirmDialog(
     onOpenNativeWebView: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val tb = TagesbandTheme.colors
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = tb.tabBar,
+        titleContentColor = tb.ink,
+        textContentColor = tb.textSubtitle,
+        shape = RoundedCornerShape(TagesbandDimens.blockRadius),
         title = {
             Text(
                 text = "Druckauftrag bestätigen",
-                style = MaterialTheme.typography.titleLarge
+                fontFamily = SpaceGroteskFontFamily,
+                fontWeight = FontWeight.Bold,
+                style = MaterialTheme.typography.titleLarge,
+                color = tb.ink
             )
         },
         text = {

@@ -16,6 +16,20 @@ object FriendOverlap {
 
     const val FRIEND_BUSY_MAJORITY = 0.5
     const val MAX_VISIBLE_FRIENDS = 3
+    const val MAX_CARD_VISIBLE_FRIENDS = 8
+    const val MAX_CARD_FRIEND_ROWS = 2
+
+    data class CardFriendBadge(
+        val friend: UserProfile,
+        val colorIndex: Int,
+        val initials: String
+    )
+
+    data class CardFriendGridLayout(
+        val rows: List<List<CardFriendBadge>>,
+        val overflowCount: Int,
+        val maxPerRow: Int
+    )
 
     /**
      * Central status classification:
@@ -60,7 +74,7 @@ object FriendOverlap {
         val hasAvatars: Boolean get() = displayedFriends.isNotEmpty()
     }
 
-    private data class TimedBusyLesson(
+    internal data class TimedBusyLesson(
         val lesson: Lesson,
         val startMin: Int,
         val endMin: Int,
@@ -116,7 +130,7 @@ object FriendOverlap {
         }.sortedWith(compareBy({ it.startMin }, { it.endMin }))
     }
 
-    private fun isSameCourseIdentity(a: TimedBusyLesson, b: TimedBusyLesson): Boolean {
+    internal fun isSameCourseIdentity(a: TimedBusyLesson, b: TimedBusyLesson): Boolean {
         if (a.normalizedCourse.isEmpty() || b.normalizedCourse.isEmpty()) return false
         val subjectMatches = PlanParser.checkSubjectMatch(a.normalizedCourse, b.normalizedCourse) ||
             PlanParser.checkSubjectMatch(b.normalizedCourse, a.normalizedCourse)
@@ -335,6 +349,116 @@ object FriendOverlap {
         return MultiFriendTimelineResult(
             displayedFriends = topSelected,
             overflowCount = overflow
+        )
+    }
+
+    /**
+     * Computes which friends share the same course for every non-cancelled lesson block on the card.
+     * Reuses the exact same date mapping, busy classification, and case-strict [isSameCourseIdentity]
+     * matching (LF uppercase vs BF lowercase + teacher disambiguation) as the left time axis.
+     * Unlike the time axis, this is NOT capped at [MAX_VISIBLE_FRIENDS].
+     */
+    fun computeFriendsOnCourseCards(
+        timeline: DayTimelineLayout,
+        myDayLessons: List<Lesson>,
+        friends: List<UserProfile>,
+        allExtractedLessons: List<Lesson>,
+        friendColorMap: Map<String, Int>,
+        dayName: String,
+        date: LocalDate,
+        myWednesdayAbConfig: WednesdayAbConfig = WednesdayAbConfig(),
+        holidays: List<HolidayPeriod> = AbWeekCalendar.DEFAULT_HOLIDAYS,
+        friendLessonsProvider: ((UserProfile) -> List<Lesson>)? = null
+    ): Map<String, List<CardFriendBadge>> {
+        if (friends.isEmpty() || timeline.blocks.isEmpty()) return emptyMap()
+
+        val myMapped = mapLessonsForDate(myDayLessons, date, myWednesdayAbConfig, holidays)
+        val myBusy = extractTimedBusyLessons(myMapped)
+        if (myBusy.isEmpty()) return emptyMap()
+
+        val dayAllLessons = allExtractedLessons.filter {
+            it.day.trim().equals(dayName, ignoreCase = true)
+        }
+
+        val friendBusyList = friends.mapIndexed { idx, friend ->
+            val fLessons = friendLessonsProvider?.invoke(friend)
+                ?: PlanParser.filterLessonsForCourses(dayAllLessons, friend.courses)
+            val fMapped = mapLessonsForDate(fLessons, date, WednesdayAbConfig(), holidays)
+            val fBusy = extractTimedBusyLessons(fMapped)
+            val colorIdx = friendColorMap[friend.id] ?: (idx % 7)
+            Triple(friend, colorIdx, fBusy)
+        }
+
+        val out = linkedMapOf<String, List<CardFriendBadge>>()
+        for (block in timeline.blocks) {
+            if (block !is TimelineBlock.LessonBlock) continue
+            if (block.visualState == BlockVisualState.CANCELLED || !isLessonBusy(block.status)) {
+                out[block.id] = emptyList()
+                continue
+            }
+            val blockMyLessons = myBusy.filter {
+                max(block.startMinutes, it.startMin) < min(block.endMinutes, it.endMin)
+            }
+            if (blockMyLessons.isEmpty()) {
+                out[block.id] = emptyList()
+                continue
+            }
+            val matched = mutableListOf<CardFriendBadge>()
+            for ((friend, colorIdx, fBusy) in friendBusyList) {
+                val sharesCourse = blockMyLessons.any { ml ->
+                    fBusy.any { fl ->
+                        max(ml.startMin, fl.startMin) < min(ml.endMin, fl.endMin) &&
+                            isSameCourseIdentity(ml, fl)
+                    }
+                }
+                if (sharesCourse) {
+                    matched.add(
+                        CardFriendBadge(
+                            friend = friend,
+                            colorIndex = colorIdx,
+                            initials = formatTwoLetterInitials(friend.name)
+                        )
+                    )
+                }
+            }
+            out[block.id] = matched
+        }
+        return out
+    }
+
+    /**
+     * Pure layout calculator for friend avatars inside a subject card's left column.
+     * Guarantees no overlap across narrow widths (360dp) and large font scales (1.3x),
+     * wraps cleanly into up to [maxRows] rows, and returns an overflow count for a `+N` chip.
+     */
+    fun layoutCardFriendBadges(
+        badges: List<CardFriendBadge>,
+        availableWidthDp: Float,
+        fontScale: Float = 1f,
+        maxVisible: Int = MAX_CARD_VISIBLE_FRIENDS,
+        maxRows: Int = MAX_CARD_FRIEND_ROWS
+    ): CardFriendGridLayout {
+        if (badges.isEmpty() || maxRows <= 0) {
+            return CardFriendGridLayout(emptyList(), 0, 0)
+        }
+        val safeFontScale = fontScale.coerceIn(0.85f, 1.8f)
+        val avatarSizeDp = (22f * safeFontScale.coerceAtMost(1.25f))
+        val gapDp = 4f
+        val effectiveWidth = availableWidthDp.coerceAtLeast(avatarSizeDp)
+        val perRow = (((effectiveWidth + gapDp) / (avatarSizeDp + gapDp)).toInt()).coerceAtLeast(1)
+        val capacity = (perRow * maxRows).coerceAtMost(maxVisible.coerceAtLeast(1))
+
+        val total = badges.size
+        val needsOverflow = total > capacity
+        val shownCount = if (needsOverflow) (capacity - 1).coerceAtLeast(1) else total
+        val overflowCount = (total - shownCount).coerceAtLeast(0)
+        val shown = badges.take(shownCount)
+
+        val rows = shown.chunked(perRow)
+        return CardFriendGridLayout(
+            rows = rows,
+            overflowCount = overflowCount,
+            maxPerRow = perRow
         )
     }
 }

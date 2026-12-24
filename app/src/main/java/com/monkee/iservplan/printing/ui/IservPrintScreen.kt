@@ -5,6 +5,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.widget.Toast
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -30,8 +31,12 @@ import com.monkee.iservplan.printing.ipp.IppQueryOutcome
 import com.monkee.iservplan.printing.iserv.*
 import com.monkee.iservplan.printing.security.SharedPreferencesTofuPinStore
 import com.monkee.iservplan.ui.components.AppStateCard
+import com.monkee.iservplan.ui.components.TagesbandScreenHeader
+import com.monkee.iservplan.ui.components.tagesbandAccentsForKeys
 import com.monkee.iservplan.ui.theme.AppRadius
 import com.monkee.iservplan.ui.theme.AppSpacing
+import com.monkee.iservplan.ui.theme.TagesbandDimens
+import com.monkee.iservplan.ui.theme.TagesbandTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -328,37 +333,33 @@ fun IservPrintScreen(
         return
     }
 
-    Column(modifier = modifier.fillMaxSize()) {
+    val tb = TagesbandTheme.colors
+    Column(modifier = modifier.fillMaxSize().background(tb.background)) {
         // Screen header
-        Surface(
-            color = MaterialTheme.colorScheme.surface,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = AppSpacing.xs, vertical = AppSpacing.xs),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+        TagesbandScreenHeader(
+            title = "Drucken",
+            subtitle = when {
+                pageState.isFixturePreview -> "Demo-Vorschau · ${groups.size} Gruppen"
+                pageState.hasValidPrintContext -> "${groups.size} Druckergruppen"
+                else -> "Kein aktiver Druckauftrag"
+            },
+            leading = {
                 IconButton(onClick = onClose) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Zurück")
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Zurück", tint = tb.ink)
                 }
-                Text(
-                    text = "Drucken",
-                    style = MaterialTheme.typography.titleLarge,
-                    modifier = Modifier.weight(1f)
-                )
+            },
+            actions = {
                 if (isDebugBuild) {
                     IconButton(onClick = { showDebugPanel = !showDebugPanel }) {
                         Icon(
                             imageVector = Icons.Rounded.BugReport,
-                            contentDescription = "Entwicklerdiagnose umschalten"
+                            contentDescription = "Entwicklerdiagnose umschalten",
+                            tint = tb.ink
                         )
                     }
                 }
             }
-        }
-        HorizontalDivider()
+        )
 
         if (!pageState.hasValidPrintContext) {
             Column(
@@ -416,8 +417,11 @@ fun IservPrintScreen(
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(AppSpacing.md),
-            verticalArrangement = Arrangement.spacedBy(AppSpacing.sm)
+            contentPadding = PaddingValues(
+                horizontal = TagesbandDimens.sidePadding,
+                vertical = AppSpacing.sm
+            ),
+            verticalArrangement = Arrangement.spacedBy(AppSpacing.md)
         ) {
             // Fixture preview banner
             if (pageState.isFixturePreview) {
@@ -545,12 +549,15 @@ fun IservPrintScreen(
                         modifier = Modifier.padding(top = AppSpacing.xs)
                     )
                 }
+                val roomAccents = tagesbandAccentsForKeys(roomGroups.map { it.displayName })
                 items(
-                    items = roomGroups,
-                    key = { it.groupKey }
-                ) { group ->
+                    items = roomGroups.indices.toList(),
+                    key = { roomGroups[it].groupKey }
+                ) { idx ->
+                    val group = roomGroups[idx]
                     IservPrinterGroupCard(
                         group = group,
+                        accentColor = roomAccents[idx],
                         selectedRuntimeValue = selectedRuntimeValue,
                         hasIppInfo = ippOutcomes[group.groupKey]?.isSuccess == true,
                         onClick = { activeGroupKey = group.groupKey }

@@ -216,9 +216,10 @@ object CalendarSkinStyle {
         }
         .cal-add-btn {
             height: 40px;
-            padding: 0 14px;
+            padding: 0 20px !important;
             border-radius: 999px !important;
-            background: var(--cal-orange);
+            background: var(--cal-orange) !important;
+            background-color: var(--cal-orange) !important;
             color: #111111 !important;
             font-size: 13.5px;
             font-weight: 800;
@@ -247,7 +248,8 @@ object CalendarSkinStyle {
             transition: background var(--cal-fast) var(--cal-ease), color var(--cal-fast) var(--cal-ease);
         }
         .cal-view-btn[aria-selected="true"] {
-            background: var(--cal-ink);
+            background: var(--cal-ink) !important;
+            background-color: var(--cal-ink) !important;
             color: #111111 !important;
             font-weight: 800;
         }
@@ -297,8 +299,9 @@ object CalendarSkinStyle {
             flex: 0 0 62px;
             height: 60px;
             border-radius: var(--cal-radius-tile) !important;
-            background: var(--cal-day-inactive);
-            border: 2px solid transparent;
+            background: var(--cal-day-inactive) !important;
+            background-color: var(--cal-day-inactive) !important;
+            border: 2px solid transparent !important;
             display: flex;
             flex-direction: column;
             align-items: center;
@@ -309,8 +312,9 @@ object CalendarSkinStyle {
         }
         .cal-day-tile.is-today { color: var(--cal-ink) !important; }
         .cal-day-tile.is-selected {
-            background: var(--cal-day-inactive);
-            border-color: var(--cal-white);
+            background: var(--cal-day-inactive) !important;
+            background-color: var(--cal-day-inactive) !important;
+            border-color: var(--cal-white) !important;
             color: var(--cal-ink) !important;
         }
         .cal-tile-weekday {
@@ -1083,17 +1087,17 @@ object CalendarSkinStyle {
             justify-content: center;
             gap: 6px;
             min-height: 44px;
-            padding: 0 16px;
+            padding: 0 22px !important;
             border-radius: 14px !important;
             font-size: 13.5px;
             font-weight: 700;
             text-align: center !important;
             white-space: nowrap;
         }
-        .cal-btn-primary { background: var(--cal-orange); color: #111111 !important; }
-        .cal-btn-secondary { background: var(--cal-day-inactive); color: var(--cal-ink) !important; }
-        .cal-btn-ghost { background: transparent; color: var(--cal-text-subtitle) !important; border: 1px solid var(--cal-border) !important; }
-        .cal-btn-danger { background: rgba(220, 38, 38, 0.16); color: #FECACA !important; border: 1px solid #DC2626 !important; }
+        .cal-btn-primary { background: var(--cal-orange) !important; background-color: var(--cal-orange) !important; color: #111111 !important; }
+        .cal-btn-secondary { background: var(--cal-day-inactive) !important; background-color: var(--cal-day-inactive) !important; color: var(--cal-ink) !important; }
+        .cal-btn-ghost { background: transparent !important; color: var(--cal-text-subtitle) !important; border: 1px solid var(--cal-border) !important; }
+        .cal-btn-danger { background: rgba(220, 38, 38, 0.16) !important; color: #FECACA !important; border: 1px solid #DC2626 !important; }
         .cal-btn[disabled] { opacity: 0.55; }
 
         .cal-month-hint {
