@@ -8,6 +8,7 @@ import android.os.PowerManager
 import androidx.core.content.ContextCompat
 import com.monkee.iservplan.data.PrefsManager
 import com.monkee.iservplan.data.communication.CommunicationRuntime
+import com.monkee.iservplan.widget.WidgetUpdateManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -130,6 +131,7 @@ class SchoolAlarmReceiver : BroadcastReceiver() {
                 runCatching {
                     CommunicationRuntime.getInstance(context, prefs).rearmPendingWork()
                 }
+                WidgetUpdateManager.refreshAll(context)
             }
         }
     }

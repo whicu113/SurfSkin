@@ -20,6 +20,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -47,6 +48,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -101,8 +104,16 @@ import com.monkee.iservplan.ui.components.AppStateCard
 import com.monkee.iservplan.ui.components.AppStatusPill
 import com.monkee.iservplan.ui.components.DebugQrTestSection
 import com.monkee.iservplan.ui.theme.*
+import com.monkee.iservplan.widget.WidgetDemoMode
+import com.monkee.iservplan.widget.WidgetDestinations
+import com.monkee.iservplan.widget.WidgetUpdateManager
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.Locale
+import kotlin.math.roundToInt
 
 private const val TAG = "IServPlan"
 private const val VIEW_MODE_NATIVE = 0
@@ -127,7 +138,9 @@ fun MainScreen(
     caseViewModel: CaseViewModel,
     onNavigateToSetup: () -> Unit,
     initialDestination: String? = null,
-    onDestinationConsumed: () -> Unit = {}
+    onDestinationConsumed: () -> Unit = {},
+    initialPlanDay: String? = null,
+    onPlanDayConsumed: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val isDebuggable = remember(context) {
@@ -173,6 +186,7 @@ fun MainScreen(
     var memeSubreddits by remember { mutableStateOf(prefsManager.memeSubreddits) }
     var wednesdayAbConfig by remember { mutableStateOf(prefsManager.wednesdayAbConfig) }
     var holidays by remember { mutableStateOf(prefsManager.holidays) }
+    var widgetDemoMode by remember { mutableStateOf(WidgetDemoMode.isEnabled(context)) }
 
     // View mode: VIEW_MODE_NATIVE (default) = Mein Plan, VIEW_MODE_WEB = IServ, VIEW_MODE_FEED = Feed
     var viewMode by rememberSaveable { mutableIntStateOf(VIEW_MODE_NATIVE) }
@@ -191,18 +205,6 @@ fun MainScreen(
 
     LaunchedEffect(Unit) {
         communicationRuntime.rearmPendingWork()
-    }
-
-    LaunchedEffect(initialDestination) {
-        when (initialDestination) {
-            CommunicationDestinations.MAIL -> viewMode = VIEW_MODE_MAIL
-            CommunicationDestinations.CHANNELS -> viewMode = VIEW_MODE_CHANNELS
-            CommunicationDestinations.SCHEDULED -> {
-                viewMode = VIEW_MODE_MAIL
-                scheduledOpenRequest = true
-            }
-        }
-        if (initialDestination != null) onDestinationConsumed()
     }
 
     LaunchedEffect(viewMode) {
@@ -272,6 +274,8 @@ fun MainScreen(
     var deleteProfileTarget by remember { mutableStateOf<UserProfile?>(null) }
 
     var showSettingsSheet by remember { mutableStateOf(false) }
+    // Increments only when an alarm widget deep link opens the settings; 0 for normal opening.
+    var alarmFocusRequest by remember { mutableIntStateOf(0) }
     var showFriendsSheet by remember { mutableStateOf(false) }
     var showMoreSheet by remember { mutableStateOf(false) }
     var alarmEnabled by remember { mutableStateOf(prefsManager.alarmEnabled) }
@@ -286,6 +290,33 @@ fun MainScreen(
         mutableStateOf(SchoolAlarmScheduler.syncAlarm(context, prefsManager))
     }
     var pendingNotificationTarget by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(initialDestination) {
+        when (initialDestination) {
+            CommunicationDestinations.MAIL -> viewMode = VIEW_MODE_MAIL
+            CommunicationDestinations.CHANNELS -> viewMode = VIEW_MODE_CHANNELS
+            CommunicationDestinations.SCHEDULED -> {
+                viewMode = VIEW_MODE_MAIL
+                scheduledOpenRequest = true
+            }
+            WidgetDestinations.PLAN -> {
+                // Widget deep link: show the own native timetable without changing the saved IServ mode.
+                if (originalIservMode) originalIservMode = false
+                calendarDirectMode = false
+                previousViewModeBeforeCalendar = null
+                activeProfileId = ownProfile.id
+                viewMode = VIEW_MODE_NATIVE
+            }
+            WidgetDestinations.ALARM_SETTINGS -> {
+                showFriendsSheet = false
+                showMoreSheet = false
+                showSettingsSheet = true
+                // Scroll to the alarm switch and highlight it briefly; normal openings leave this at 0.
+                alarmFocusRequest += 1
+            }
+        }
+        if (initialDestination != null) onDestinationConsumed()
+    }
 
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -728,7 +759,7 @@ fun MainScreen(
                             contentDescription = if (viewMode == VIEW_MODE_FEED) "Feed neu laden" else "Seite neu laden"
                         )
                     }
-                    IconButton(onClick = { showSettingsSheet = true }) {
+                    IconButton(onClick = { alarmFocusRequest = 0; showSettingsSheet = true }) {
                         Icon(
                             imageVector = Icons.Rounded.Settings,
                             contentDescription = "Einstellungen öffnen"
@@ -1048,6 +1079,7 @@ fun MainScreen(
                                         if (weeklyLessons.isNotEmpty()) {
                                             viewMode = if (viewMode == VIEW_MODE_WEB) VIEW_MODE_NATIVE else VIEW_MODE_WEB
                                         } else {
+                                            alarmFocusRequest = 0
                                             showSettingsSheet = true
                                         }
                                     }
@@ -1322,7 +1354,9 @@ fun MainScreen(
                         nowTimeOverride = if (isDebuggable) debugPlanTimeOverrideMinutes?.let {
                             java.time.LocalTime.of((it / 60).coerceIn(0, 23), (it % 60).coerceIn(0, 59))
                         } else null,
-                        debugCardFriendsCount = if (isDebuggable) debugCardFriendsCount else null
+                        debugCardFriendsCount = if (isDebuggable) debugCardFriendsCount else null,
+                        initialDayName = initialPlanDay,
+                        onInitialDayConsumed = onPlanDayConsumed
                     )
                     if (false) {
                         NativeWeeklyPlanView(
@@ -1650,6 +1684,7 @@ fun MainScreen(
                     }
                     add(Triple("Einstellungen", Icons.Rounded.Settings) {
                         showMoreSheet = false
+                        alarmFocusRequest = 0
                         showSettingsSheet = true
                     })
                 }
@@ -1743,6 +1778,7 @@ fun MainScreen(
             wednesdayAbConfig = wednesdayAbConfig,
             holidays = holidays,
             communicationDemoMode = commDemoMode,
+            widgetDemoMode = widgetDemoMode,
             communicationFaultMode = commFaultMode,
             debugPlanTimeOverrideMinutes = if (isDebuggable) debugPlanTimeOverrideMinutes else null,
             onDebugPlanTimeOverrideChange = { debugPlanTimeOverrideMinutes = it },
@@ -1799,6 +1835,11 @@ fun MainScreen(
                 commDemoMode = enabled
                 prefsManager.communicationDemoMode = enabled
                 communicationRuntime.refreshFromStore()
+            },
+            onWidgetDemoModeChange = { enabled ->
+                widgetDemoMode = enabled
+                WidgetDemoMode.setEnabled(context, enabled)
+                WidgetUpdateManager.refreshAll(context)
             },
             onCommunicationFaultModeChange = { mode ->
                 commFaultMode = mode
@@ -2109,7 +2150,10 @@ fun MainScreen(
                     activeRecapStats = sampleStats
                 }
             },
-            onDismiss = { showSettingsSheet = false },
+            onDismiss = {
+                showSettingsSheet = false
+                alarmFocusRequest = 0
+            },
             onReload = {
                 showSettingsSheet = false
                 triggerFilter(true)
@@ -2117,6 +2161,12 @@ fun MainScreen(
             onEditCourses = {
                 showSettingsSheet = false
                 onNavigateToSetup()
+            },
+            alarmFocusRequest = alarmFocusRequest,
+            onAlarmFocusHandled = { handled ->
+                // Only the newest request clears the trigger; a cancelled older effect must not
+                // swallow a repeated widget tap that arrived during the highlight.
+                if (alarmFocusRequest == handled) alarmFocusRequest = 0
             }
         )
     }
@@ -3107,6 +3157,7 @@ private fun SettingsSheet(
     wednesdayAbConfig: WednesdayAbConfig,
     holidays: List<HolidayPeriod>,
     communicationDemoMode: Boolean,
+    widgetDemoMode: Boolean,
     communicationFaultMode: CommunicationFaultMode,
     debugPlanTimeOverrideMinutes: Int? = null,
     onDebugPlanTimeOverrideChange: (Int?) -> Unit = {},
@@ -3134,6 +3185,7 @@ private fun SettingsSheet(
     onProfilesEnabledChange: (Boolean) -> Unit,
     onOriginalIservModeChange: (Boolean) -> Unit,
     onCommunicationDemoModeChange: (Boolean) -> Unit,
+    onWidgetDemoModeChange: (Boolean) -> Unit,
     onCommunicationFaultModeChange: (CommunicationFaultMode) -> Unit,
     onClassroomModeChange: (Boolean) -> Unit,
     onAddClassroomAllow: (String) -> Boolean,
@@ -3173,10 +3225,66 @@ private fun SettingsSheet(
     onTestRecapWithSampleData: () -> Unit,
     onDismiss: () -> Unit,
     onReload: () -> Unit,
-    onEditCourses: () -> Unit
+    onEditCourses: () -> Unit,
+    alarmFocusRequest: Int = 0,
+    onAlarmFocusHandled: (Int) -> Unit = {}
 ) {
+    val settingsScrollState = rememberScrollState()
+    var alarmRowWindowTop by remember { mutableStateOf<Float?>(null) }
+    var alarmRowHeightPx by remember { mutableIntStateOf(0) }
+    var viewportWindowTop by remember { mutableStateOf<Float?>(null) }
+    // Holds the request id currently highlighted, so a cancelled older effect cannot clear
+    // the highlight of a newer repeated tap.
+    var highlightRequestId by remember { mutableStateOf<Int?>(null) }
+    val alarmHighlighted = highlightRequestId != null
+    // Widget deep link only (request > 0): wait for the sheet layout (row, viewport and scroll
+    // range measured), scroll the alarm row to the vertical middle, highlight it for 1-2 s,
+    // then return to normal. Nothing happens on normal open (request stays 0).
+    LaunchedEffect(alarmFocusRequest) {
+        val requestId = alarmFocusRequest
+        if (requestId <= 0) return@LaunchedEffect
+        val layout = withTimeoutOrNull(2500) {
+            snapshotFlow {
+                val rowTop = alarmRowWindowTop
+                val viewportTop = viewportWindowTop
+                if (
+                    rowTop != null && viewportTop != null && alarmRowHeightPx > 0 &&
+                    settingsScrollState.viewportSize > 0 && settingsScrollState.maxValue > 0
+                ) {
+                    AlarmSettingsFocus.FocusLayout(
+                        rowWindowTop = rowTop,
+                        viewportWindowTop = viewportTop,
+                        rowHeight = alarmRowHeightPx,
+                        viewportHeight = settingsScrollState.viewportSize,
+                        maxScroll = settingsScrollState.maxValue,
+                        currentScroll = settingsScrollState.value
+                    )
+                } else null
+            }.first { it != null }
+        }
+        if (layout != null) {
+            val target = AlarmSettingsFocus.targetFor(layout)
+            if (settingsScrollState.value != target) settingsScrollState.animateScrollTo(target)
+        }
+        highlightRequestId = requestId
+        try {
+            delay(AlarmSettingsFocus.HIGHLIGHT_MILLIS)
+        } finally {
+            if (highlightRequestId == requestId) highlightRequestId = null
+            onAlarmFocusHandled(requestId)
+        }
+    }
     var inDebugMenu by remember { mutableStateOf(false) }
     var inHolidayMenu by remember { mutableStateOf(false) }
+    // A widget tap must always land on the alarm row, even when the sheet was left open on a
+    // subpage (Developer Options / holidays). Only a new positive request resets the subpages;
+    // clearing the request after the highlight (1 -> 0) never kicks the user out of a subpage.
+    LaunchedEffect(alarmFocusRequest) {
+        if (alarmFocusRequest > 0) {
+            inDebugMenu = false
+            inHolidayMenu = false
+        }
+    }
     var allowListInput by remember { mutableStateOf("") }
     val todayStatus = remember(holidays) {
         AbWeekCalendar.getDayStatus(java.time.LocalDate.now(), holidays)
@@ -3208,7 +3316,8 @@ private fun SettingsSheet(
                 modifier = Modifier
                     .widthIn(max = AppSizes.maxContentWidth)
                     .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
+                    .onGloballyPositioned { coords -> viewportWindowTop = coords.positionInRoot().y }
+                    .verticalScroll(settingsScrollState)
                     .padding(horizontal = AppSpacing.xxl)
                     .padding(bottom = AppSpacing.xxl)
             ) {
@@ -3421,13 +3530,30 @@ private fun SettingsSheet(
                             "Mit ${formatLeadTimeLabel(alarmLeadMinutes)} Vorlauf: ${activeAlarmPlan.dayName} ${activeAlarmPlan.wakeTimeText} Uhr"
                         else -> "Weckt automatisch passend zum Schulbeginn"
                     }
-                    AppSettingsToggleRow(
-                        icon = if (alarmEnabled) Icons.Rounded.Alarm else Icons.Rounded.AlarmOff,
-                        title = "Schul-Wecker",
-                        subtitle = alarmSubtitle,
-                        checked = alarmEnabled,
-                        onCheckedChange = onAlarmToggle
-                    )
+                    val alarmHighlightShape = RoundedCornerShape(AppRadius.md)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .onGloballyPositioned { coords ->
+                                alarmRowWindowTop = coords.positionInRoot().y
+                                alarmRowHeightPx = coords.size.height
+                            }
+                            .clip(alarmHighlightShape)
+                            .background(if (alarmHighlighted) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else Color.Transparent)
+                            .border(
+                                width = if (alarmHighlighted) 1.5.dp else 0.dp,
+                                color = if (alarmHighlighted) MaterialTheme.colorScheme.primary else Color.Transparent,
+                                shape = alarmHighlightShape
+                            )
+                    ) {
+                        AppSettingsToggleRow(
+                            icon = if (alarmEnabled) Icons.Rounded.Alarm else Icons.Rounded.AlarmOff,
+                            title = "Schul-Wecker",
+                            subtitle = alarmSubtitle,
+                            checked = alarmEnabled,
+                            onCheckedChange = onAlarmToggle
+                        )
+                    }
 
                     if (alarmEnabled && verifiedInSystem) {
                         Row(
@@ -4168,6 +4294,23 @@ private fun SettingsSheet(
                         subtitle = "Blendet das Redesign aus und zeigt normales IServ (alle Daten bleiben erhalten)",
                         checked = originalIservMode,
                         onCheckedChange = onOriginalIservModeChange
+                    )
+
+                    Spacer(modifier = Modifier.height(AppSpacing.md))
+
+                    Text(
+                        text = "WIDGET-DEMO",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(AppSpacing.xs))
+
+                    AppSettingsToggleRow(
+                        icon = Icons.Rounded.Widgets,
+                        title = "Widget-Demo-Modus",
+                        subtitle = "Füllt nur die Homescreen-Widgets mit Beispieldaten eines vollen Schultags: laufende Stunde, Pause, Entfall, langer Fachname und aktiver Wecker. Echte Kurse, Wecker und Uhrzeit bleiben unberührt. Ausschalten setzt alles zurück.",
+                        checked = widgetDemoMode,
+                        onCheckedChange = onWidgetDemoModeChange
                     )
 
                     Spacer(modifier = Modifier.height(AppSpacing.md))

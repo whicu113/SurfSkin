@@ -40,6 +40,61 @@
         </activity>
 
         <activity
+            android:name=".widget.art.NextLessonArtWidgetConfigureActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:label="@string/widget_next_lesson_art_label"
+            android:theme="@style/Theme.IServPlan">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+
+        <activity
+            android:name=".widget.art.TodayTimetableArtWidgetConfigureActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:label="@string/widget_today_art_label"
+            android:theme="@style/Theme.IServPlan">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+
+        <activity
+            android:name=".widget.art.NextBreakArtWidgetConfigureActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:label="@string/widget_next_break_art_label"
+            android:theme="@style/Theme.IServPlan">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+
+        <activity
+            android:name=".widget.art.SchoolAlarmArtWidgetConfigureActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:label="@string/widget_school_alarm_art_label"
+            android:theme="@style/Theme.IServPlan">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+
+        <activity
+            android:name=".widget.art.WeeklyTimetableArtWidgetConfigureActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:label="@string/widget_weekly_art_label"
+            android:theme="@style/Theme.IServPlan">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+
+        <activity
             android:name=".alarm.AlarmRingingActivity"
             android:exported="false"
             android:excludeFromRecents="true"
@@ -61,6 +116,142 @@
                 <action android:name="android.intent.action.TIME_SET" />
                 <action android:name="android.intent.action.TIMEZONE_CHANGED" />
                 <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Launcher widgets: independent AppWidgetProviders, no second app or WebView. -->
+        <receiver
+            android:name=".widget.NextLessonWidgetProvider"
+            android:exported="false"
+            android:label="@string/widget_next_lesson_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_next_lesson_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.TodayTimetableWidgetProvider"
+            android:exported="false"
+            android:label="@string/widget_today_timetable_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_today_timetable_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.NextBreakWidgetProvider"
+            android:exported="false"
+            android:label="@string/widget_next_break_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_next_break_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.SchoolAlarmWidgetProvider"
+            android:exported="false"
+            android:label="@string/widget_school_alarm_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_school_alarm_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.WeeklyTimetableWidgetProvider"
+            android:exported="false"
+            android:label="@string/widget_weekly_timetable_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_weekly_timetable_info" />
+        </receiver>
+
+        <!-- Art-Reihe: eigener Provider, eigene Layouts/Ressourcen; klassische Widgets bleiben unverändert. -->
+        <receiver
+            android:name=".widget.art.NextLessonArtWidgetProvider"
+            android:exported="false"
+            android:label="@string/widget_next_lesson_art_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_next_lesson_art_info" />
+        </receiver>
+
+        <!-- Weitere Art-Widgets: jeweils eigener Provider, eigenes Layout und eigene Konfiguration (optionales Foto). -->
+        <receiver
+            android:name=".widget.art.TodayTimetableArtWidgetProvider"
+            android:exported="false"
+            android:label="@string/widget_today_art_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_today_art_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.art.NextBreakArtWidgetProvider"
+            android:exported="false"
+            android:label="@string/widget_next_break_art_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_next_break_art_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.art.SchoolAlarmArtWidgetProvider"
+            android:exported="false"
+            android:label="@string/widget_school_alarm_art_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_school_alarm_art_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.art.WeeklyTimetableArtWidgetProvider"
+            android:exported="false"
+            android:label="@string/widget_weekly_art_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_weekly_art_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.WidgetUpdateReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.DATE_CHANGED" />
+                <action android:name="com.monkee.iservplan.widget.REFRESH" />
             </intent-filter>
         </receiver>
 

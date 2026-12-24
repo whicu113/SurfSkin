@@ -15,6 +15,8 @@ import com.monkee.iservplan.data.communication.CommunicationDestinations
 import com.monkee.iservplan.ui.screens.MainScreen
 import com.monkee.iservplan.ui.screens.SetupScreen
 import com.monkee.iservplan.ui.theme.IServPlanTheme
+import com.monkee.iservplan.widget.WidgetDestinations
+import com.monkee.iservplan.widget.WidgetUpdateManager
 
 class MainActivity : ComponentActivity() {
     private val caseViewModel by lazy {
@@ -25,18 +27,21 @@ class MainActivity : ComponentActivity() {
     }
 
     private val openDestination = mutableStateOf<String?>(null)
+    private val openPlanDay = mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
         openDestination.value = intent?.getStringExtra(CommunicationDestinations.EXTRA_OPEN_DESTINATION)
+        openPlanDay.value = intent?.getStringExtra(WidgetDestinations.EXTRA_PLAN_DAY)
 
         val prefsManager = PrefsManager(applicationContext)
+        runCatching { WidgetUpdateManager.refreshAll(applicationContext) }
 
         setContent {
             IServPlanTheme(darkTheme = isSystemInDarkTheme()) {
-                AppNavigation(prefsManager, caseViewModel, openDestination)
+                AppNavigation(prefsManager, caseViewModel, openDestination, openPlanDay)
             }
         }
     }
@@ -45,6 +50,7 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         openDestination.value = intent.getStringExtra(CommunicationDestinations.EXTRA_OPEN_DESTINATION)
+        openPlanDay.value = intent.getStringExtra(WidgetDestinations.EXTRA_PLAN_DAY)
     }
 }
 
@@ -57,7 +63,8 @@ class MainActivity : ComponentActivity() {
 private fun AppNavigation(
     prefsManager: PrefsManager,
     caseViewModel: CaseViewModel,
-    openDestination: MutableState<String?>
+    openDestination: MutableState<String?>,
+    openPlanDay: MutableState<String?>
 ) {
     var currentScreen by remember {
         mutableStateOf(
@@ -95,7 +102,9 @@ private fun AppNavigation(
                     currentScreen = Screen.Setup
                 },
                 initialDestination = openDestination.value,
-                onDestinationConsumed = { openDestination.value = null }
+                onDestinationConsumed = { openDestination.value = null },
+                initialPlanDay = openPlanDay.value,
+                onPlanDayConsumed = { openPlanDay.value = null }
             )
         }
     }

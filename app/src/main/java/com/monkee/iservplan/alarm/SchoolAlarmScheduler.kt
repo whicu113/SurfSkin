@@ -23,6 +23,7 @@ import com.monkee.iservplan.data.PlanParser
 import com.monkee.iservplan.data.PrefsManager
 import com.monkee.iservplan.model.Lesson
 import com.monkee.iservplan.model.LessonStatus
+import com.monkee.iservplan.widget.WidgetUpdateManager
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -145,7 +146,7 @@ object SchoolAlarmScheduler {
             cancelAlarm(context)
             cancelEveningCheck(context)
             cancelMorningSync(context)
-            return AlarmSyncState.Disabled
+            return notifyWidgets(context, AlarmSyncState.Disabled)
         }
 
         scheduleEveningCheck(context, prefsManager, now)
@@ -160,13 +161,13 @@ object SchoolAlarmScheduler {
         if (plan == null) {
             cancelAlarm(context)
             cancelMorningSync(context)
-            return AlarmSyncState.NoUpcomingLesson
+            return notifyWidgets(context, AlarmSyncState.NoUpcomingLesson)
         }
 
         if (!canScheduleExactAlarms(context)) {
             cancelAlarm(context)
             cancelMorningSync(context)
-            return AlarmSyncState.NeedsExactAlarmPermission(plan)
+            return notifyWidgets(context, AlarmSyncState.NeedsExactAlarmPermission(plan))
         }
 
         scheduleExactAlarmClock(
@@ -187,7 +188,12 @@ object SchoolAlarmScheduler {
             "Scheduled school alarm for ${plan.dayName} ${plan.wakeTimeText} " +
                 "(school start ${plan.schoolStartTime}, course=${plan.firstCourse}, verified=$verified)"
         )
-        return AlarmSyncState.Scheduled(plan = plan, verifiedInSystem = verified)
+        return notifyWidgets(context, AlarmSyncState.Scheduled(plan = plan, verifiedInSystem = verified))
+    }
+
+    private fun notifyWidgets(context: Context, state: AlarmSyncState): AlarmSyncState {
+        runCatching { WidgetUpdateManager.refreshAll(context.applicationContext) }
+        return state
     }
 
     /**

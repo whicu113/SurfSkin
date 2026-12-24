@@ -424,6 +424,47 @@ object PlanParser {
     }
 
     /**
+     * Returns the German weekday name for [date] (Mon–Sat), or null for Sunday.
+     */
+    fun germanDayName(date: LocalDate): String? = when (date.dayOfWeek) {
+        DayOfWeek.MONDAY -> "Montag"
+        DayOfWeek.TUESDAY -> "Dienstag"
+        DayOfWeek.WEDNESDAY -> "Mittwoch"
+        DayOfWeek.THURSDAY -> "Donnerstag"
+        DayOfWeek.FRIDAY -> "Freitag"
+        DayOfWeek.SATURDAY -> "Samstag"
+        DayOfWeek.SUNDAY -> null
+    }
+
+    /**
+     * Shared day-resolution for native views, alarms and launcher widgets.
+     * Uses explicit lesson dates when present; otherwise matches the German weekday or dd.MM.
+     * Applies holiday/A-B filtering exactly like the Plan view.
+     */
+    fun lessonsForDate(
+        lessons: List<Lesson>,
+        date: LocalDate,
+        wednesdayAbConfig: WednesdayAbConfig = WednesdayAbConfig(),
+        holidays: List<HolidayPeriod> = AbWeekCalendar.DEFAULT_HOLIDAYS
+    ): List<Lesson> {
+        if (lessons.isEmpty() || AbWeekCalendar.isHoliday(date, holidays)) return emptyList()
+        val germanDay = germanDayName(date) ?: return emptyList()
+        val shortDate = date.format(DateTimeFormatter.ofPattern("dd.MM"))
+        val raw = lessons.filter { lesson ->
+            val explicitDate = LessonHistoryLogic.parseColumnDate(lesson.date)
+            if (explicitDate != null) {
+                explicitDate == date
+            } else {
+                val d = lesson.day.trim()
+                d.equals(germanDay, ignoreCase = true) ||
+                    d.startsWith(germanDay, ignoreCase = true) ||
+                    d.contains(shortDate)
+            }
+        }
+        return applyWednesdayAbFilter(raw, date, wednesdayAbConfig, holidays)
+    }
+
+    /**
      * Calculates the next future wake-up alarm time based on extracted lessons and desired lead time
      * (e.g. 90 minutes before first active lesson). Automatically skips holidays, fully cancelled days, and weekends,
      * and applies Wednesday A/B filtering.
@@ -439,7 +480,6 @@ object PlanParser {
         if (lessons.isEmpty()) return null
         val safeLead = leadMinutes.coerceIn(0, 300)
         val timeFmt = DateTimeFormatter.ofPattern("HH:mm")
-        val shortDateFmt = DateTimeFormatter.ofPattern("dd.MM")
 
         for (offset in 0..21) {
             val date = now.toLocalDate().plusDays(offset.toLong())
@@ -456,20 +496,8 @@ object PlanParser {
                 DayOfWeek.SUNDAY -> continue
             }
 
-            if (date.dayOfWeek == DayOfWeek.SATURDAY &&
-                lessons.none { it.day.startsWith("Samstag", ignoreCase = true) }
-            ) {
-                continue
-            }
-
-            val shortDate = date.format(shortDateFmt)
-            val rawDayLessons = lessons.filter { lesson ->
-                val d = lesson.day.trim()
-                d.equals(germanDay, ignoreCase = true) ||
-                    d.startsWith(germanDay, ignoreCase = true) ||
-                    d.contains(shortDate)
-            }
-            val dayLessons = applyWednesdayAbFilter(rawDayLessons, date, wednesdayAbConfig, holidays)
+            // Use the same explicit-date, weekday, holiday and A/B resolution as the Plan view.
+            val dayLessons = lessonsForDate(lessons, date, wednesdayAbConfig, holidays)
             if (dayLessons.isEmpty()) continue
 
             val summary = summarizeDayStart(dayLessons) ?: continue

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="widget_bg_top">#F5F4F0</color>
+    <color name="widget_bg_bottom">#ECEBE6</color>
+    <color name="widget_stroke">#DAD8D2</color>
+    <color name="widget_ink">#111111</color>
+    <color name="widget_ink_secondary">#5C5F66</color>
+    <color name="widget_cobalt">#C45100</color>
+    <color name="widget_cobalt_container">#FFE8D5</color>
+    <color name="widget_orange">#C45100</color>
+    <color name="widget_orange_container">#FFE8D5</color>
+    <color name="widget_green">#0F7A52</color>
+    <color name="widget_green_container">#DDF5E9</color>
+    <color name="widget_red">#BE2A2A</color>
+    <color name="widget_red_container">#FCE7E7</color>
+    <color name="widget_amber">#955500</color>
+    <color name="widget_amber_container">#FFEECF</color>
+    <color name="widget_muted">#5C5F66</color>
+    <color name="widget_muted_container">#E6E4DE</color>
+    <color name="widget_row_current">#FCE3CF</color>
+    <color name="widget_track">#DAD8D0</color>
+    <color name="widget_icon">#5C5F66</color>
+    <color name="widget_transparent">#00000000</color>
+    <color name="widget_free_ink">#7A6A52</color>
+</resources>
